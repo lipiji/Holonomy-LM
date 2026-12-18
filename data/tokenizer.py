@@ -11,6 +11,8 @@ Supports:
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
+from pathlib import Path
 
 
 @dataclass
@@ -55,9 +57,12 @@ class HolonomyTokenizer:
             self._init_hf(hf_tokenizer)
             return
 
-        # 2. Default BPE: try tiktoken GPT-2 first, then HuggingFace AutoTokenizer("gpt2")
+        # 2. Default BPE: try tiktoken GPT-2 first (using bundled offline assets/tiktoken_cache if present!)
         tiktoken_err = None
         try:
+            bundled_cache = Path(__file__).resolve().parent.parent / "assets" / "tiktoken_cache"
+            if bundled_cache.is_dir() and any(bundled_cache.iterdir()):
+                os.environ.setdefault("TIKTOKEN_CACHE_DIR", str(bundled_cache))
             import tiktoken
             self._enc = tiktoken.get_encoding("gpt2")
             base_n = self._enc.n_vocab  # 50257

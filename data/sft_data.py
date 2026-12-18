@@ -54,11 +54,33 @@ def load_sft_records(
     if dataset_name == "local_jsonl":
         if not local_jsonl:
             raise ValueError("--sft-path required when --sft-dataset local_jsonl")
-        records = [json.loads(line) for line in Path(local_jsonl).read_text(encoding="utf-8").splitlines() if line.strip()]
+        with Path(local_jsonl).open("r", encoding="utf-8") as f:
+            records = [json.loads(line) for line in f if line.strip()]
         rng.shuffle(records)
         records = records[:max_samples]
         split = max(1, int(0.92 * len(records)))
         return records[:split], records[split:]
+
+    # Check local offline SFT cache (`data_cache/sft/*.jsonl`) FIRST before touching network!
+    offline_sft_dir = Path(__file__).resolve().parent.parent / "data_cache" / "sft"
+    if offline_sft_dir.is_dir():
+        def _read_jl(p: Path) -> list[dict]:
+            # Use file line iteration (NOT str.splitlines(), which breaks on Unicode \u2028/\u2029 inside JSON strings!)
+            with p.open("r", encoding="utf-8") as f:
+                return [json.loads(line) for line in f if line.strip()]
+
+        if dataset_name == "gsm8k" and (offline_sft_dir / "gsm8k_train.jsonl").exists() and (offline_sft_dir / "gsm8k_test.jsonl").exists():
+            return _read_jl(offline_sft_dir / "gsm8k_train.jsonl")[:max_samples], _read_jl(offline_sft_dir / "gsm8k_test.jsonl")[:500]
+        if dataset_name == "sft_mix" and (offline_sft_dir / "sft_mix_train.jsonl").exists() and (offline_sft_dir / "sft_mix_val.jsonl").exists():
+            tr_m = _read_jl(offline_sft_dir / "sft_mix_train.jsonl")
+            va_m = _read_jl(offline_sft_dir / "sft_mix_val.jsonl")
+            return tr_m[:max_samples], va_m[:600]
+        if dataset_name in ("alpaca_cleaned", "code_alpaca") and (offline_sft_dir / f"{dataset_name}.jsonl").exists():
+            recs = _read_jl(offline_sft_dir / f"{dataset_name}.jsonl")
+            rng.shuffle(recs)
+            recs = recs[:max_samples]
+            sp = max(1, int(0.95 * len(recs)))
+            return recs[:sp], recs[sp:]
 
     try:
         from datasets import load_dataset
