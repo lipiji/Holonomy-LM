@@ -76,6 +76,9 @@ def prepare_pretrain_shards(
     out.mkdir(parents=True, exist_ok=True)
     meta_file = out / "meta.json"
 
+    dtype_str = "uint16" if tokenizer.vocab_size <= 65535 else "uint32"
+    np_dtype = np.uint16 if dtype_str == "uint16" else np.uint32
+
     if dataset_name == "synthetic":
         rng = np.random.default_rng(42)
         n_tok = min(max_tokens, 400_000)
@@ -92,13 +95,13 @@ def prepare_pretrain_shards(
             t = templates[int(rng.integers(0, len(templates)))]
             buf.extend(tokenizer.encode(t))
             buf.append(eos)
-        arr = np.array(buf[:n_tok], dtype=np.uint16)
+        arr = np.array(buf[:n_tok], dtype=np_dtype)
     elif dataset_name == "local":
         if not local_path:
             raise ValueError("--data-path required for dataset='local'")
         text = Path(local_path).read_text(encoding="utf-8", errors="ignore")
         ids = tokenizer.encode(text)[:max_tokens]
-        arr = np.array(ids, dtype=np.uint16)
+        arr = np.array(ids, dtype=np_dtype)
     else:
         buf = []
         eos = tokenizer.special.eos_id
@@ -107,7 +110,7 @@ def prepare_pretrain_shards(
             buf.append(eos)
             if len(buf) >= max_tokens:
                 break
-        arr = np.array(buf[:max_tokens], dtype=np.uint16)
+        arr = np.array(buf[:max_tokens], dtype=np_dtype)
 
     n_total = len(arr)
     n_val = max(4096, int(n_total * val_ratio))
@@ -122,7 +125,9 @@ def prepare_pretrain_shards(
         "dataset": dataset_name,
         "tokenizer": tokenizer.name,
         "byte_level": tokenizer.byte_level,
+        "hf_tokenizer": tokenizer.hf_tokenizer,
         "vocab_size": tokenizer.vocab_size,
+        "dtype": dtype_str,
         "train_tokens": int(len(train_arr)),
         "val_tokens": int(len(val_arr)),
     }
@@ -131,14 +136,21 @@ def prepare_pretrain_shards(
 
 
 class MemmapLMDataset(Dataset):
-    """Zero-copy uint16 memmap dataset returning (input_ids, labels) of length `seq_len`."""
+    """Zero-copy uint16/uint32 memmap dataset returning (input_ids, labels) of length `seq_len`."""
 
-    def __init__(self, bin_path: str | Path, seq_len: int, stride: int | None = None) -> None:
+    def __init__(self, bin_path: str | Path, seq_len: int, stride: int | None = None, dtype: str | None = None) -> None:
         super().__init__()
         self.bin_path = Path(bin_path)
         self.seq_len = seq_len
         self.stride = stride if stride is not None else seq_len
-        self.data = np.memmap(self.bin_path, dtype=np.uint16, mode="r")
+        if dtype is None:
+            meta_p = self.bin_path.parent / "meta.json"
+            if meta_p.exists():
+                dtype = json.loads(meta_p.read_text(encoding="utf-8")).get("dtype", "uint16")
+            else:
+                dtype = "uint16"
+        np_dtype = np.uint16 if dtype == "uint16" else np.uint32
+        self.data = np.memmap(self.bin_path, dtype=np_dtype, mode="r")
         self.n_tokens = len(self.data)
         self.n_samples = max(1, (self.n_tokens - seq_len - 1) // self.stride)
 

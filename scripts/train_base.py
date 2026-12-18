@@ -109,6 +109,7 @@ def main() -> None:
     p.add_argument("--preset", type=str, default="small", choices=["nano", "tiny", "small", "base", "medium"])
     p.add_argument("--data-dir", type=str, default=None, help="Directory containing train.bin, val.bin, meta.json")
     p.add_argument("--dataset", type=str, default="synthetic", help="Auto-prepare dataset if --data-dir missing")
+    p.add_argument("--hf-tokenizer", type=str, default=None)
     p.add_argument("--byte-level", action="store_true")
     p.add_argument("--seq-len", type=int, default=1024)
     p.add_argument("--eval-lengths", nargs="+", type=int, default=[512, 1024, 2048])
@@ -138,7 +139,7 @@ def main() -> None:
     # Resolve or auto-prepare data directory (rank 0 prepares, others wait at barrier)
     data_dir = Path(args.data_dir) if args.data_dir else (ROOT / "data_cache" / args.dataset)
     if ctx.is_master and not (data_dir / "meta.json").exists():
-        tok = HolonomyTokenizer(byte_level=args.byte_level)
+        tok = HolonomyTokenizer(byte_level=args.byte_level, hf_tokenizer=args.hf_tokenizer)
         print(f"[Rank 0] Shards not found in {data_dir}; preparing dataset='{args.dataset}' ({tok.name})...")
         prepare_pretrain_shards(args.dataset, data_dir, tok, max_tokens=20_000_000)
     barrier(ctx)
@@ -266,7 +267,12 @@ def main() -> None:
                         "step": step,
                         "model": raw.state_dict(),
                         "config": raw.cfg.to_dict(),
-                        "tokenizer_meta": {"name": meta["tokenizer"], "byte_level": meta["byte_level"], "vocab_size": vocab_size},
+                        "tokenizer_meta": {
+                            "name": meta["tokenizer"],
+                            "byte_level": meta["byte_level"],
+                            "hf_tokenizer": meta.get("hf_tokenizer", None),
+                            "vocab_size": vocab_size,
+                        },
                         "val_ppls": ppls,
                     },
                     ckpt_path,

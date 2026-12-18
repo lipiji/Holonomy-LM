@@ -37,7 +37,7 @@ def load_ckpt_model(ckpt_path: str, device: torch.device) -> tuple[HolonomyLM, H
     model.load_state_dict(ckpt["model"], strict=True)
     model.eval()
     tok_meta = ckpt.get("tokenizer_meta", {"byte_level": False})
-    tok = HolonomyTokenizer(byte_level=bool(tok_meta.get("byte_level", False)))
+    tok = HolonomyTokenizer.from_meta(tok_meta)
     return model, tok, ckpt
 
 

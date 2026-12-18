@@ -1,4 +1,12 @@
-"""Unified GPT-2 BPE (tiktoken) + ChatML Special Tokens Tokenizer with Offline Byte Fallback."""
+"""Standard BPE Tokenizer for Holonomy-LM (tiktoken GPT-2 / HF AutoTokenizer BPE + explicit byte mode).
+
+NEVER silently downgrades to byte-level when BPE is requested!
+Supports:
+  1. Default BPE ("auto"): tries tiktoken GPT-2 BPE first, falls back to HuggingFace AutoTokenizer("gpt2")
+     (which respects HF_ENDPOINT=https://hf-mirror.com on servers in China!).
+  2. Any HuggingFace BPE tokenizer via `hf_tokenizer` (e.g. "gpt2", "Qwen/Qwen2.5-0.5B", local dir).
+  3. Explicit offline byte-level fallback ONLY when `byte_level=True` is passed.
+"""
 
 from __future__ import annotations
 
@@ -15,36 +23,83 @@ class SpecialTokens:
     turn_end_id: int
 
 
+def _pad_to_64(n: int) -> int:
+    return ((n + 63) // 64) * 64
+
+
 class HolonomyTokenizer:
-    """Tokenizer wrapping tiktoken GPT-2 BPE (vocab padded to 50304) or UTF-8 bytes (vocab 320)."""
+    """Unified BPE tokenizer (tiktoken / HuggingFace AutoTokenizer) with explicit byte-level option."""
 
-    def __init__(self, byte_level: bool = False) -> None:
+    def __init__(self, byte_level: bool = False, hf_tokenizer: str | None = None) -> None:
         self.byte_level = byte_level
+        self.hf_tokenizer = hf_tokenizer
         self._enc = None
+        self._hf = None
 
-        if not byte_level:
-            try:
-                import tiktoken
-                self._enc = tiktoken.get_encoding("gpt2")
-                base_n = self._enc.n_vocab  # 50257
-                self.name = "tiktoken-gpt2"
-                self.special = SpecialTokens(
-                    pad_id=base_n + 0,
-                    bos_id=base_n + 1,
-                    eos_id=base_n + 2,
-                    user_id=base_n + 3,
-                    asst_id=base_n + 4,
-                    turn_end_id=base_n + 5,
-                )
-                # Pad vocab to multiple of 64 for optimal Tensor Core matmul
-                self.vocab_size = 50304
-                return
-            except ImportError:
-                self.byte_level = True
+        if byte_level:
+            base_n = 256
+            self.name = "utf8-bytes"
+            self.special = SpecialTokens(
+                pad_id=base_n + 0,
+                bos_id=base_n + 1,
+                eos_id=base_n + 2,
+                user_id=base_n + 3,
+                asst_id=base_n + 4,
+                turn_end_id=base_n + 5,
+            )
+            self.vocab_size = 320
+            return
 
-        # Zero-dependency UTF-8 byte fallback
-        base_n = 256
-        self.name = "utf8-bytes"
+        # 1. Explicit HuggingFace BPE tokenizer (e.g. "gpt2", "Qwen/Qwen2.5-0.5B", or local path)
+        if hf_tokenizer:
+            self._init_hf(hf_tokenizer)
+            return
+
+        # 2. Default BPE: try tiktoken GPT-2 first, then HuggingFace AutoTokenizer("gpt2")
+        tiktoken_err = None
+        try:
+            import tiktoken
+            self._enc = tiktoken.get_encoding("gpt2")
+            base_n = self._enc.n_vocab  # 50257
+            self.name = "tiktoken-gpt2"
+            self.special = SpecialTokens(
+                pad_id=base_n + 0,
+                bos_id=base_n + 1,
+                eos_id=base_n + 2,
+                user_id=base_n + 3,
+                asst_id=base_n + 4,
+                turn_end_id=base_n + 5,
+            )
+            self.vocab_size = _pad_to_64(base_n + 6)  # 50304
+            return
+        except Exception as err:
+            tiktoken_err = err
+
+        hf_err = None
+        try:
+            self._init_hf("gpt2")
+            return
+        except Exception as err:
+            hf_err = err
+
+        raise RuntimeError(
+            "Failed to initialize a standard BPE tokenizer (refusing to silently fall back to utf8-bytes!).\n"
+            f"  - tiktoken error: {tiktoken_err}\n"
+            f"  - HF AutoTokenizer('gpt2') error: {hf_err}\n"
+            "Fix: run `pip install tiktoken transformers` (or set `export HF_ENDPOINT=https://hf-mirror.com` "
+            "or pass `--hf-tokenizer <local_bpe_dir>`). Only pass `--byte-level` for offline CPU smoke tests."
+        )
+
+    def _init_hf(self, repo_or_path: str) -> None:
+        from transformers import AutoTokenizer
+
+        hf = AutoTokenizer.from_pretrained(repo_or_path, use_fast=True)
+        self._hf = hf
+        base_n = int(len(hf))
+        safe_name = repo_or_path.replace("/", "_").replace("\\", "_").strip("_")
+        self.name = f"hf-{safe_name}"
+        self.hf_tokenizer = repo_or_path
+        # Append 6 clean ChatML/control special IDs beyond base tokenizer range
         self.special = SpecialTokens(
             pad_id=base_n + 0,
             bos_id=base_n + 1,
@@ -53,11 +108,28 @@ class HolonomyTokenizer:
             asst_id=base_n + 4,
             turn_end_id=base_n + 5,
         )
-        self.vocab_size = 320
+        self.vocab_size = _pad_to_64(base_n + 6)
+
+    @classmethod
+    def from_meta(cls, meta: dict) -> "HolonomyTokenizer":
+        return cls(
+            byte_level=bool(meta.get("byte_level", False)),
+            hf_tokenizer=meta.get("hf_tokenizer", None),
+        )
+
+    def to_meta(self) -> dict:
+        return {
+            "name": self.name,
+            "byte_level": self.byte_level,
+            "hf_tokenizer": self.hf_tokenizer,
+            "vocab_size": self.vocab_size,
+        }
 
     def encode(self, text: str) -> list[int]:
         if self._enc is not None:
             return self._enc.encode_ordinary(text)
+        if self._hf is not None:
+            return self._hf.encode(text, add_special_tokens=False)
         return list(text.encode("utf-8", errors="ignore"))
 
     def decode(self, ids: list[int], skip_special: bool = True) -> str:
@@ -70,8 +142,12 @@ class HolonomyTokenizer:
             self.special.turn_end_id,
         }
         if self._enc is not None:
-            clean = [i for i in ids if i < self._enc.n_vocab] if skip_special else [i for i in ids if i < self._enc.n_vocab]
+            clean = [i for i in ids if 0 <= i < self._enc.n_vocab]
             return self._enc.decode(clean)
+        if self._hf is not None:
+            base_n = len(self._hf)
+            clean = [i for i in ids if 0 <= i < base_n]
+            return self._hf.decode(clean, skip_special_tokens=skip_special)
         clean_bytes = bytes(i for i in ids if 0 <= i < 256 and (not skip_special or i not in sp_set))
         return clean_bytes.decode("utf-8", errors="replace")
 

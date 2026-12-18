@@ -22,17 +22,23 @@ BASE_BS="${BASE_BS:-8}"                  # per-GPU micro batch size (fits 24GB i
 BASE_ACCUM="${BASE_ACCUM:-4}"            # 2 GPUs * 8 * 4 * 1024 = 65,536 tokens/step!
 SFT_DATASET="${SFT_DATASET:-sft_mix}"    # alpaca_cleaned | gsm8k | code_alpaca | sft_mix
 
-DATA_DIR="data_cache/${PRETRAIN_DATASET}_tiktoken-gpt2"
+HF_TOKENIZER="${HF_TOKENIZER:-}"         # Optional: e.g. gpt2, Qwen/Qwen2.5-0.5B, or local BPE path
+DATA_DIR="${DATA_DIR:-data_cache/${PRETRAIN_DATASET}_bpe}"
 ARCHS=(holonomy_full holonomy_pure deltanet mamba_ssm llama_rope)
 
 echo ">>> [Stage 0] Running unit tests..."
 python tests/test_full_suite.py
 
-echo ">>> [Stage 1] Preparing real pretraining shards: ${PRETRAIN_DATASET} (${MAX_TOKENS} tokens)..."
+echo ">>> [Stage 1] Preparing real BPE pretraining shards: ${PRETRAIN_DATASET} (${MAX_TOKENS} tokens)..."
 if [ ! -f "${DATA_DIR}/meta.json" ]; then
+    HF_TOK_ARGS=()
+    if [ -n "${HF_TOKENIZER}" ]; then
+        HF_TOK_ARGS=(--hf-tokenizer "${HF_TOKENIZER}")
+    fi
     python scripts/prepare_data.py \
         --dataset "${PRETRAIN_DATASET}" \
         --max-tokens "${MAX_TOKENS}" \
+        "${HF_TOK_ARGS[@]}" \
         --out-dir "${DATA_DIR}"
 fi
 

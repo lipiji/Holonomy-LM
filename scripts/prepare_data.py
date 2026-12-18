@@ -30,11 +30,12 @@ def main() -> None:
     p.add_argument("--data-path", type=str, default=None, help="Path to local text file if --dataset local")
     p.add_argument("--max-tokens", type=int, default=100_000_000)
     p.add_argument("--val-ratio", type=float, default=0.02)
-    p.add_argument("--byte-level", action="store_true")
+    p.add_argument("--hf-tokenizer", type=str, default=None, help="Optional HF BPE tokenizer (e.g. gpt2, Qwen/Qwen2.5-0.5B, or local dir)")
+    p.add_argument("--byte-level", action="store_true", help="Explicit offline UTF-8 byte mode (CPU smoke tests only)")
     p.add_argument("--out-dir", type=str, default=None)
     args = p.parse_args()
 
-    tok = HolonomyTokenizer(byte_level=args.byte_level)
+    tok = HolonomyTokenizer(byte_level=args.byte_level, hf_tokenizer=args.hf_tokenizer)
     out_dir = args.out_dir or str(ROOT / "data_cache" / f"{args.dataset}_{tok.name}")
     print(f"Preparing dataset='{args.dataset}' | tokenizer={tok.name} (vocab={tok.vocab_size}) -> {out_dir}")
     out = prepare_pretrain_shards(
