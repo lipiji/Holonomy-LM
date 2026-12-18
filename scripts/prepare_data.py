@@ -8,6 +8,7 @@ Example (GPU Server with HuggingFace mirror if in China):
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -46,7 +47,9 @@ def main() -> None:
         val_ratio=args.val_ratio,
         local_path=args.data_path,
     )
-    print(f"Done! Metadata saved at {out / 'meta.json'}")
+    print(f"Done! Metadata saved at {out / 'meta.json'}", flush=True)
+    # Bypass known PyArrow/aiohttp background-thread GIL crash on interpreter teardown after HF streaming break
+    os._exit(0)
 
 
 if __name__ == "__main__":
