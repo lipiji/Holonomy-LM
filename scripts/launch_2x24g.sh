@@ -20,6 +20,7 @@ set -euo pipefail
 
 export OMP_NUM_THREADS=4
 export NCCL_DEBUG=WARN
+export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
 
 # 1. Auto-detect N GPUs from CUDA_VISIBLE_DEVICES (or nvidia-smi if unset)
 if [ -n "${N_GPUS:-}" ]; then
@@ -42,19 +43,12 @@ PRETRAIN_DATASET="${PRETRAIN_DATASET:-general_code_mix}"
 MAX_TOKENS="${MAX_TOKENS:-150000000}"
 BASE_STEPS="${BASE_STEPS:-3000}"
 SEQ_LEN="${SEQ_LEN:-1024}"
-
-# Auto-scale grad_accum by NUM_GPUS so target global batch stays ~64 seqs (65,536 tok/step)
-# -> More GPUs = proportionally faster training speed!
-TARGET_GLOBAL_BS="${TARGET_GLOBAL_BS:-64}"
-BASE_BS="${BASE_BS:-8}"                               # per-GPU micro batch size (fits 24GB in BF16 + grad-ckpt)
-BASE_ACCUM="${BASE_ACCUM:-$(( (TARGET_GLOBAL_BS + NUM_GPUS * BASE_BS - 1) / (NUM_GPUS * BASE_BS) ))}"
-if [ "${BASE_ACCUM}" -lt 1 ]; then BASE_ACCUM=1; fi
-
+SFT_MAX_LEN="${SFT_MAX_LEN:-1024}"
 SFT_DATASET="${SFT_DATASET:-sft_mix}"
+AUTO_TUNE="${AUTO_TUNE:-1}"                           # 1 = probe real free VRAM on shared GPUs & auto-select safe BS/ACCUM!
+RESERVE_MB="${RESERVE_MB:-2500}"                      # Polite VRAM headroom left free for co-resident users on shared GPUs
+TARGET_GLOBAL_TOKENS="${TARGET_GLOBAL_TOKENS:-65536}" # Constant effective tokens/step across any N GPUs!
 SFT_TARGET_BS="${SFT_TARGET_BS:-32}"
-SFT_BS="${SFT_BS:-4}"
-SFT_ACCUM="${SFT_ACCUM:-$(( (SFT_TARGET_BS + NUM_GPUS * SFT_BS - 1) / (NUM_GPUS * SFT_BS) ))}"
-if [ "${SFT_ACCUM}" -lt 1 ]; then SFT_ACCUM=1; fi
 
 # Skip slow single-GPU synthetic benchmarks by default so you jump STRAIGHT into real-data DDP training!
 RUN_SCALING="${RUN_SCALING:-0}"
@@ -71,15 +65,6 @@ else
 fi
 
 mkdir -p runs
-
-echo "========================================================================"
-echo "Holonomy-LM N-GPU DDP Launcher"
-echo "  NUM_GPUS=${NUM_GPUS} (CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-ALL}) | PORT=${MASTER_PORT}"
-echo "  PRESET=${PRESET} | DATA_DIR=${DATA_DIR} | SFT=${SFT_DATASET}"
-echo "  BASE: micro_bs=${BASE_BS} x accum=${BASE_ACCUM} x ${NUM_GPUS} GPUs x seq=${SEQ_LEN} = $((BASE_BS * BASE_ACCUM * NUM_GPUS * SEQ_LEN)) tok/step"
-echo "  SFT : micro_bs=${SFT_BS} x accum=${SFT_ACCUM} x ${NUM_GPUS} GPUs = $((SFT_BS * SFT_ACCUM * NUM_GPUS)) seqs/step"
-echo "  ARCHS: ${ARCHS[*]}"
-echo "========================================================================"
 
 echo ">>> [Stage 0] Running unit tests..."
 python tests/test_full_suite.py
@@ -98,6 +83,38 @@ if [ ! -f "${DATA_DIR}/meta.json" ]; then
 else
     echo "    Found existing ${DATA_DIR}/meta.json — skipping download."
 fi
+
+# 2. Real-time Shared-GPU VRAM Probing & Hyperparameter Auto-Tuning
+VOCAB_SIZE="$(python -c "import json; print(json.load(open('${DATA_DIR}/meta.json'))['vocab_size'])")"
+if [ "${AUTO_TUNE}" = "1" ]; then
+    echo ">>> [Stage 1.5] Probing real-time free VRAM across ${NUM_GPUS} shared GPU(s)..."
+    eval "$(python scripts/auto_tune_gpu.py \
+        --arch holonomy_full \
+        --preset "${PRESET}" \
+        --vocab-size "${VOCAB_SIZE}" \
+        --seq-len "${SEQ_LEN}" \
+        --sft-max-len "${SFT_MAX_LEN}" \
+        --target-global-tokens "${TARGET_GLOBAL_TOKENS}" \
+        --sft-target-bs "${SFT_TARGET_BS}" \
+        --reserve-mb "${RESERVE_MB}" \
+        --bf16)"
+else
+    BASE_BS="${BASE_BS:-8}"
+    BASE_ACCUM="${BASE_ACCUM:-$(( (TARGET_GLOBAL_TOKENS + NUM_GPUS * BASE_BS * SEQ_LEN - 1) / (NUM_GPUS * BASE_BS * SEQ_LEN) ))}"
+    if [ "${BASE_ACCUM}" -lt 1 ]; then BASE_ACCUM=1; fi
+    SFT_BS="${SFT_BS:-4}"
+    SFT_ACCUM="${SFT_ACCUM:-$(( (SFT_TARGET_BS + NUM_GPUS * SFT_BS - 1) / (NUM_GPUS * SFT_BS) ))}"
+    if [ "${SFT_ACCUM}" -lt 1 ]; then SFT_ACCUM=1; fi
+fi
+
+echo "========================================================================"
+echo "Holonomy-LM N-GPU DDP Launcher (Shared-GPU Safe Mode)"
+echo "  NUM_GPUS=${NUM_GPUS} (CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-ALL}) | PORT=${MASTER_PORT}"
+echo "  PRESET=${PRESET} | VOCAB=${VOCAB_SIZE} | DATA_DIR=${DATA_DIR} | SFT=${SFT_DATASET}"
+echo "  BASE: micro_bs=${BASE_BS} x accum=${BASE_ACCUM} x ${NUM_GPUS} GPUs x seq=${SEQ_LEN} = $((BASE_BS * BASE_ACCUM * NUM_GPUS * SEQ_LEN)) tok/step"
+echo "  SFT : micro_bs=${SFT_BS} x accum=${SFT_ACCUM} x ${NUM_GPUS} GPUs x max_len=${SFT_MAX_LEN} = $((SFT_BS * SFT_ACCUM * NUM_GPUS)) seqs/step"
+echo "  ARCHS: ${ARCHS[*]}"
+echo "========================================================================"
 
 if [ "${RUN_SCALING}" = "1" ]; then
     echo ">>> [Optional Stage 2] Profiling VRAM & Throughput Scaling (512 -> 8192) on GPU 0..."
@@ -154,7 +171,7 @@ for ARCH in "${ARCHS[@]}"; do
         --ckpt "${BASE_OUT}/base_latest.pt" \
         --data-dir "${DATA_DIR}" \
         --eval-lengths 512 1024 2048 4096 \
-        --batch-size 4 --bf16 --device cuda \
+        --batch-size 1 --bf16 --device cuda \
         --out "${BASE_OUT}/eval_base.json"
 
     echo "========================================================================"
@@ -163,14 +180,14 @@ for ARCH in "${ARCHS[@]}"; do
     if [ "${NUM_GPUS}" -gt 1 ]; then
         torchrun --nproc_per_node="${NUM_GPUS}" --master_port="${MASTER_PORT}" scripts/train_sft.py \
             --base-ckpt "${BASE_OUT}/base_latest.pt" \
-            --sft-dataset "${SFT_DATASET}" --max-seq-len 1024 \
+            --sft-dataset "${SFT_DATASET}" --max-seq-len "${SFT_MAX_LEN}" \
             --batch-size "${SFT_BS}" --grad-accum "${SFT_ACCUM}" \
             --epochs 2 --lr 8e-5 --wilson-weight 0.02 \
             --bf16 --grad-checkpoint --out-dir "${SFT_OUT}"
     else
         python scripts/train_sft.py \
             --base-ckpt "${BASE_OUT}/base_latest.pt" \
-            --sft-dataset "${SFT_DATASET}" --max-seq-len 1024 \
+            --sft-dataset "${SFT_DATASET}" --max-seq-len "${SFT_MAX_LEN}" \
             --batch-size "${SFT_BS}" --grad-accum "${SFT_ACCUM}" \
             --epochs 2 --lr 8e-5 --wilson-weight 0.02 \
             --bf16 --grad-checkpoint --out-dir "${SFT_OUT}"

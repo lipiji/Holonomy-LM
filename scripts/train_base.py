@@ -265,7 +265,7 @@ def main() -> None:
             if ctx.is_master:
                 ppls, val_w = evaluate_val_ppls(
                     model, data_dir / "val.bin", args.eval_lengths,
-                    batch_size=max(1, args.batch_size // 2), device=ctx.device, amp_enabled=amp_enabled
+                    batch_size=1, device=ctx.device, amp_enabled=amp_enabled
                 )
                 print("  [VAL OOD PPL] " + " | ".join(f"L={L}: {v:.2f}" for L, v in ppls.items()) + f" | val_wilson={val_w:.4f}")
                 raw = unwrap_model(model)
