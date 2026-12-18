@@ -8,13 +8,13 @@
 #
 # Examples:
 #   # 2 GPUs (cards 0,1), straight into real-data Base + SFT:
-#   CUDA_VISIBLE_DEVICES=0,1 PRESET=small BASE_STEPS=3000 bash scripts/launch_2x24g.sh
+#   CUDA_VISIBLE_DEVICES=0,1 PRESET=small BASE_STEPS=3000 bash scripts/launch_ddp.sh
 #
 #   # 4 GPUs (cards 0,1,2,3), 2x faster wall-clock speed automatically:
-#   CUDA_VISIBLE_DEVICES=0,1,2,3 PRESET=base BASE_STEPS=6000 bash scripts/launch_2x24g.sh
+#   CUDA_VISIBLE_DEVICES=0,1,2,3 PRESET=base BASE_STEPS=6000 bash scripts/launch_ddp.sh
 #
 #   # Optional: also run VRAM scaling profile / synthetic state arena:
-#   CUDA_VISIBLE_DEVICES=0,1 RUN_SCALING=1 RUN_ARENA=1 bash scripts/launch_2x24g.sh
+#   CUDA_VISIBLE_DEVICES=0,1 RUN_SCALING=1 RUN_ARENA=1 bash scripts/launch_ddp.sh
 # ==============================================================================
 set -euo pipefail
 
