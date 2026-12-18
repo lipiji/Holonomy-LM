@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>和乐机（Holonomy Machine）大白话交互图解指南</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .tab-btn {
+      transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+    }
+    .tab-btn[aria-selected="true"] {
+      background-color: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-5xl mx-auto px-4 py-6 space-y-6">
+
+    <!-- Header -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-3">
+      <div class="flex flex-wrap items-center gap-2 text-xs font-medium">
+        <span class="px-2.5 py-1 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)]">零门槛大白话图解</span>
+        <span class="px-2.5 py-1 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)]">5 个可交互可视化实验室</span>
+      </div>
+      <h1 class="text-xl sm:text-2xl font-bold tracking-tight">
+        10 分钟彻底懂「和乐机（Holonomy Machine）」：下一代非阿贝尔 AGI 架构的底层直觉
+      </h1>
+      <p class="text-sm text-[var(--muted-foreground)] leading-relaxed">
+        别被“非阿贝尔规范场”“威尔逊环”“双四元数”这些物理学名词吓到——它们的本质其实非常符合生活直觉。
+        下面我们把整套架构拆成 <strong class="text-[var(--foreground)]">5 个可动手玩的可视化实验</strong>，用“平面时钟 vs 3D 魔方”、“走迷宫回原点测谎”、“自带精准橡皮擦的旋转黑板”和“接力赛分块扫描”带你一眼看穿本质。
+      </p>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <nav class="flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1" role="tablist">
+      <button class="tab-btn px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs sm:text-sm font-medium shrink-0" role="tab" aria-selected="true" data-tab="t1">
+        1. 平面表盘 vs 3D 魔方（核心突破）
+      </button>
+      <button class="tab-btn px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs sm:text-sm font-medium shrink-0" role="tab" aria-selected="false" data-tab="t2">
+        2. 威尔逊环测谎仪（反幻觉）
+      </button>
+      <button class="tab-btn px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs sm:text-sm font-medium shrink-0" role="tab" aria-selected="false" data-tab="t3">
+        3. 旋转黑板与 β 滑块（Holonomy-LM 核心）
+      </button>
+      <button class="tab-btn px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs sm:text-sm font-medium shrink-0" role="tab" aria-selected="false" data-tab="t4">
+        4. 为什么更省显存还能无限外推
+      </button>
+      <button class="tab-btn px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs sm:text-sm font-medium shrink-0" role="tab" aria-selected="false" data-tab="t5">
+        5. 一张图串起全部原理
+      </button>
+    </nav>
+
+    <!-- =================================================================== -->
+    <!-- TAB 1: Abelian 2D Clock vs Non-Abelian 3D Cube -->
+    <!-- =================================================================== -->
+    <section id="t1" class="tab-panel space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+        <div class="space-y-1.5">
+          <h2 class="text-lg font-bold">第一课：为什么现行架构（RoPE / Mamba）连“顺序”都分不清？</h2>
+          <p class="text-sm text-[var(--muted-foreground)] leading-relaxed">
+            现行架构（Transformer 的 RoPE 旋转编码、Mamba 的对角状态更新）底层的数学运算都是<strong class="text-[var(--foreground)]">可交换的（数学上叫“阿贝尔群”）</strong>，就像一面平放的<strong class="text-[var(--foreground)]">平面时钟表盘</strong>：先转 90° 再转 45°，跟先转 45° 再转 90° <strong class="text-[var(--foreground)]">结果一模一样</strong>。
+            但现实世界里的推理、代码执行和物理变化都是<strong class="text-[var(--foreground)]">强依赖顺序的（非阿贝尔）</strong>：“先穿袜子再穿鞋” ≠ “先穿鞋再穿袜子”；“先把 a 赋值给 b 再把 b 清零” ≠ “先把 b 清零再赋值”。
+          </p>
+        </div>
+
+        <!-- Controls -->
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <button id="btn-ab" class="px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs sm:text-sm font-medium">
+            ▶ 执行「先动作 A，再动作 B」
+          </button>
+          <button id="btn-ba" class="px-3.5 py-2 rounded-lg bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] text-xs sm:text-sm font-medium">
+            ▶ 执行「先动作 B，再动作 A」
+          </button>
+          <button id="btn-reset-cube" class="px-3 py-2 rounded-lg border border-[var(--border)] text-xs sm:text-sm text-[var(--muted-foreground)]">
+            ↺ 复位对比
+          </button>
+          <span id="t1-status" class="text-xs font-mono text-[var(--muted-foreground)] ml-auto">
+            点击按钮观察左右两边最终停在哪里！
+          </span>
+        </div>
+
+        <!-- Dual Canvas -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Left: 2D Clock (Abelian) -->
+          <div class="border border-[var(--border)] rounded-xl p-4 bg-[var(--background)] space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold">旧范式：平面时钟（阿贝尔 SO(2)）</span>
+              <span class="text-xs px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--muted-foreground)]">RoPE / 对角 SSM</span>
+            </div>
+            <canvas id="canvas-clock" class="w-full rounded-lg" height="230"></canvas>
+            <p id="clock-caption" class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+              动作 A = 顺时针转 90°，动作 B = 顺时针转 45°。无论「先 A 后 B」还是「先 B 后 A」，指针都停在 <strong>135°</strong>——根本分不清先后顺序！
+            </p>
+          </div>
+
+          <!-- Right: 3D Cube (Non-Abelian) -->
+          <div class="border border-[var(--primary)] rounded-xl p-4 bg-[var(--background)] space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold">和乐机：立体魔方（非阿贝尔 SO(3)/SO(4)）</span>
+              <span class="text-xs px-2 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)]">Holonomy Machine</span>
+            </div>
+            <canvas id="canvas-cube" class="w-full rounded-lg" height="230"></canvas>
+            <p id="cube-caption" class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+              动作 A = 绕水平 X 轴前翻 90°，动作 B = 绕竖直 Y 轴右转 90°。请分别点击两个按钮：<strong>最终朝向完全不同！</strong>
+            </p>
+          </div>
+        </div>
+
+        <!-- Takeaway Box -->
+        <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-4 text-xs sm:text-sm space-y-1.5">
+          <div class="font-semibold">💡 这一课彻底解释了我们实验一的震撼结果</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            在刚才跑出的 <code class="text-[var(--code-foreground)]">S_5</code> 复杂状态追踪实验中，我们把 <strong class="text-[var(--foreground)]">6,001 参数的平面表盘模型（阿贝尔 SO(2)）</strong> 和 <strong class="text-[var(--foreground)]">6,961 参数的立体魔方模型（非阿贝尔 SO(6)）</strong> 放在一模一样的代码里对决：平面表盘准确率只有 <strong class="text-[var(--error)]">5.3%</strong>，换成非阿贝尔魔方瞬间飙升到 <strong class="text-[var(--success)]">100.0%</strong>，而且训练只看 6 步，外推到 128 步依然高达 <strong class="text-[var(--success)]">95.7%</strong>！
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 2: Wilson Loop Paradox Radar -->
+    <!-- =================================================================== -->
+    <section id="t2" class="tab-panel hidden space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+        <div class="space-y-1.5">
+          <h2 class="text-lg font-bold">第二课：威尔逊环“测谎仪”——为什么和乐机能从数学上抓住幻觉与悖论？</h2>
+          <p class="text-sm text-[var(--muted-foreground)] leading-relaxed">
+            传统大模型（LLM）产生幻觉的根源在于：它只看眼前下一词“顺不顺口”，<strong class="text-[var(--foreground)]">没有任何机制检查前后绕一圈能不能自圆其说</strong>。
+            和乐机把“概念”当成路口，把“逻辑关系”当成指南针旋转指令：如果你沿任意闭合推理圈走一圈（<strong class="text-[var(--foreground)]">A → B → C → D → A</strong>），世界若是自洽的，回到起点时指南针必须<strong class="text-[var(--foreground)]">严丝合缝指回原方向（曲率 = 0）</strong>；一旦出现裂口，就是铁证如山的逻辑矛盾！
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-loop-ok" class="px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs sm:text-sm font-medium">
+            ✅ 场景 A：自洽推理闭环
+          </button>
+          <button id="btn-loop-bug" class="px-3.5 py-2 rounded-lg bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] text-xs sm:text-sm font-medium">
+            🚨 场景 B：偷偷篡改 1 条边（制造悖论）
+          </button>
+          <button id="btn-loop-neptune" class="px-3.5 py-2 rounded-lg bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] text-xs sm:text-sm font-medium">
+            🪐 场景 C：海王星手术（插入新隐概念化解矛盾）
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+          <div class="lg:col-span-2 border border-[var(--border)] rounded-xl p-3 bg-[var(--background)]">
+            <canvas id="canvas-wilson" class="w-full rounded-lg" height="280"></canvas>
+          </div>
+
+          <div class="border border-[var(--border)] rounded-xl p-4 bg-[var(--background)] flex flex-col justify-between space-y-3">
+            <div class="space-y-2">
+              <div class="text-xs font-medium text-[var(--muted-foreground)]">实时威尔逊环曲率读数 κ</div>
+              <div id="wilson-meter" class="text-3xl font-mono font-bold text-[var(--success)]">κ = 0.000</div>
+              <div class="w-full h-2.5 rounded-full bg-[var(--secondary)] overflow-hidden">
+                <div id="wilson-bar" class="h-full rounded-full transition-all duration-300" style="width: 2%; background-color: var(--success);"></div>
+              </div>
+              <div id="wilson-badge" class="inline-block text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--secondary)] text-[var(--success)]">
+                平坦无曲率 · 全局自洽
+              </div>
+            </div>
+
+            <div id="wilson-explain" class="text-xs text-[var(--muted-foreground)] leading-relaxed space-y-2">
+              <p>从 <strong>A</strong> 出发：右转 90° 到 B → 右转 90° 到 C → 右转 90° 到 D → 再右转 90° 回到 A。</p>
+              <p>总旋转 = 360° = <strong>回到原点（单位矩阵 I）</strong>。无论你先走哪条路线，结论永远一致！</p>
+            </div>
+
+            <div class="pt-2 border-t border-[var(--border)] text-xs text-[var(--muted-foreground)]">
+              <strong>实验二实证：</strong>零悖论标签训练下，开启威尔逊曲率项让悖论检测 AUROC 从 0.8077 跃升至 <strong class="text-[var(--foreground)]">0.9903</strong>，且未知关系演绎从 43.8% 暴涨至 <strong class="text-[var(--foreground)]">92.7%</strong>！
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 3: Holonomy-LM Blackboard & Beta Slider -->
+    <!-- =================================================================== -->
+    <section id="t3" class="tab-panel hidden space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+        <div class="space-y-1.5">
+          <h2 class="text-lg font-bold">第三课：Holonomy-LM 的“旋转黑板”——一根滑块统一三大超能力</h2>
+          <p class="text-sm text-[var(--muted-foreground)] leading-relaxed">
+            写代码和读文章不能只会“死旋转”，有时你必须<strong class="text-[var(--foreground)]">把旧变量擦掉重写</strong>（如 <code class="text-[var(--code-foreground)]">x = 3 → x = 7</code>），有时又要<strong class="text-[var(--foreground)]">把两个变量互换</strong>（<code class="text-[var(--code-foreground)]">swap(x, y)</code>）。
+            所以我们在 Holonomy-LM 里把记忆画成一块<strong class="text-[var(--foreground)]">4 维旋转黑板 H</strong>，用同一个极简参数 <strong class="text-[var(--foreground)]">β ∈ [0, 2]</strong> 自动切换三种物理操作：
+          </p>
+        </div>
+
+        <!-- Formula Strip -->
+        <div class="rounded-lg bg-[var(--background)] border border-[var(--border)] px-4 py-3 text-xs sm:text-sm font-mono overflow-x-auto">
+          新黑板 H<sub>t</sub> = <span class="text-[var(--chart-1)] font-bold">α<sub>t</sub></span>(记忆保留) · <span class="text-[var(--chart-2)] font-bold">R<sub>t</sub></span>(立体旋转) · <span class="text-[var(--chart-3)] font-bold">(I − β<sub>t</sub> k·k<sup>T</sup>)</span>(擦除/镜面反射) · 旧黑板 H<sub>t-1</sub> + <span class="text-[var(--chart-4)] font-bold">写入新键值 k·v<sup>T</sup></span>
+        </div>
+
+        <!-- Interactive Slider + Quick Presets -->
+        <div class="border border-[var(--border)] rounded-xl p-4 bg-[var(--background)] space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <label class="flex items-center gap-3 text-sm font-medium flex-1 min-w-[220px]">
+              <span>调节擦除/反射强度 β：</span>
+              <input id="beta-slider" type="range" min="0" max="2" step="0.05" value="1.0" class="flex-1 accent-[var(--primary)]" />
+              <span id="beta-val" class="font-mono font-bold text-base w-12 text-right">1.00</span>
+            </label>
+            <div class="flex flex-wrap gap-1.5 text-xs">
+              <button class="beta-preset px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--card)]" data-beta="0">β = 0.0 纯旋转</button>
+              <button class="beta-preset px-2.5 py-1.5 rounded border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]" data-beta="1">β = 1.0 精准擦写</button>
+              <button class="beta-preset px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--card)]" data-beta="2">β = 2.0 镜面翻转(O4)</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+            <!-- Left visual: Blackboard slots -->
+            <div class="space-y-3">
+              <div class="text-xs font-semibold text-[var(--muted-foreground)]">演示：黑板原本存着 [变量 x = +1.0, 变量 y = +1.0]，现在针对轴 x 施加算子 (I − β k·kᵀ)</div>
+              <canvas id="canvas-beta" class="w-full rounded-lg border border-[var(--border)]" height="200"></canvas>
+            </div>
+
+            <!-- Right visual: Plain-Chinese Mode Diagnosis -->
+            <div class="space-y-3">
+              <div id="beta-mode-title" class="text-base font-bold text-[var(--success)]">
+                当前形态：精准橡皮擦（Delta-Rule 覆写模式）
+              </div>
+              <p id="beta-mode-desc" class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+                当 β = 1 时，沿变量 x 方向的旧系数 (1 − β) 恰好等于 <strong>0</strong>——旧值被干干净净擦除，随后直接写入新值；而垂直方向上的变量 y 系数仍为 <strong>1.0</strong>，纹丝不动！这就是代码里精准执行 <code>x = 7</code> 而不污染 <code>y</code> 的秘密。
+              </p>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)]">
+                  <div class="text-[var(--muted-foreground)]">目标轴 x 保留系数 (1−β)</div>
+                  <div id="beta-eig-x" class="font-mono text-base font-bold mt-0.5">0.00</div>
+                </div>
+                <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)]">
+                  <div class="text-[var(--muted-foreground)]">最大奇异值（稳定性保障）</div>
+                  <div id="beta-sv" class="font-mono text-base font-bold text-[var(--success)] mt-0.5">1.00 ≤ 1 ✅</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Comparison Pills -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
+            <div class="font-semibold">Mamba / 对角 SSM</div>
+            <p class="text-[var(--muted-foreground)]">只有 α（整体遗忘），没有 R（非阿贝尔旋转），没有 β（精准擦除/反射）。</p>
+          </div>
+          <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
+            <div class="font-semibold">DeltaNet</div>
+            <p class="text-[var(--muted-foreground)]">有 α 和 β（会擦写），但缺少立体旋量 R（无法高效表达非阿贝尔群体旋转）。</p>
+          </div>
+          <div class="p-3 rounded-lg border border-[var(--primary)] bg-[var(--background)] space-y-1">
+            <div class="font-semibold text-[var(--primary)]">Holonomy-LM（完整 O(4)）</div>
+            <p class="text-[var(--muted-foreground)]">α + R + β 三位一体！一根 4×4 算子同时拿下旋转追踪、精准擦写、镜面置换与无限长零爆炸！</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 4: O(T^2) vs O(T) Chunked Parallel Scan & Extrapolation -->
+    <!-- =================================================================== -->
+    <section id="t4" class="tab-panel hidden space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+        <div class="space-y-1.5">
+          <h2 class="text-lg font-bold">第四课：为什么它比 Transformer 更省显存，还能“只学短题、做对长 20 倍的难题”？</h2>
+          <p class="text-sm text-[var(--muted-foreground)] leading-relaxed">
+            <strong class="text-[var(--foreground)]">Transformer</strong> 像一间越来越挤的大教室：每读一个新词，都要回头跟前面所有词两两握手（工作量按长度平方 <strong class="text-[var(--error)]">T²</strong> 爆炸），推理时还要背着越来越沉的 KV Cache。<br/>
+            <strong class="text-[var(--foreground)]">Holonomy-LM</strong> 像把全书浓缩进一块固定大小的<strong class="text-[var(--foreground)]">魔方记账本</strong>：推理时无论读了 1 千字还是 100 万字，只需要存当前一块 <strong class="text-[var(--success)]">O(1) 恒定显存的魔方状态</strong>；训练时把长文章切成 64 字小组，所有小组同时并行算完，再把小组账本合并——4096 字只需 <strong class="text-[var(--success)]">12 步并行深度（O(log T)）</strong>！
+          </p>
+        </div>
+
+        <!-- Interactive Length Slider -->
+        <div class="border border-[var(--border)] rounded-xl p-4 bg-[var(--background)] space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <label class="flex items-center gap-3 text-sm font-medium flex-1 min-w-[240px]">
+              <span>拖动上下文长度 T：</span>
+              <input id="len-slider" type="range" min="0" max="5" step="1" value="3" class="flex-1 accent-[var(--primary)]" />
+              <span id="len-val" class="font-mono font-bold text-base w-20 text-right">2,048 词</span>
+            </label>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- Cost Bars -->
+            <div class="space-y-3">
+              <div class="text-xs font-semibold text-[var(--muted-foreground)]">相对计算与注意力矩阵开销对比</div>
+              <div class="space-y-2.5 text-xs">
+                <div>
+                  <div class="flex justify-between mb-1">
+                    <span>Transformer 注意力矩阵（O(T²)）</span>
+                    <span id="cost-tf" class="font-mono font-bold text-[var(--error)]">4,194,304 次配对</span>
+                  </div>
+                  <div class="w-full h-3 rounded bg-[var(--secondary)] overflow-hidden">
+                    <div id="bar-tf" class="h-full rounded transition-all duration-300" style="width: 50%; background-color: var(--error);"></div>
+                  </div>
+                </div>
+                <div>
+                  <div class="flex justify-between mb-1">
+                    <span>Holonomy-LM 分块规范扫描（O(T)）</span>
+                    <span id="cost-hl" class="font-mono font-bold text-[var(--success)]">32,768 次局部更新</span>
+                  </div>
+                  <div class="w-full h-3 rounded bg-[var(--secondary)] overflow-hidden">
+                    <div id="bar-hl" class="h-full rounded transition-all duration-300" style="width: 5%; background-color: var(--success);"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-2 pt-1 text-xs">
+                <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)]">
+                  <div class="text-[var(--muted-foreground)]">并行扫描深度（步数）</div>
+                  <div id="scan-depth" class="font-mono font-bold text-sm mt-0.5">11 步 (6+5)</div>
+                </div>
+                <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)]">
+                  <div class="text-[var(--muted-foreground)]">单层推理状态显存</div>
+                  <div class="font-mono font-bold text-sm text-[var(--success)] mt-0.5">恒定 ~24 KB (零 KV!)</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Real S5 Extrapolation Chart from our local run -->
+            <div class="space-y-2">
+              <div class="text-xs font-semibold text-[var(--muted-foreground)]">真实实验一数据（仅训练长度 ≤ 6，测试外推到 128）</div>
+              <canvas id="canvas-extrap" class="w-full rounded-lg border border-[var(--border)]" height="190"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 5: Full Plain-Chinese Mental Model Map -->
+    <!-- =================================================================== -->
+    <section id="t5" class="tab-panel hidden space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-5">
+        <div class="space-y-1.5">
+          <h2 class="text-lg font-bold">第五课：一张大白话全景图——把所有“玄学名词”翻译成人话</h2>
+          <p class="text-sm text-[var(--muted-foreground)]">
+            以后你再看到我们的理论文档或论文代码，直接按下面这张对照表来理解，一切就全通透了：
+          </p>
+        </div>
+
+        <!-- 5-Step Cognitive Flow Diagram (Pure Semantic HTML/CSS) -->
+        <div class="grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs">
+          <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
+            <div class="font-bold text-[var(--chart-1)]">① 读入翻译</div>
+            <div class="font-medium">词 → 旋转指令</div>
+            <p class="text-[var(--muted-foreground)]">每个词不是死数字，而是怎么转动和擦写“脑中魔方”的动作。</p>
+          </div>
+          <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
+            <div class="font-bold text-[var(--chart-2)]">② 连续思考</div>
+            <div class="font-medium">曲率松弛 / 扫描</div>
+            <p class="text-[var(--muted-foreground)]">简单题快扫描秒答；难题反复调整角度，直到逻辑不打架。</p>
+          </div>
+          <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
+            <div class="font-bold text-[var(--error)]">③ 逻辑测谎</div>
+            <div class="font-medium">威尔逊环查矛盾</div>
+            <p class="text-[var(--muted-foreground)]">绕闭环回不到原点 = 发现悖论/幻觉，拒绝胡编乱造！</p>
+          </div>
+          <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
+            <div class="font-bold text-[var(--chart-3)]">④ 逆向与类比</div>
+            <div class="font-medium">倒转与换坐标系</div>
+            <p class="text-[var(--muted-foreground)]">旋转往回转就是“由果推因”；整体转坐标就是“举一反三”。</p>
+          </div>
+          <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
+            <div class="font-bold text-[var(--success)]">⑤ 做梦与本地学</div>
+            <div class="font-medium">BCH 合成 + EP</div>
+            <p class="text-[var(--muted-foreground)]">把常连着做的 8 步合成 1 招（概念发明）；且能纯局部学习不用 Backprop！</p>
+          </div>
+        </div>
+
+        <!-- Plain-Chinese Jargon Translator Table -->
+        <div class="overflow-x-auto border border-[var(--border)] rounded-xl">
+          <table class="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr class="bg-[var(--background)] border-b border-[var(--border)]">
+                <th class="p-3 font-semibold">硬核专业词</th>
+                <th class="p-3 font-semibold">一句人话翻译</th>
+                <th class="p-3 font-semibold">解决了 LLM 的什么痛点？</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--border)]">
+              <tr>
+                <td class="p-3 font-mono text-xs text-[var(--code-foreground)]">非阿贝尔规范联络 U ∈ SO(4)/O(4)</td>
+                <td class="p-3">会区分先后顺序的 3D/4D 魔方旋转动作</td>
+                <td class="p-3 text-[var(--muted-foreground)]">解决 RoPE / Mamba 无法做复杂代码与状态追踪、长序列外推崩溃的问题</td>
+              </tr>
+              <tr>
+                <td class="p-3 font-mono text-xs text-[var(--code-foreground)]">威尔逊环曲率 W_loop = I</td>
+                <td class="p-3">蒙眼走一圈检查能不能精准回到起点</td>
+                <td class="p-3 text-[var(--muted-foreground)]">从数学根源抓住前后矛盾的幻觉（实验二达 0.9903 AUROC）</td>
+              </tr>
+              <tr>
+                <td class="p-3 font-mono text-xs text-[var(--code-foreground)]">规范共轭 g·U·gᵀ</td>
+                <td class="p-3">给旧经验换个视角，直接照搬到新领域</td>
+                <td class="p-3 text-[var(--muted-foreground)]">零训练跨领域举一反三（实验一仅 10 个锚点迁移准确率 98.2%）</td>
+              </tr>
+              <tr>
+                <td class="p-3 font-mono text-xs text-[var(--code-foreground)]">连续擦除/反射 (I − β k·kᵀ)</td>
+                <td class="p-3">一根旋钮切换“纯旋转 / 精准橡皮擦 / 变量互换”</td>
+                <td class="p-3 text-[var(--muted-foreground)]">让旋转记忆能像代码变量一样精准覆写旧值且永不梯度爆炸</td>
+              </tr>
+              <tr>
+                <td class="p-3 font-mono text-xs text-[var(--code-foreground)]">BCH 李群对数重整化</td>
+                <td class="p-3">晚上做梦把 8 步连招压成 1 个肌肉记忆大招</td>
+                <td class="p-3 text-[var(--muted-foreground)]">自动发明高阶抽象概念，越学越快（8 跳压缩为 1 跳且 100% 精度一致）</td>
+              </tr>
+              <tr>
+                <td class="p-3 font-mono text-xs text-[var(--code-foreground)]">平衡传播（Equilibrium Prop）</td>
+                <td class="p-3">靠物理弹性微推自动调权重，不需要全局反向传播</td>
+                <td class="p-3 text-[var(--muted-foreground)]">未来可直跑超低能耗模拟/光子芯片（实测与精确 Backprop 梯度相似度 1.000000）</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    // =========================================================================
+    // Helper: Read live CSS theme variables for Canvas rendering
+    // =========================================================================
+    function getThemeColors() {
+      const s = getComputedStyle(document.documentElement);
+      const get = (v, fb) => (s.getPropertyValue(v) || '').trim() || fb;
+      return {
+        bg: get('--background', '#111827'),
+        card: get('--card', '#1f2937'),
+        border: get('--border', '#374151'),
+        fg: get('--foreground', '#f3f4f6'),
+        muted: get('--muted-foreground', '#9ca3af'),
+        primary: get('--primary', '#3b82f6'),
+        success: get('--success', '#10b981'),
+        warning: get('--warning', '#f59e0b'),
+        error: get('--error', '#ef4444'),
+        c1: get('--chart-1', '#3b82f6'),
+        c2: get('--chart-2', '#8b5cf6'),
+        c3: get('--chart-3', '#10b981'),
+        c4: get('--chart-4', '#f59e0b'),
+        c5: get('--chart-5', '#ef4444'),
+        c6: get('--chart-6', '#06b6d4'),
+      };
+    }
+
+    function sizeCanvas(canvas, cssHeight) {
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.parentElement ? canvas.parentElement.clientWidth - 2 : 400;
+      const clampedW = Math.max(240, w);
+      canvas.width = Math.round(clampedW * dpr);
+      canvas.height = Math.round(cssHeight * dpr);
+      canvas.style.height = cssHeight + 'px';
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, w: clampedW, h: cssHeight };
+    }
+
+    // =========================================================================
+    // Tab Switching
+    // =========================================================================
+    const tabBtns = document.querySelectorAll('.tab-btn');
+    const panels = document.querySelectorAll('.tab-panel');
+    let activeTab = 't1';
+
+    function switchTab(id) {
+      activeTab = id;
+      tabBtns.forEach(b => b.setAttribute('aria-selected', b.dataset.tab === id ? 'true' : 'false'));
+      panels.forEach(p => p.classList.toggle('hidden', p.id !== id));
+      redrawAll();
+    }
+    tabBtns.forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+
+    // =========================================================================
+    // TAB 1: 2D Clock (Abelian) vs 3D Cube (Non-Abelian)
+    // =========================================================================
+    let t1AnimId = null;
+    let clockAngle = 0; // radians (0 = up)
+    // 3x3 rotation matrix for cube
+    function matIdentity() { return [[1,0,0],[0,1,0],[0,0,1]]; }
+    function matMul(A, B) {
+      const C = [[0,0,0],[0,0,0],[0,0,0]];
+      for (let i=0;i<3;i++) for (let j=0;j<3;j++) for (let k=0;k<3;k++) C[i][j] += A[i][k]*B[k][j];
+      return C;
+    }
+    function rotX(a) { const c=Math.cos(a), s=Math.sin(a); return [[1,0,0],[0,c,-s],[0,s,c]]; }
+    function rotY(a) { const c=Math.cos(a), s=Math.sin(a); return [[c,0,s],[0,1,0],[-s,0,c]]; }
+    let cubeMat = matIdentity();
+    let t1Label = '初始状态（正前方 = 红面，顶面 = 蓝面，右侧 = 绿面）';
+
+    function drawClock() {
+      const canvas = document.getElementById('canvas-clock');
+      if (!canvas || activeTab !== 't1') return;
+      const { ctx, w, h } = sizeCanvas(canvas, 230);
+      const tc = getThemeColors();
+      ctx.clearRect(0, 0, w, h);
+
+      const cx = w / 2, cy = h / 2, r = Math.min(w, h) * 0.36;
+      // Dial circle
+      ctx.strokeStyle = tc.border;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Tick labels 0, 90, 180, 270
+      ctx.fillStyle = tc.muted;
+      ctx.font = '12px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const labels = [
+        { a: -Math.PI/2, t: '0° (起点)' },
+        { a: 0, t: '90°' },
+        { a: Math.PI/2, t: '180°' },
+        { a: Math.PI, t: '270°' },
+      ];
+      labels.forEach(l => {
+        ctx.fillText(l.t, cx + Math.cos(l.a)*(r+22), cy + Math.sin(l.a)*(r+16));
+      });
+
+      // Swept arc
+      if (clockAngle > 0.01) {
+        ctx.strokeStyle = tc.c1;
+        ctx.lineWidth = 5;
+        ctx.globalAlpha = 0.3;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 0.65, -Math.PI/2, -Math.PI/2 + clockAngle);
+        ctx.stroke();
+        ctx.globalAlpha = 1.0;
+      }
+
+      // Pointer hand
+      const pa = -Math.PI/2 + clockAngle;
+      const px = cx + Math.cos(pa) * (r * 0.82);
+      const py = cy + Math.sin(pa) * (r * 0.82);
+      ctx.strokeStyle = tc.c1;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+
+      ctx.fillStyle = tc.c1;
+      ctx.beginPath();
+      ctx.arc(px, py, 6, 0, Math.PI*2);
+      ctx.fill();
+
+      ctx.fillStyle = tc.fg;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4, 0, Math.PI*2);
+      ctx.fill();
+
+      const deg = Math.round((clockAngle * 180 / Math.PI) % 360);
+      ctx.fillStyle = tc.fg;
+      ctx.font = 'bold 13px ui-monospace, monospace';
+      ctx.fillText('当前角度: ' + deg + '°', cx, h - 14);
+    }
+
+    function drawCube() {
+      const canvas = document.getElementById('canvas-cube');
+      if (!canvas || activeTab !== 't1') return;
+      const { ctx, w, h } = sizeCanvas(canvas, 230);
+      const tc = getThemeColors();
+      ctx.clearRect(0, 0, w, h);
+
+      // Slight isometric viewing tilt so user always sees 3D depth cleanly
+      const view = matMul(rotX(-0.38), rotY(0.42));
+      const M = matMul(view, cubeMat);
+
+      const verts = [
+        [-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],
+        [-1,-1, 1],[1,-1, 1],[1,1, 1],[-1,1, 1],
+      ];
+      const cx = w / 2, cy = h / 2 - 4, scale = Math.min(w, h) * 0.25;
+      const proj = verts.map(v => {
+        const x = M[0][0]*v[0] + M[0][1]*v[1] + M[0][2]*v[2];
+        const y = M[1][0]*v[0] + M[1][1]*v[1] + M[1][2]*v[2];
+        const z = M[2][0]*v[0] + M[2][1]*v[1] + M[2][2]*v[2];
+        const persp = 4.2 / (4.2 - z * 0.45);
+        return { sx: cx + x * scale * persp, sy: cy - y * scale * persp, z };
+      });
+
+      const faces = [
+        { idx: [4,5,6,7], color: tc.c5, label: '前' }, // +Z front
+        { idx: [0,3,2,1], color: tc.muted, label: '后' }, // -Z back
+        { idx: [3,7,6,2], color: tc.c1, label: '顶' }, // +Y top
+        { idx: [0,1,5,4], color: tc.c4, label: '底' }, // -Y bottom
+        { idx: [1,2,6,5], color: tc.c3, label: '右' }, // +X right
+        { idx: [0,4,7,3], color: tc.c2, label: '左' }, // -X left
+      ];
+
+      // Painter's algorithm by average z
+      const sorted = faces.map(f => ({
+        ...f,
+        avgZ: f.idx.reduce((acc, i) => acc + proj[i].z, 0) / 4
+      })).sort((a, b) => a.avgZ - b.avgZ);
+
+      sorted.forEach(f => {
+        ctx.beginPath();
+        f.idx.forEach((vi, k) => {
+          if (k === 0) ctx.moveTo(proj[vi].sx, proj[vi].sy);
+          else ctx.lineTo(proj[vi].sx, proj[vi].sy);
+        });
+        ctx.closePath();
+        ctx.fillStyle = f.color;
+        ctx.globalAlpha = 0.85;
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+        ctx.strokeStyle = tc.bg;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Draw face center label on front-facing sides
+        if (f.avgZ > 0) {
+          const lx = f.idx.reduce((a, i) => a + proj[i].sx, 0) / 4;
+          const ly = f.idx.reduce((a, i) => a + proj[i].sy, 0) / 4;
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 14px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(f.label, lx, ly);
+        }
+      });
+
+      ctx.fillStyle = tc.fg;
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(t1Label, cx, h - 12);
+    }
+
+    function runSequence(order) {
+      if (t1AnimId) cancelAnimationFrame(t1AnimId);
+      const dur = 1100;
+      const start = performance.now();
+      const status = document.getElementById('t1-status');
+      status.textContent = order === 'AB' ? '正在执行：先 A(前翻) → 再 B(右转)...' : '正在执行：先 B(右转) → 再 A(前翻)...';
+
+      function tick(now) {
+        const p = Math.min(1, (now - start) / dur);
+        const p1 = Math.min(1, p * 2);
+        const p2 = Math.max(0, (p - 0.5) * 2);
+        const ease = t => t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t+2, 2)/2;
+        const a1 = ease(p1) * (Math.PI / 2);
+        const a2 = ease(p2) * (Math.PI / 2);
+
+        // Abelian clock: A=+90deg, B=+45deg -> ALWAYS ends at 135deg regardless of order!
+        if (order === 'AB') {
+          clockAngle = ease(p1) * (Math.PI / 2) + ease(p2) * (Math.PI / 4);
+          cubeMat = matMul(rotY(a2), rotX(a1));
+          t1Label = p < 1 ? '先前翻 A，再右转 B...' : '先 A 后 B：前=左(紫) · 顶=后(灰) · 右=顶(蓝)';
+        } else {
+          clockAngle = ease(p1) * (Math.PI / 4) + ease(p2) * (Math.PI / 2);
+          cubeMat = matMul(rotX(a2), rotY(a1));
+          t1Label = p < 1 ? '先右转 B，再前翻 A...' : '先 B 后 A：前=顶(蓝) · 顶=右(绿) · 右=前(红)';
+        }
+
+        drawClock();
+        drawCube();
+        if (p < 1) {
+          t1AnimId = requestAnimationFrame(tick);
+        } else {
+          status.textContent = order === 'AB'
+            ? '完成！记住右边魔方的朝向，现在点「先 B 后 A」对比！'
+            : '看！左表盘停在同一位置，右魔方却停在完全不同的朝向！';
+        }
+      }
+      t1AnimId = requestAnimationFrame(tick);
+    }
+
+    document.getElementById('btn-ab').addEventListener('click', () => runSequence('AB'));
+    document.getElementById('btn-ba').addEventListener('click', () => runSequence('BA'));
+    document.getElementById('btn-reset-cube').addEventListener('click', () => {
+      if (t1AnimId) cancelAnimationFrame(t1AnimId);
+      clockAngle = 0;
+      cubeMat = matIdentity();
+      t1Label = '初始状态（正前方 = 红面，顶面 = 蓝面，右侧 = 绿面）';
+      document.getElementById('t1-status').textContent = '已复位，请分别点击「先 A 后 B」与「先 B 后 A」';
+      drawClock();
+      drawCube();
+    });
+
+    // =========================================================================
+    // TAB 2: Wilson Loop Paradox Detector
+    // =========================================================================
+    let wilsonMode = 'ok'; // 'ok' | 'bug' | 'neptune'
+
+    function drawWilson() {
+      const canvas = document.getElementById('canvas-wilson');
+      if (!canvas || activeTab !== 't2') return;
+      const { ctx, w, h } = sizeCanvas(canvas, 280);
+      const tc = getThemeColors();
+      ctx.clearRect(0, 0, w, h);
+
+      const cx = w / 2, cy = h / 2;
+      const dx = Math.min(w * 0.27, 130);
+      const dy = 74;
+
+      const nodes = {
+        A: { x: cx - dx, y: cy + dy, label: 'A (前提)' },
+        B: { x: cx + dx, y: cy + dy, label: 'B (推论1)' },
+        C: { x: cx + dx, y: cy - dy, label: 'C (推论2)' },
+        D: { x: cx - dx, y: cy - dy, label: 'D (推论3)' },
+      };
+
+      function drawArrow(x1, y1, x2, y2, color, dashed, text) {
+        const ang = Math.atan2(y2 - y1, x2 - x1);
+        const pad = 22;
+        const sx = x1 + Math.cos(ang)*pad, sy = y1 + Math.sin(ang)*pad;
+        const ex = x2 - Math.cos(ang)*pad, ey = y2 - Math.sin(ang)*pad;
+
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3;
+        if (dashed) ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Arrowhead
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(ex, ey);
+        ctx.lineTo(ex - 10*Math.cos(ang-0.38), ey - 10*Math.sin(ang-0.38));
+        ctx.lineTo(ex - 10*Math.cos(ang+0.38), ey - 10*Math.sin(ang+0.38));
+        ctx.closePath();
+        ctx.fill();
+
+        if (text) {
+          const mx = (sx + ex) / 2;
+          const my = (sy + ey) / 2;
+          const nx = -Math.sin(ang) * 16;
+          const ny = Math.cos(ang) * 16;
+          ctx.fillStyle = color;
+          ctx.font = 'bold 12px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(text, mx + nx, my + ny);
+        }
+        ctx.restore();
+      }
+
+      // Edges
+      drawArrow(nodes.A.x, nodes.A.y, nodes.B.x, nodes.B.y, tc.c1, false, 'U₁ (+90°)');
+      drawArrow(nodes.B.x, nodes.B.y, nodes.C.x, nodes.C.y, tc.c1, false, 'U₂ (+90°)');
+
+      if (wilsonMode === 'ok') {
+        drawArrow(nodes.C.x, nodes.C.y, nodes.D.x, nodes.D.y, tc.c1, false, 'U₃ (+90°)');
+        drawArrow(nodes.D.x, nodes.D.y, nodes.A.x, nodes.A.y, tc.c1, false, 'U₄ (+90°)');
+      } else if (wilsonMode === 'bug') {
+        drawArrow(nodes.C.x, nodes.C.y, nodes.D.x, nodes.D.y, tc.error, false, 'U₃ 假情报! (+210°)');
+        drawArrow(nodes.D.x, nodes.D.y, nodes.A.x, nodes.A.y, tc.c1, false, 'U₄ (+90°)');
+        // Red vortex glow in center
+        ctx.save();
+        ctx.strokeStyle = tc.error;
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.arc(cx, cy, 42, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = tc.error;
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('⚡ 曲率涡旋报警!', cx, cy - 4);
+        ctx.font = '12px ui-monospace, monospace';
+        ctx.fillText('W_loop ≠ I', cx, cy + 14);
+        ctx.restore();
+      } else {
+        // Neptune surgery: insert hidden node N between C and D to absorb the anomaly!
+        const N = { x: cx, y: cy - dy - 26, label: '🪐 新隐节点 N' };
+        drawArrow(nodes.C.x, nodes.C.y, N.x, N.y, tc.success, false, '新规律 U_a');
+        drawArrow(N.x, N.y, nodes.D.x, nodes.D.y, tc.success, false, '新规律 U_b');
+        drawArrow(nodes.D.x, nodes.D.y, nodes.A.x, nodes.A.y, tc.c1, false, 'U₄ (+90°)');
+
+        // Draw N node
+        ctx.fillStyle = tc.success;
+        ctx.beginPath();
+        ctx.arc(N.x, N.y, 18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('N', N.x, N.y);
+        ctx.fillStyle = tc.success;
+        ctx.fillText('发现隐藏变量(海王星)!', cx, cy + 8);
+      }
+
+      // Draw 4 main nodes
+      Object.entries(nodes).forEach(([k, n]) => {
+        ctx.fillStyle = tc.card;
+        ctx.strokeStyle = (wilsonMode === 'bug' && k === 'A') ? tc.error : tc.primary;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, 18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = tc.fg;
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(k, n.x, n.y);
+      });
+
+      // Draw start vs returned compass needle at A
+      const ax = nodes.A.x - 42, ay = nodes.A.y;
+      if (ax > 26) {
+        ctx.strokeStyle = tc.success;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay + 12);
+        ctx.lineTo(ax, ay - 14);
+        ctx.stroke();
+        if (wilsonMode === 'bug') {
+          ctx.strokeStyle = tc.error;
+          ctx.beginPath();
+          ctx.moveTo(ax, ay + 12);
+          ctx.lineTo(ax - 18, ay + 4);
+          ctx.stroke();
+          ctx.fillStyle = tc.error;
+          ctx.font = '12px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('指歪了!', ax - 2, ay + 28);
+        } else {
+          ctx.fillStyle = tc.success;
+          ctx.font = '12px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('严丝合缝', ax, ay + 28);
+        }
+      }
+    }
+
+    function setWilsonMode(m) {
+      wilsonMode = m;
+      const btns = { ok: 'btn-loop-ok', bug: 'btn-loop-bug', neptune: 'btn-loop-neptune' };
+      Object.entries(btns).forEach(([k, id]) => {
+        const el = document.getElementById(id);
+        if (k === m) {
+          el.className = 'px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs sm:text-sm font-medium';
+        } else {
+          el.className = 'px-3.5 py-2 rounded-lg bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] text-xs sm:text-sm font-medium';
+        }
+      });
+
+      const meter = document.getElementById('wilson-meter');
+      const bar = document.getElementById('wilson-bar');
+      const badge = document.getElementById('wilson-badge');
+      const exp = document.getElementById('wilson-explain');
+
+      if (m === 'ok') {
+        meter.textContent = 'κ = 0.000';
+        meter.style.color = 'var(--success)';
+        bar.style.width = '2%';
+        bar.style.backgroundColor = 'var(--success)';
+        badge.textContent = '平坦无曲率 · 全局自洽';
+        badge.style.color = 'var(--success)';
+        exp.innerHTML = '<p>四步旋转相加刚好 360°（和乐矩阵 W = I），绕一圈回到起点 A 时指南针严丝合缝。</p><p>这意味着系统里的所有事实、推理路径互相印证，<strong>零逻辑矛盾</strong>。</p>';
+      } else if (m === 'bug') {
+        meter.textContent = 'κ = 1.500';
+        meter.style.color = 'var(--error)';
+        bar.style.width = '82%';
+        bar.style.backgroundColor = 'var(--error)';
+        badge.textContent = '🚨 曲率爆表 · 捕获隐藏悖论!';
+        badge.style.color = 'var(--error)';
+        exp.innerHTML = '<p>第 3 条边被偷偷篡改。局部看每条边都像模像样，但绕回 A 时指南针偏了 120°！</p><p>传统 LLM 会糊弄圆谎；<strong>和乐机直接拉响曲率涡旋警报</strong>，100% 精确定位矛盾所在闭环！</p>';
+      } else {
+        meter.textContent = 'κ = 0.000';
+        meter.style.color = 'var(--success)';
+        bar.style.width = '3%';
+        bar.style.backgroundColor = 'var(--success)';
+        badge.textContent = '🪐 拓扑修复 · 发明新概念!';
+        badge.style.color = 'var(--success)';
+        exp.innerHTML = '<p>就像天文学家发现天王星轨道对不上，没有强改牛顿定律，而是<strong>预言了一颗隐藏的“海王星”</strong>！</p><p>和乐机在曲率涡旋处插入新隐节点 N，把原先打架的回路重新抹平，这就是科学发现的几何本质。</p>';
+      }
+      drawWilson();
+    }
+
+    document.getElementById('btn-loop-ok').addEventListener('click', () => setWilsonMode('ok'));
+    document.getElementById('btn-loop-bug').addEventListener('click', () => setWilsonMode('bug'));
+    document.getElementById('btn-loop-neptune').addEventListener('click', () => setWilsonMode('neptune'));
+
+    // =========================================================================
+    // TAB 3: Beta Slider Blackboard Simulator
+    // =========================================================================
+    let betaVal = 1.0;
+
+    function drawBeta() {
+      const canvas = document.getElementById('canvas-beta');
+      if (!canvas || activeTab !== 't3') return;
+      const { ctx, w, h } = sizeCanvas(canvas, 200);
+      const tc = getThemeColors();
+      ctx.clearRect(0, 0, w, h);
+
+      const cx = w * 0.48, cy = h * 0.56, scale = 68;
+      // Coordinate axes
+      ctx.strokeStyle = tc.border;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(24, cy); ctx.lineTo(w - 24, cy);
+      ctx.moveTo(cx, 18); ctx.lineTo(cx, h - 18);
+      ctx.stroke();
+
+      ctx.fillStyle = tc.muted;
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText('目标轴 x (k 方向)', w - 26, cy - 8);
+      ctx.textAlign = 'left';
+      ctx.fillText('正交轴 y (其他变量)', cx + 8, 26);
+
+      // Original vector (1, 1) dashed
+      const ox = cx + scale, oy = cy - scale;
+      ctx.save();
+      ctx.strokeStyle = tc.muted;
+      ctx.setLineDash([5, 4]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy); ctx.lineTo(ox, oy);
+      ctx.stroke();
+      ctx.fillStyle = tc.muted;
+      ctx.beginPath(); ctx.arc(ox, oy, 4, 0, Math.PI*2); ctx.fill();
+      ctx.font = '12px sans-serif';
+      ctx.fillText('旧状态 (x=+1, y=+1)', ox + 8, oy - 4);
+      ctx.restore();
+
+      // Transformed vector ((1 - beta), 1)
+      const newX = 1 - betaVal;
+      const nx = cx + newX * scale;
+      const ny = cy - scale;
+      const vecColor = betaVal < 0.35 ? tc.c1 : (betaVal < 1.5 ? tc.success : tc.c2);
+
+      // Horizontal sweep line showing projection/reflection along x
+      ctx.strokeStyle = vecColor;
+      ctx.globalAlpha = 0.25;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy); ctx.lineTo(nx, ny);
+      ctx.stroke();
+      ctx.globalAlpha = 1.0;
+
+      ctx.strokeStyle = vecColor;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy); ctx.lineTo(nx, ny);
+      ctx.stroke();
+
+      ctx.fillStyle = vecColor;
+      ctx.beginPath(); ctx.arc(nx, ny, 6, 0, Math.PI*2); ctx.fill();
+
+      ctx.font = 'bold 12px ui-monospace, monospace';
+      ctx.textAlign = newX < 0 ? 'right' : 'left';
+      ctx.fillText(`新状态 (x=${newX.toFixed(2)}, y=+1.00)`, nx + (newX < 0 ? -10 : 10), ny + 18);
+    }
+
+    function updateBeta(v) {
+      betaVal = parseFloat(v);
+      document.getElementById('beta-slider').value = betaVal;
+      document.getElementById('beta-val').textContent = betaVal.toFixed(2);
+      const eigX = 1 - betaVal;
+      document.getElementById('beta-eig-x').textContent = eigX.toFixed(2);
+      const maxSv = Math.max(1.0, Math.abs(eigX));
+      document.getElementById('beta-sv').textContent = maxSv.toFixed(2) + ' ≤ 1 ✅';
+
+      const title = document.getElementById('beta-mode-title');
+      const desc = document.getElementById('beta-mode-desc');
+
+      if (betaVal < 0.35) {
+        title.textContent = '当前形态：纯非阿贝尔立体旋转（SO(4) 守恒追踪模式）';
+        title.style.color = 'var(--chart-1)';
+        desc.innerHTML = '几乎不擦除任何旧记忆，完整保留全部信号模长，交给前置的双四元数 <strong>R<sub>t</sub> ∈ SO(4)</strong> 做纯旋转——专攻长程状态追踪与嵌套括号匹配！';
+      } else if (betaVal < 1.5) {
+        title.textContent = '当前形态：精准橡皮擦（Delta-Rule 变量覆写模式）';
+        title.style.color = 'var(--success)';
+        desc.innerHTML = '沿目标变量轴 x 的旧值被瞬间擦干净（β=1 时系数为 <strong>0.00</strong>），方便立刻写入新值；而垂直轴 y 上存的其他变量纹丝不动（系数始终 <strong>1.00</strong>）！';
+      } else {
+        title.textContent = '当前形态：镜面翻转反射（完整非阿贝尔 O(4) 交换模式）';
+        title.style.color = 'var(--chart-2)';
+        desc.innerHTML = '目标轴 x 的符号精准翻转（β=2 时系数 = <strong>−1.00</strong>，行列式 det = −1）！和 R<sub>t</sub> 结合后，单个 4 维头直接拿下<strong>完整 O(4) 群与 S<sub>5</sub> 全部奇偶变量交换</strong>，且模长依然精确守恒！';
+      }
+
+      document.querySelectorAll('.beta-preset').forEach(btn => {
+        const match = Math.abs(parseFloat(btn.dataset.beta) - betaVal) < 0.06;
+        btn.className = match
+          ? 'beta-preset px-2.5 py-1.5 rounded border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]'
+          : 'beta-preset px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--card)]';
+      });
+      drawBeta();
+    }
+
+    document.getElementById('beta-slider').addEventListener('input', e => updateBeta(e.target.value));
+    document.querySelectorAll('.beta-preset').forEach(b => b.addEventListener('click', () => updateBeta(b.dataset.beta)));
+
+    // =========================================================================
+    // TAB 4: Scaling Cost & Real S5 Extrapolation Chart
+    // =========================================================================
+    const lenChoices = [256, 512, 1024, 2048, 4096, 8192];
+
+    function updateScaling(idx) {
+      const T = lenChoices[idx];
+      document.getElementById('len-val').textContent = T.toLocaleString() + ' 词';
+      const tfOps = T * T;
+      const hlOps = T * 16; // 4x4 local update per token
+      const maxRef = 8192 * 8192;
+
+      document.getElementById('cost-tf').textContent = tfOps.toLocaleString() + ' 次两两配对';
+      document.getElementById('cost-hl').textContent = hlOps.toLocaleString() + ' 次局部更新';
+      document.getElementById('bar-tf').style.width = Math.max(3, Math.sqrt(tfOps / maxRef) * 100) + '%';
+      document.getElementById('bar-hl').style.width = Math.max(2, Math.sqrt(hlOps / maxRef) * 100) + '%';
+
+      const chunks = Math.max(1, T / 64);
+      const inter = Math.ceil(Math.log2(chunks));
+      document.getElementById('scan-depth').textContent = (6 + inter) + ' 步 (组内6 + 组间' + inter + ')';
+    }
+
+    function drawExtrapChart() {
+      const canvas = document.getElementById('canvas-extrap');
+      if (!canvas || activeTab !== 't4') return;
+      const { ctx, w, h } = sizeCanvas(canvas, 190);
+      const tc = getThemeColors();
+      ctx.clearRect(0, 0, w, h);
+
+      const padL = 42, padR = 16, padT = 26, padB = 30;
+      const pw = w - padL - padR, ph = h - padT - padB;
+      const xs = ['L=6', 'L=16', 'L=32', 'L=64', 'L=128'];
+      const series = [
+        { name: '和乐机 (7K参)', color: tc.success, vals: [100, 100, 99.6, 99.0, 95.7] },
+        { name: 'RoPE Transformer (205K参)', color: tc.error, vals: [90.2, 1.2, 0.6, 0.8, 0.8] },
+        { name: '阿贝尔 SO(2) (6K参)', color: tc.warning, vals: [5.3, 1.2, 0.6, 0.6, 0.6] },
+      ];
+
+      // Grid lines
+      ctx.strokeStyle = tc.border;
+      ctx.lineWidth = 1;
+      [0, 50, 100].forEach(v => {
+        const y = padT + ph * (1 - v / 100);
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+        ctx.fillStyle = tc.muted;
+        ctx.font = '12px ui-monospace, monospace';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(v + '%', padL - 6, y);
+      });
+
+      // X labels
+      xs.forEach((lbl, i) => {
+        const x = padL + (i / (xs.length - 1)) * pw;
+        ctx.fillStyle = tc.muted;
+        ctx.font = '12px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(lbl, x, h - 12);
+      });
+
+      // Lines
+      series.forEach(s => {
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        s.vals.forEach((v, i) => {
+          const x = padL + (i / (xs.length - 1)) * pw;
+          const y = padT + ph * (1 - v / 100);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        s.vals.forEach((v, i) => {
+          const x = padL + (i / (xs.length - 1)) * pw;
+          const y = padT + ph * (1 - v / 100);
+          ctx.fillStyle = s.color;
+          ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI*2); ctx.fill();
+        });
+      });
+
+      // Compact legend
+      let lx = padL;
+      series.forEach(s => {
+        ctx.fillStyle = s.color;
+        ctx.fillRect(lx, 7, 10, 10);
+        ctx.fillStyle = tc.fg;
+        ctx.font = '12px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(s.name, lx + 14, 5);
+        lx += ctx.measureText(s.name).width + 26;
+      });
+    }
+
+    document.getElementById('len-slider').addEventListener('input', e => updateScaling(parseInt(e.target.value, 10)));
+
+    // =========================================================================
+    // Global Redraw & Theme Sync
+    // =========================================================================
+    function redrawAll() {
+      drawClock();
+      drawCube();
+      drawWilson();
+      drawBeta();
+      drawExtrapChart();
+    }
+
+    window.addEventListener('resize', redrawAll);
+    window.addEventListener('themechange', redrawAll);
+
+    // Initial render
+    updateBeta(1.0);
+    updateScaling(3);
+    setWilsonMode('ok');
+    redrawAll();
+  </script>
+</body>
+</html>

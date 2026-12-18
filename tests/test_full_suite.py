@@ -1,0 +1,109 @@
+"""Comprehensive Unit & DDP-Safety Verification Suite for Holonomy-LM."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import torch
+import torch.nn.functional as F
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from data.tokenizer import HolonomyTokenizer
+from holonomy_lm.gauge_layers import chunked_nonabelian_scan
+from holonomy_lm.lie_ops import qexp, qmul, quaternion_chunk_product, spin4_act, spin4_to_matrix
+from holonomy_lm.models import build_model
+
+
+def test_lie_and_quaternion_chunk_product() -> None:
+    torch.manual_seed(0)
+    B, C, m = 4, 19, 6
+    q = qexp(torch.randn(B, C, m, 3) * 0.8)
+    par = quaternion_chunk_product(q)
+    seq = q[:, 0]
+    for t in range(1, C):
+        seq = qmul(q[:, t], seq)
+    err = (par - seq).abs().max().item()
+    assert err < 1e-5, f"quaternion_chunk_product mismatch: {err}"
+
+    qL, qR = qexp(torch.randn(200, 3)), qexp(torch.randn(200, 3))
+    x = F.normalize(torch.randn(200, 4), dim=-1)
+    M = spin4_to_matrix(qL, qR)
+    err_m = (torch.einsum("nij,nj->ni", M, x) - spin4_act(qL, qR, x)).abs().max().item()
+    assert err_m < 1e-6, f"spin4_to_matrix mismatch: {err_m}"
+    print(f"[PASS] quaternion_chunk_product (err={err:.2e}) & spin4_to_matrix (err={err_m:.2e})")
+
+
+def test_chunked_scan_exact() -> None:
+    torch.manual_seed(1)
+    B, T, m, k, dv = 2, 105, 4, 4, 6
+    A = 0.85 * spin4_to_matrix(qexp(torch.randn(B, T, m, 3)), qexp(torch.randn(B, T, m, 3)))
+    Bm = torch.randn(B, T, m, k, dv) * 0.3
+    H0 = torch.randn(B, m, k, dv) * 0.4
+    H_par, H_fin, _ = chunked_nonabelian_scan(A, Bm, chunk_size=32, initial_state=H0)
+    cur = H0.clone()
+    seq = []
+    for t in range(T):
+        cur = A[:, t] @ cur + Bm[:, t]
+        seq.append(cur)
+    H_seq = torch.stack(seq, dim=1)
+    err = (H_par - H_seq).abs().max().item()
+    assert err < 1e-5 and (H_fin - cur).abs().max().item() < 1e-5
+    print(f"[PASS] chunked_nonabelian_scan exactness (T={T}, C=32): max_err={err:.2e}")
+
+
+def test_ddp_unused_param_safety_all_5_archs() -> None:
+    """Verify EVERY parameter receives a finite grad across all 5 archs, with & without grad checkpointing,
+    AND on short sequences (T=16 < wilson_chunk) to guarantee zero DDP reduction deadlocks on 2x24GB GPUs!
+    """
+    torch.manual_seed(2)
+    archs = ("holonomy_full", "holonomy_pure", "deltanet", "mamba_ssm", "llama_rope")
+    for arch in archs:
+        for use_ckpt in (False, True):
+            for seq_len in (16, 48):
+                model = build_model(arch, preset="nano", vocab_size=320, use_checkpoint=use_ckpt)
+                model.train()
+                x = torch.randint(0, 320, (2, seq_len))
+                out = model(x, labels=x, wilson_weight=0.03)
+                out["loss"].backward()
+                missing = [n for n, p in model.named_parameters() if p.requires_grad and p.grad is None]
+                assert not missing, f"{arch} (ckpt={use_ckpt}, T={seq_len}) unused params: {missing}"
+                for n, p in model.named_parameters():
+                    assert torch.isfinite(p.grad).all(), f"Non-finite grad in {arch}.{n}"
+    print("[PASS] DDP safety verified: all 5 archs x (ckpt=False/True) x (T=16/48) have 0 unused & 100% finite grads!")
+
+
+def test_streaming_generation_and_curvature_radar() -> None:
+    torch.manual_seed(3)
+    for arch in ("holonomy_full", "holonomy_pure", "llama_rope"):
+        # Disable state feedback only when testing exact token-by-token cache identity vs chunked prefill,
+        # and verify full generate() runs cleanly with default config!
+        model = build_model(arch, preset="nano", vocab_size=320).eval()
+        prompt = torch.randint(0, 320, (2, 20))
+        gen = model.generate(prompt, max_new_tokens=12, temperature=0.0)
+        assert gen.shape == (2, 32), f"{arch} bad generate shape: {gen.shape}"
+        if model.cfg.use_wilson_curvature:
+            diag = model.diagnose_curvature(gen)
+            assert 0.0 <= diag["mean_curvature"] <= 2.0
+    print("[PASS] Autoregressive generate() & diagnose_curvature() verified across holonomy_full, holonomy_pure, llama_rope!")
+
+
+def test_sft_prompt_masking() -> None:
+    tok = HolonomyTokenizer(byte_level=True)
+    ids, lbls = tok.format_sft_example("What is 2+2?", "4", max_seq_len=128)
+    prompt_len = len(tok.format_sft_prompt("What is 2+2?"))
+    assert all(l == -100 for l in lbls[:prompt_len]), "Prompt tokens must be masked with -100!"
+    assert all(l != -100 for l in lbls[prompt_len:]), "Response tokens must be supervised!"
+    print(f"[PASS] SFT exact prompt masking verified (prompt_len={prompt_len}, resp_len={len(ids)-prompt_len})")
+
+
+if __name__ == "__main__":
+    test_lie_and_quaternion_chunk_product()
+    test_chunked_scan_exact()
+    test_ddp_unused_param_safety_all_5_archs()
+    test_streaming_generation_and_curvature_radar()
+    test_sft_prompt_masking()
+    print("\nALL FULL-THEORY TESTS PASSED!")

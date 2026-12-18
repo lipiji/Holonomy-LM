@@ -1,0 +1,296 @@
+"""Base Pretraining Script with Native 2x24GB Dual-GPU DDP, BF16 AMP, Wilson Curvature Aux Loss,
+and OOD Context-Length Perplexity Evaluation.
+
+Single-GPU / CPU:
+    python scripts/train_base.py --arch holonomy_full --preset nano --data-dir data_cache/synthetic --steps 30
+
+2x24GB Dual-GPU DDP (RTX 3090 / 4090):
+    torchrun --nproc_per_node=2 scripts/train_base.py \
+        --arch holonomy_full --preset base --data-dir data_cache/general_code_mix_tiktoken-gpt2 \
+        --seq-len 1024 --batch-size 8 --grad-accum 4 --steps 10000 --lr 4e-4 \
+        --bf16 --grad-checkpoint --out-dir runs/base_holonomy_full
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+import time
+from pathlib import Path
+
+import torch
+import torch.nn as nn
+from torch.nn.parallel import DistributedDataParallel as DDP
+from torch.utils.data import DataLoader
+from torch.utils.data.distributed import DistributedSampler
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from data.pretrain_data import MemmapLMDataset, prepare_pretrain_shards
+from data.tokenizer import HolonomyTokenizer
+from holonomy_lm.distributed import (
+    all_reduce_mean,
+    barrier,
+    cleanup_distributed,
+    init_distributed,
+    seed_everything,
+    unwrap_model,
+)
+from holonomy_lm.models import build_model
+
+
+def build_optimizer(model: nn.Module, lr: float, weight_decay: float) -> torch.optim.Optimizer:
+    decay, no_decay = [], []
+    for name, p in model.named_parameters():
+        if not p.requires_grad:
+            continue
+        if p.ndim < 2 or "norm" in name or "bias" in name or "log_" in name or "step_scale" in name:
+            no_decay.append(p)
+        else:
+            decay.append(p)
+    return torch.optim.AdamW(
+        [{"params": decay, "weight_decay": weight_decay}, {"params": no_decay, "weight_decay": 0.0}],
+        lr=lr,
+        betas=(0.9, 0.95),
+        eps=1e-8,
+    )
+
+
+@torch.no_grad()
+def evaluate_val_ppls(
+    model: nn.Module,
+    val_bin: Path,
+    eval_lengths: list[int],
+    batch_size: int,
+    device: torch.device,
+    amp_enabled: bool,
+    eval_batches: int = 8,
+) -> tuple[dict[int, float], float]:
+    raw = unwrap_model(model)
+    raw.eval()
+    amp_dtype = torch.bfloat16 if amp_enabled else torch.float32
+    ppls: dict[int, float] = {}
+    mean_wilson = 0.0
+    wilson_cnt = 0
+
+    for L in eval_lengths:
+        ds = MemmapLMDataset(val_bin, seq_len=L, stride=L)
+        if len(ds) < 1:
+            continue
+        loader = DataLoader(ds, batch_size=min(batch_size, len(ds)), shuffle=False, drop_last=False)
+        losses = []
+        for idx, (x, y) in enumerate(loader):
+            if idx >= eval_batches:
+                break
+            x, y = x.to(device), y.to(device)
+            with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+                out = raw(x, labels=y, wilson_weight=0.0)
+            losses.append(out["ce_loss"].item())
+            mean_wilson += out["wilson_loss"].item()
+            wilson_cnt += 1
+        if losses:
+            ppls[L] = round(math.exp(min(sum(losses) / len(losses), 20.0)), 3)
+
+    return ppls, (mean_wilson / max(wilson_cnt, 1))
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="Holonomy-LM 2x24GB DDP Base Pretraining")
+    p.add_argument(
+        "--arch",
+        type=str,
+        default="holonomy_full",
+        choices=["holonomy_full", "holonomy_pure", "deltanet", "mamba_ssm", "llama_rope"],
+    )
+    p.add_argument("--preset", type=str, default="small", choices=["nano", "tiny", "small", "base", "medium"])
+    p.add_argument("--data-dir", type=str, default=None, help="Directory containing train.bin, val.bin, meta.json")
+    p.add_argument("--dataset", type=str, default="synthetic", help="Auto-prepare dataset if --data-dir missing")
+    p.add_argument("--byte-level", action="store_true")
+    p.add_argument("--seq-len", type=int, default=1024)
+    p.add_argument("--eval-lengths", nargs="+", type=int, default=[512, 1024, 2048])
+    p.add_argument("--batch-size", type=int, default=8, help="Per-GPU micro batch size")
+    p.add_argument("--grad-accum", type=int, default=4)
+    p.add_argument("--steps", type=int, default=5000)
+    p.add_argument("--eval-every", type=int, default=500)
+    p.add_argument("--lr", type=float, default=5e-4)
+    p.add_argument("--weight-decay", type=float, default=0.1)
+    p.add_argument("--wilson-weight", type=float, default=0.03)
+    p.add_argument("--think-steps", type=int, default=None, help="Override System-2 Equilibrium thinking steps")
+    p.add_argument("--grad-checkpoint", action="store_true")
+    p.add_argument("--bf16", action="store_true")
+    p.add_argument("--compile", action="store_true")
+    p.add_argument("--device", type=str, default="auto", choices=["auto", "cuda", "cpu"])
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--resume", type=str, default=None)
+    p.add_argument("--out-dir", type=str, default="runs/base_run")
+    args = p.parse_args()
+
+    ctx = init_distributed(args.device)
+    seed_everything(args.seed, ctx.rank)
+    out_dir = Path(args.out_dir)
+    if ctx.is_master:
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+    # Resolve or auto-prepare data directory (rank 0 prepares, others wait at barrier)
+    data_dir = Path(args.data_dir) if args.data_dir else (ROOT / "data_cache" / args.dataset)
+    if ctx.is_master and not (data_dir / "meta.json").exists():
+        tok = HolonomyTokenizer(byte_level=args.byte_level)
+        print(f"[Rank 0] Shards not found in {data_dir}; preparing dataset='{args.dataset}' ({tok.name})...")
+        prepare_pretrain_shards(args.dataset, data_dir, tok, max_tokens=20_000_000)
+    barrier(ctx)
+
+    meta = json.loads((data_dir / "meta.json").read_text(encoding="utf-8"))
+    vocab_size = int(meta["vocab_size"])
+
+    train_ds = MemmapLMDataset(data_dir / "train.bin", seq_len=args.seq_len, stride=max(1, args.seq_len // 2))
+    sampler = DistributedSampler(train_ds, num_replicas=ctx.world_size, rank=ctx.rank, shuffle=True, seed=args.seed) if ctx.distributed else None
+    train_loader = DataLoader(
+        train_ds,
+        batch_size=args.batch_size,
+        shuffle=(sampler is None),
+        sampler=sampler,
+        drop_last=True,
+        num_workers=0,
+        pin_memory=(ctx.device.type == "cuda"),
+    )
+
+    model = build_model(
+        arch=args.arch,
+        preset=args.preset,
+        vocab_size=vocab_size,
+        use_checkpoint=args.grad_checkpoint,
+        n_think_steps=args.think_steps,
+    ).to(ctx.device)
+
+    start_step = 0
+    if args.resume:
+        ckpt = torch.load(args.resume, map_location=ctx.device, weights_only=False)
+        model.load_state_dict(ckpt["model"])
+        start_step = int(ckpt.get("step", 0))
+
+    n_params = model.num_parameters()
+    if args.compile and hasattr(torch, "compile"):
+        model = torch.compile(model)
+    if ctx.distributed:
+        # find_unused_parameters=False works since every parameter contributes on every step
+        model = DDP(model, device_ids=[ctx.local_rank] if ctx.device.type == "cuda" else None)
+
+    opt = build_optimizer(model, lr=args.lr, weight_decay=args.weight_decay)
+    warmup = max(5, args.steps // 20)
+
+    def lr_lambda(st: int) -> float:
+        if st < warmup:
+            return float(st + 1) / float(warmup)
+        prog = (st - warmup) / max(1, args.steps - warmup)
+        return 0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * prog))
+
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda)
+    amp_enabled = args.bf16 and ctx.device.type == "cuda"
+    amp_dtype = torch.bfloat16 if amp_enabled else torch.float32
+
+    eff_tokens_per_step = args.batch_size * args.grad_accum * ctx.world_size * args.seq_len
+    if ctx.is_master:
+        print(
+            f"=== BASE PRETRAIN [{args.arch} | {args.preset}] ===\n"
+            f"  params={n_params:,} | world_size={ctx.world_size} | device={ctx.device} | bf16={amp_enabled}\n"
+            f"  data={data_dir} ({meta['tokenizer']}, train_toks={meta['train_tokens']:,})\n"
+            f"  seq_len={args.seq_len} | eff_tokens/step={eff_tokens_per_step:,} | wilson_w={args.wilson_weight}"
+        )
+
+    epoch = 0
+    data_iter = iter(train_loader)
+    t0 = time.perf_counter()
+    model.train()
+    history = []
+
+    for step in range(start_step + 1, args.steps + 1):
+        opt.zero_grad(set_to_none=True)
+        ce_accum = 0.0
+        w_accum = 0.0
+
+        for micro in range(args.grad_accum):
+            try:
+                x, y = next(data_iter)
+            except StopIteration:
+                epoch += 1
+                if sampler is not None:
+                    sampler.set_epoch(epoch)
+                data_iter = iter(train_loader)
+                x, y = next(data_iter)
+
+            x = x.to(ctx.device, non_blocking=True)
+            y = y.to(ctx.device, non_blocking=True)
+            sync_ctx = model.no_sync() if (ctx.distributed and micro < args.grad_accum - 1) else torch.enable_grad()
+            with sync_ctx:
+                with torch.amp.autocast(device_type=ctx.device.type, dtype=amp_dtype, enabled=amp_enabled):
+                    out = model(x, labels=y, wilson_weight=args.wilson_weight)
+                    loss = out["loss"] / args.grad_accum
+                loss.backward()
+            ce_accum += out["ce_loss"].item() / args.grad_accum
+            w_accum += out["wilson_loss"].item() / args.grad_accum
+
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        opt.step()
+        sched.step()
+
+        if step in (1, args.steps) or step % max(1, min(100, args.eval_every)) == 0:
+            g_ce = all_reduce_mean(ce_accum, ctx)
+            g_w = all_reduce_mean(w_accum, ctx)
+            elapsed = time.perf_counter() - t0
+            tok_s = ((step - start_step) * eff_tokens_per_step) / max(elapsed, 1e-6)
+            vram = torch.cuda.max_memory_allocated(ctx.device) / (1024 ** 2) if ctx.device.type == "cuda" else 0.0
+            if ctx.is_master:
+                print(
+                    f"  step {step:5d}/{args.steps} | ce={g_ce:.4f} (ppl={math.exp(min(g_ce,20)):6.2f}) "
+                    f"| wilson={g_w:.4f} | lr={sched.get_last_lr()[0]:.2e} | {tok_s:8.0f} tok/s | VRAM={vram:6.0f}MB"
+                )
+                history.append({"step": step, "ce_loss": round(g_ce, 4), "wilson": round(g_w, 4), "tok_s": round(tok_s, 1)})
+
+        if step % args.eval_every == 0 or step == args.steps:
+            barrier(ctx)
+            if ctx.is_master:
+                ppls, val_w = evaluate_val_ppls(
+                    model, data_dir / "val.bin", args.eval_lengths,
+                    batch_size=max(1, args.batch_size // 2), device=ctx.device, amp_enabled=amp_enabled
+                )
+                print("  [VAL OOD PPL] " + " | ".join(f"L={L}: {v:.2f}" for L, v in ppls.items()) + f" | val_wilson={val_w:.4f}")
+                raw = unwrap_model(model)
+                ckpt_path = out_dir / "base_latest.pt"
+                torch.save(
+                    {
+                        "stage": "base",
+                        "step": step,
+                        "model": raw.state_dict(),
+                        "config": raw.cfg.to_dict(),
+                        "tokenizer_meta": {"name": meta["tokenizer"], "byte_level": meta["byte_level"], "vocab_size": vocab_size},
+                        "val_ppls": ppls,
+                    },
+                    ckpt_path,
+                )
+                summary = {
+                    "stage": "base",
+                    "arch": args.arch,
+                    "preset": args.preset,
+                    "params": n_params,
+                    "world_size": ctx.world_size,
+                    "steps": step,
+                    "seq_len": args.seq_len,
+                    "val_ppls": ppls,
+                    "val_wilson_curvature": round(val_w, 5),
+                    "peak_vram_mb": round(torch.cuda.max_memory_allocated(ctx.device) / (1024 ** 2), 1) if ctx.device.type == "cuda" else 0.0,
+                    "train_time_s": round(time.perf_counter() - t0, 2),
+                    "history": history,
+                }
+                (out_dir / "base_results.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+            model.train()
+            barrier(ctx)
+
+    cleanup_distributed(ctx)
+
+
+if __name__ == "__main__":
+    main()

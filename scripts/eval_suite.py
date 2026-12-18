@@ -1,0 +1,246 @@
+"""Unified Base & SFT Evaluation Suite + GPU VRAM/Throughput Scaling Profiler.
+
+Modes:
+  1. base_eval : OOD Context-Length PPL + Wilson Curvature Anomaly Test (clean vs corrupted text)
+  2. sft_eval  : Held-out SFT Val Loss + GSM8K / Synthetic-Math `#### <ans>` Exact Match via generation
+  3. scaling   : Peak VRAM (MB) & Throughput (tok/s) across lengths 512..8192 for all 5 architectures
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+import sys
+import time
+from pathlib import Path
+
+import torch
+from torch.utils.data import DataLoader
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from data.pretrain_data import MemmapLMDataset
+from data.sft_data import SFTDataset, load_sft_records, make_sft_collator
+from data.tokenizer import HolonomyTokenizer
+from holonomy_lm.models import HolonomyLM, ModelConfig, build_model
+
+
+def load_ckpt_model(ckpt_path: str, device: torch.device) -> tuple[HolonomyLM, HolonomyTokenizer, dict]:
+    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    cfg = ModelConfig.from_dict(ckpt["config"])
+    cfg.use_checkpoint = False
+    model = HolonomyLM(cfg).to(device)
+    model.load_state_dict(ckpt["model"], strict=True)
+    model.eval()
+    tok_meta = ckpt.get("tokenizer_meta", {"byte_level": False})
+    tok = HolonomyTokenizer(byte_level=bool(tok_meta.get("byte_level", False)))
+    return model, tok, ckpt
+
+
+def _extract_final_number(text: str) -> str | None:
+    m = re.search(r"####\s*([-+]?\d[\d,\.]*)", text)
+    if m:
+        return m.group(1).replace(",", "").strip()
+    nums = re.findall(r"[-+]?\d[\d,\.]*", text)
+    return nums[-1].replace(",", "").strip() if nums else None
+
+
+@torch.no_grad()
+def run_base_eval(args, device: torch.device) -> dict:
+    model, _, ckpt = load_ckpt_model(args.ckpt, device)
+    amp_enabled = args.bf16 and device.type == "cuda"
+    amp_dtype = torch.bfloat16 if amp_enabled else torch.float32
+    val_bin = Path(args.data_dir) / "val.bin"
+
+    ppls = {}
+    think_steps_seen = []
+    for L in args.eval_lengths:
+        ds = MemmapLMDataset(val_bin, seq_len=L, stride=L)
+        if len(ds) < 1:
+            continue
+        loader = DataLoader(ds, batch_size=min(args.batch_size, len(ds)), shuffle=False)
+        losses = []
+        for idx, (x, y) in enumerate(loader):
+            if idx >= args.eval_batches:
+                break
+            x, y = x.to(device), y.to(device)
+            with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+                out = model(x, labels=y, wilson_weight=0.0)
+            losses.append(out["ce_loss"].item())
+            think_steps_seen.append(out["think_steps"])
+        if losses:
+            ppls[L] = round(math.exp(min(sum(losses) / len(losses), 20.0)), 3)
+
+    # Cross-Scale Wilson Curvature Anomaly Test: coherent validation text vs locally shuffled text
+    curv_report = {}
+    if model.cfg.use_wilson_curvature:
+        ds_c = MemmapLMDataset(val_bin, seq_len=min(256, max(args.eval_lengths)), stride=64)
+        if len(ds_c) >= 1:
+            x_clean = torch.stack([ds_c[i][0] for i in range(min(8, len(ds_c)))], dim=0).to(device)
+            # Corrupt by randomly shuffling tokens within each sequence
+            perm = torch.randperm(x_clean.shape[1], device=device)
+            x_corrupt = x_clean[:, perm]
+            d_clean = model.diagnose_curvature(x_clean)
+            d_corrupt = model.diagnose_curvature(x_corrupt)
+            curv_report = {
+                "clean_mean_curvature": round(d_clean["mean_curvature"], 5),
+                "corrupted_mean_curvature": round(d_corrupt["mean_curvature"], 5),
+                "delta_curvature": round(d_corrupt["mean_curvature"] - d_clean["mean_curvature"], 5),
+            }
+
+    res = {
+        "mode": "base_eval",
+        "arch": model.cfg.arch,
+        "params": model.num_parameters(),
+        "ckpt": args.ckpt,
+        "ood_ppls": ppls,
+        "avg_think_steps_used": round(sum(think_steps_seen) / max(len(think_steps_seen), 1), 2),
+        "wilson_curvature_anomaly": curv_report,
+    }
+    print(json.dumps(res, indent=2))
+    return res
+
+
+@torch.no_grad()
+def run_sft_eval(args, device: torch.device) -> dict:
+    model, tok, _ = load_ckpt_model(args.ckpt, device)
+    amp_enabled = args.bf16 and device.type == "cuda"
+    amp_dtype = torch.bfloat16 if amp_enabled else torch.float32
+
+    _, val_recs = load_sft_records(args.sft_dataset, max_samples=args.max_samples, seed=42)
+    val_ds = SFTDataset(val_recs, tok, max_seq_len=args.max_seq_len)
+    val_loader = DataLoader(val_ds, batch_size=args.batch_size, shuffle=False, collate_fn=make_sft_collator(tok.special.pad_id))
+
+    losses = []
+    for idx, (x, y) in enumerate(val_loader):
+        if idx >= args.eval_batches:
+            break
+        x, y = x.to(device), y.to(device)
+        with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+            out = model(x, labels=y, wilson_weight=0.0)
+        losses.append(out["ce_loss"].item())
+    mean_loss = sum(losses) / max(len(losses), 1)
+
+    # Generative Exact-Match Evaluation on records containing numeric `#### <ans>` answers
+    gen_recs = [r for r in val_recs if "####" in r.get("output", "")][: args.num_gen_eval]
+    em_hits = 0
+    samples = []
+    for r in gen_recs:
+        p_ids = torch.tensor([tok.format_sft_prompt(r["instruction"], r.get("input", ""))], device=device)
+        gen_ids = model.generate(p_ids, max_new_tokens=args.max_new_tokens, temperature=0.0, eos_token_id=tok.special.eos_id)
+        pred_text = tok.decode(gen_ids[0, p_ids.shape[1]:].tolist())
+        gold_num = _extract_final_number(r["output"])
+        pred_num = _extract_final_number(pred_text)
+        ok = (gold_num is not None) and (pred_num == gold_num)
+        em_hits += int(ok)
+        if len(samples) < 3:
+            samples.append({"q": r["instruction"][:100], "gold": gold_num, "pred": pred_num, "text": pred_text[:140]})
+
+    em_pct = round(100.0 * em_hits / max(len(gen_recs), 1), 2) if gen_recs else None
+    res = {
+        "mode": "sft_eval",
+        "arch": model.cfg.arch,
+        "params": model.num_parameters(),
+        "ckpt": args.ckpt,
+        "sft_dataset": args.sft_dataset,
+        "val_ce_loss": round(mean_loss, 4),
+        "val_ppl": round(math.exp(min(mean_loss, 20.0)), 3),
+        "numeric_exact_match_pct": em_pct,
+        "num_gen_evaluated": len(gen_recs),
+        "samples": samples,
+    }
+    print(json.dumps(res, indent=2, ensure_ascii=False))
+    return res
+
+
+def run_scaling_profile(args, device: torch.device) -> dict:
+    amp_enabled = args.bf16 and device.type == "cuda"
+    amp_dtype = torch.bfloat16 if amp_enabled else torch.float32
+    vocab_size = 50304 if device.type == "cuda" else 320
+    lengths = args.eval_lengths if args.eval_lengths else ([512, 1024, 2048, 4096, 8192] if device.type == "cuda" else [64, 128, 256])
+
+    report = {"mode": "scaling", "preset": args.preset, "device": str(device), "bf16": amp_enabled, "archs": {}}
+    for arch in args.archs:
+        model = build_model(arch, preset=args.preset, vocab_size=vocab_size, use_checkpoint=args.grad_checkpoint).to(device)
+        n_params = model.num_parameters()
+        print(f"\n>>> Scaling Profile: {arch} ({args.preset}, {n_params:,} params)")
+        a_res = {"params": n_params, "lengths": {}}
+        for T in lengths:
+            try:
+                if device.type == "cuda":
+                    torch.cuda.empty_cache()
+                    torch.cuda.reset_peak_memory_stats(device)
+                x = torch.randint(0, vocab_size, (args.batch_size, T), device=device)
+                for _ in range(2):
+                    with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+                        out = model(x, labels=x)
+                    out["loss"].backward()
+                    model.zero_grad(set_to_none=True)
+                if device.type == "cuda":
+                    torch.cuda.synchronize(device)
+                t0 = time.perf_counter()
+                iters = 5 if device.type == "cuda" else 2
+                for _ in range(iters):
+                    with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+                        out = model(x, labels=x)
+                    out["loss"].backward()
+                    model.zero_grad(set_to_none=True)
+                if device.type == "cuda":
+                    torch.cuda.synchronize(device)
+                dt = (time.perf_counter() - t0) / iters
+                tok_s = (args.batch_size * T) / dt
+                vram = torch.cuda.max_memory_allocated(device) / (1024 ** 2) if device.type == "cuda" else 0.0
+                print(f"    T={T:5d} | {tok_s:9.1f} tok/s | {dt*1000:7.1f} ms | peak_VRAM={vram:7.1f} MB")
+                a_res["lengths"][T] = {"tok_s": round(tok_s, 1), "step_ms": round(dt * 1000, 1), "peak_vram_mb": round(vram, 1)}
+            except RuntimeError as e:
+                if "out of memory" in str(e).lower():
+                    print(f"    T={T:5d} | OOM")
+                    a_res["lengths"][T] = {"error": "OOM"}
+                    if device.type == "cuda":
+                        torch.cuda.empty_cache()
+                else:
+                    raise
+        report["archs"][arch] = a_res
+        del model
+    return report
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="Holonomy-LM Unified Base & SFT Evaluation Suite")
+    p.add_argument("--mode", type=str, required=True, choices=["base_eval", "sft_eval", "scaling"])
+    p.add_argument("--ckpt", type=str, default=None)
+    p.add_argument("--data-dir", type=str, default="data_cache/synthetic")
+    p.add_argument("--sft-dataset", type=str, default="gsm8k")
+    p.add_argument("--max-samples", type=int, default=2000)
+    p.add_argument("--max-seq-len", type=int, default=1024)
+    p.add_argument("--eval-lengths", nargs="+", type=int, default=[512, 1024, 2048])
+    p.add_argument("--eval-batches", type=int, default=8)
+    p.add_argument("--num-gen-eval", type=int, default=32)
+    p.add_argument("--max-new-tokens", type=int, default=96)
+    p.add_argument("--preset", type=str, default="base")
+    p.add_argument("--archs", nargs="+", default=["holonomy_full", "holonomy_pure", "deltanet", "mamba_ssm", "llama_rope"])
+    p.add_argument("--batch-size", type=int, default=4)
+    p.add_argument("--grad-checkpoint", action="store_true")
+    p.add_argument("--bf16", action="store_true")
+    p.add_argument("--device", type=str, default="auto", choices=["auto", "cuda", "cpu"])
+    p.add_argument("--out", type=str, default="eval_results.json")
+    args = p.parse_args()
+
+    device = torch.device("cuda" if (args.device == "auto" and torch.cuda.is_available()) or args.device == "cuda" else "cpu")
+    if args.mode == "base_eval":
+        res = run_base_eval(args, device)
+    elif args.mode == "sft_eval":
+        res = run_sft_eval(args, device)
+    else:
+        res = run_scaling_profile(args, device)
+
+    Path(args.out).write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"\nSaved evaluation report to {Path(args.out).resolve()}")
+
+
+if __name__ == "__main__":
+    main()
