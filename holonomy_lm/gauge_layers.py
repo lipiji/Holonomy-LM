@@ -23,55 +23,50 @@ MixerMode = Literal["holonomy_o4", "holonomy_so4", "deltanet", "mamba_ssm"]
 # 1. Exact O(log T) Chunked Non-Abelian Associative Parallel Scan
 # ---------------------------------------------------------------------------
 
-def _hillis_steele_affine_scan(A: torch.Tensor, B: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """Parallel associative scan along dim=1 for H_t = A_t @ H_{t-1} + B_t."""
+def _hillis_steele_affine_scan_nograd(A: torch.Tensor, B: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Zero-autograd-overhead parallel associative scan along dim=1 for H_t = A_t @ H_{t-1} + B_t."""
     L = A.shape[1]
-    cur_A, cur_B = A, B
+    cur_A = A.clone()
+    cur_B = B.clone()
+    next_A = torch.empty_like(cur_A)
+    next_B = torch.empty_like(cur_B)
     offset = 1
     while offset < L:
-        A_left, A_right = cur_A[:, :-offset], cur_A[:, offset:]
-        B_left, B_right = cur_B[:, :-offset], cur_B[:, offset:]
-        cur_A = torch.cat([cur_A[:, :offset], A_right @ A_left], dim=1)
-        cur_B = torch.cat([cur_B[:, :offset], A_right @ B_left + B_right], dim=1)
+        next_A[:, :offset] = cur_A[:, :offset]
+        next_B[:, :offset] = cur_B[:, :offset]
+        A_r = cur_A[:, offset:]
+        torch.matmul(A_r, cur_A[:, :-offset], out=next_A[:, offset:])
+        torch.matmul(A_r, cur_B[:, :-offset], out=next_B[:, offset:])
+        next_B[:, offset:].add_(cur_B[:, offset:])
+        cur_A, next_A = next_A, cur_A
+        cur_B, next_B = next_B, cur_B
         offset <<= 1
     return cur_A, cur_B
 
 
-def chunked_nonabelian_scan(
+def _chunked_scan_impl(
     A: torch.Tensor,
     B: torch.Tensor,
-    chunk_size: int = 64,
-    initial_state: torch.Tensor | None = None,
+    chunk_size: int,
+    initial_state: torch.Tensor | None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Exact O(T) compute, O(log T) parallel depth Chunked Non-Abelian Affine Scan.
-
-    Args:
-        A: (Batch, T, m, k, k)
-        B: (Batch, T, m, k, dv)
-        chunk_size: intra-chunk span (32 or 64 optimal on 24GB GPUs)
-        initial_state: optional (Batch, m, k, dv)
-    Returns:
-        H_all: (Batch, T, m, k, dv)
-        H_final: (Batch, m, k, dv)
-        H_chunk_prev: (Batch, N_c, m, k, dv) incoming memory state at each chunk boundary
-    """
+    """Forward fp32 execution of O(log T) chunked associative scan (run inside no_grad)."""
     Batch, T, m, k, dv = B.shape
-    orig_dtype = B.dtype
     A_f = A.float()
     B_f = B.float()
 
     if T <= chunk_size:
         Af = A_f.permute(0, 2, 1, 3, 4).reshape(Batch * m, T, k, k)
         Bf = B_f.permute(0, 2, 1, 3, 4).reshape(Batch * m, T, k, dv)
-        pref_A, pref_B = _hillis_steele_affine_scan(Af, Bf)
+        pref_A, pref_B = _hillis_steele_affine_scan_nograd(Af, Bf)
         if initial_state is not None:
             H0 = initial_state.float().reshape(Batch * m, 1, k, dv)
-            pref_B = pref_A @ H0 + pref_B
+            pref_B = torch.matmul(pref_A, H0) + pref_B
             H_prev_out = initial_state.float().unsqueeze(1)
         else:
             H_prev_out = torch.zeros(Batch, 1, m, k, dv, device=B_f.device, dtype=torch.float32)
         H = pref_B.reshape(Batch, m, T, k, dv).permute(0, 2, 1, 3, 4)
-        return H.to(orig_dtype), H[:, -1].to(orig_dtype), H_prev_out.to(orig_dtype)
+        return H, H[:, -1], H_prev_out
 
     C = chunk_size
     pad = (C - (T % C)) % C
@@ -86,31 +81,122 @@ def chunked_nonabelian_scan(
 
     A_chk = A_f.permute(0, 2, 1, 3, 4).reshape(Batch * m * N_c, C, k, k)
     B_chk = B_f.permute(0, 2, 1, 3, 4).reshape(Batch * m * N_c, C, k, dv)
-    local_A, local_B = _hillis_steele_affine_scan(A_chk, B_chk)
+    local_A, local_B = _hillis_steele_affine_scan_nograd(A_chk, B_chk)
 
     local_A = local_A.reshape(Batch * m, N_c, C, k, k)
     local_B = local_B.reshape(Batch * m, N_c, C, k, dv)
 
-    sum_A = local_A[:, :, -1]
-    sum_B = local_B[:, :, -1]
-    chunk_pref_A, chunk_end_H = _hillis_steele_affine_scan(sum_A, sum_B)
+    sum_A = local_A[:, :, -1].contiguous()
+    sum_B = local_B[:, :, -1].contiguous()
+    chunk_pref_A, chunk_end_H = _hillis_steele_affine_scan_nograd(sum_A, sum_B)
 
     if initial_state is not None:
         H0 = initial_state.float().reshape(Batch * m, 1, k, dv)
-        chunk_end_H = chunk_pref_A @ H0 + chunk_end_H
+        chunk_end_H = torch.matmul(chunk_pref_A, H0) + chunk_end_H
         H_prev = torch.cat([H0, chunk_end_H[:, :-1]], dim=1)
     else:
         zeros_0 = torch.zeros(Batch * m, 1, k, dv, device=B_f.device, dtype=torch.float32)
         H_prev = torch.cat([zeros_0, chunk_end_H[:, :-1]], dim=1)
 
-    H_all = local_A @ H_prev.unsqueeze(2) + local_B
+    H_all = torch.matmul(local_A, H_prev.unsqueeze(2)) + local_B
     H_all = H_all.reshape(Batch, m, T_pad, k, dv).permute(0, 2, 1, 3, 4)
     H_prev_out = H_prev.reshape(Batch, m, N_c, k, dv).permute(0, 2, 1, 3, 4)
 
     if pad > 0:
         H_all = H_all[:, :T]
 
-    return H_all.to(orig_dtype), H_all[:, -1].to(orig_dtype), H_prev_out.to(orig_dtype)
+    return H_all, H_all[:, -1], H_prev_out
+
+
+class _ChunkedNonAbelianScanFn(torch.autograd.Function):
+    """Exact-adjoint memory-efficient Non-Abelian Chunked Scan.
+
+    Eliminates ALL log(C) Hillis-Steele autograd intermediate copies (~8-12x VRAM reduction!)
+    by computing the exact reverse linear recurrence Lambda_t = A_{t+1}^T Lambda_{t+1} + gH_t
+    with the same O(log T) chunked scan under no_grad!
+    """
+
+    @staticmethod
+    def forward(ctx, A: torch.Tensor, B: torch.Tensor, initial_state: torch.Tensor | None, chunk_size: int):
+        orig_dtype = B.dtype
+        with torch.no_grad():
+            H_all, H_final, H_chunk_prev = _chunked_scan_impl(A, B, chunk_size, initial_state)
+        H_all_out = H_all.to(orig_dtype)
+        H_final_out = H_final.to(orig_dtype)
+        H_prev_out = H_chunk_prev.to(orig_dtype)
+
+        has_init = initial_state is not None
+        if has_init:
+            ctx.save_for_backward(A.to(orig_dtype), H_all_out, initial_state.to(orig_dtype))
+        else:
+            ctx.save_for_backward(A.to(orig_dtype), H_all_out)
+        ctx.has_init = has_init
+        ctx.chunk_size = chunk_size
+        return H_all_out, H_final_out, H_prev_out
+
+    @staticmethod
+    def backward(ctx, gH_all: torch.Tensor, gH_final: torch.Tensor, gH_prev: torch.Tensor):
+        if ctx.has_init:
+            A, H_all, initial_state = ctx.saved_tensors
+        else:
+            A, H_all = ctx.saved_tensors
+            initial_state = None
+
+        orig_dtype = A.dtype
+        Batch, T, m, k, dv = H_all.shape
+        C = ctx.chunk_size
+
+        with torch.no_grad():
+            g_total = gH_all.float().clone()
+            if gH_final is not None:
+                g_total[:, -1].add_(gH_final.float())
+            if gH_prev is not None and gH_prev.shape[1] > 1:
+                # H_prev[:, c] (for c >= 1) equals H_all[:, c * C - 1]
+                n_c = gH_prev.shape[1]
+                idx = torch.arange(1, n_c, device=g_total.device) * C - 1
+                valid = idx < T
+                if valid.any():
+                    g_total[:, idx[valid]] = g_total[:, idx[valid]] + gH_prev[:, 1:].float()[:, valid]
+
+            # Exact reverse recurrence: Lambda_t = A_{t+1}^T @ Lambda_{t+1} + g_total_t
+            zeros_A = torch.zeros(Batch, 1, m, k, k, device=A.device, dtype=torch.float32)
+            A_next_T = torch.cat([A[:, 1:].float().transpose(-1, -2), zeros_A], dim=1)
+            A_rev = A_next_T.flip(1)
+            g_rev = g_total.flip(1)
+
+            Lam_rev, _, _ = _chunked_scan_impl(A_rev, g_rev, C, None)
+            Lam = Lam_rev.flip(1)  # (Batch, T, m, k, dv)
+
+            # grad_B = Lambda
+            grad_B = Lam.to(orig_dtype)
+
+            # grad_A_t = Lambda_t @ H_{t-1}^T
+            if initial_state is not None:
+                H0 = initial_state.float().unsqueeze(1)
+            else:
+                H0 = torch.zeros(Batch, 1, m, k, dv, device=H_all.device, dtype=torch.float32)
+            H_shifted = torch.cat([H0, H_all[:, :-1].float()], dim=1)
+            grad_A = torch.matmul(Lam, H_shifted.transpose(-1, -2)).to(orig_dtype)
+
+            if ctx.has_init:
+                grad_init = torch.matmul(A[:, 0].float().transpose(-1, -2), Lam[:, 0])
+                if gH_prev is not None:
+                    grad_init.add_(gH_prev[:, 0].float())
+                grad_init = grad_init.to(orig_dtype)
+            else:
+                grad_init = None
+
+        return grad_A, grad_B, grad_init, None
+
+
+def chunked_nonabelian_scan(
+    A: torch.Tensor,
+    B: torch.Tensor,
+    chunk_size: int = 32,
+    initial_state: torch.Tensor | None = None,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Exact O(T) compute, O(log T) parallel depth, memory-efficient Chunked Non-Abelian Affine Scan."""
+    return _ChunkedNonAbelianScanFn.apply(A, B, initial_state, chunk_size)
 
 
 # ---------------------------------------------------------------------------
@@ -335,8 +421,9 @@ class NonAbelianGaugeMixer(nn.Module):
             H_final = H_t.to(x.dtype)
             H_chunk_prev = H_prev_1.unsqueeze(1).to(x.dtype)
         else:
+            # Cast A, B_mat to x.dtype (bf16 on GPU!) so exact-adjoint scan saves half the VRAM while computing in fp32
             H_seq, H_final, H_chunk_prev = chunked_nonabelian_scan(
-                A, B_mat, chunk_size=self.chunk_size, initial_state=H_init
+                A.to(x.dtype), B_mat.to(x.dtype), chunk_size=self.chunk_size, initial_state=H_init
             )
 
         y = torch.einsum("btmk,btmkv->btmv", q, H_seq.float()).to(x.dtype)

@@ -9,6 +9,7 @@ Modes:
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import math
 import re
@@ -163,14 +164,20 @@ def run_scaling_profile(args, device: torch.device) -> dict:
     vocab_size = 50304 if device.type == "cuda" else 320
     lengths = args.eval_lengths if args.eval_lengths else ([512, 1024, 2048, 4096, 8192] if device.type == "cuda" else [64, 128, 256])
 
+    if device.type == "cuda":
+        free_b, total_b = torch.cuda.mem_get_info(device)
+        print(f">>> GPU: {torch.cuda.get_device_name(device)} | free_VRAM={free_b/(1024**2):.0f} MB / total={total_b/(1024**2):.0f} MB")
+
     report = {"mode": "scaling", "preset": args.preset, "device": str(device), "bf16": amp_enabled, "archs": {}}
     for arch in args.archs:
         model = build_model(arch, preset=args.preset, vocab_size=vocab_size, use_checkpoint=args.grad_checkpoint).to(device)
         n_params = model.num_parameters()
-        print(f"\n>>> Scaling Profile: {arch} ({args.preset}, {n_params:,} params)")
+        print(f"\n>>> Scaling Profile: {arch} ({args.preset}, {n_params:,} params, ckpt={args.grad_checkpoint})")
         a_res = {"params": n_params, "lengths": {}}
         for T in lengths:
+            x = out = None
             try:
+                gc.collect()
                 if device.type == "cuda":
                     torch.cuda.empty_cache()
                     torch.cuda.reset_peak_memory_stats(device)
@@ -179,6 +186,7 @@ def run_scaling_profile(args, device: torch.device) -> dict:
                     with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
                         out = model(x, labels=x)
                     out["loss"].backward()
+                    out = None
                     model.zero_grad(set_to_none=True)
                 if device.type == "cuda":
                     torch.cuda.synchronize(device)
@@ -188,6 +196,7 @@ def run_scaling_profile(args, device: torch.device) -> dict:
                     with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
                         out = model(x, labels=x)
                     out["loss"].backward()
+                    out = None
                     model.zero_grad(set_to_none=True)
                 if device.type == "cuda":
                     torch.cuda.synchronize(device)
@@ -200,12 +209,19 @@ def run_scaling_profile(args, device: torch.device) -> dict:
                 if "out of memory" in str(e).lower():
                     print(f"    T={T:5d} | OOM")
                     a_res["lengths"][T] = {"error": "OOM"}
-                    if device.type == "cuda":
-                        torch.cuda.empty_cache()
                 else:
                     raise
+            finally:
+                x = out = None
+                model.zero_grad(set_to_none=True)
+                gc.collect()
+                if device.type == "cuda":
+                    torch.cuda.empty_cache()
         report["archs"][arch] = a_res
         del model
+        gc.collect()
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
     return report
 
 
@@ -238,8 +254,10 @@ def main() -> None:
     else:
         res = run_scaling_profile(args, device)
 
-    Path(args.out).write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"\nSaved evaluation report to {Path(args.out).resolve()}")
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"\nSaved evaluation report to {out_path.resolve()}")
 
 
 if __name__ == "__main__":

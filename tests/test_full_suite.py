@@ -40,19 +40,46 @@ def test_lie_and_quaternion_chunk_product() -> None:
 def test_chunked_scan_exact() -> None:
     torch.manual_seed(1)
     B, T, m, k, dv = 2, 105, 4, 4, 6
-    A = 0.85 * spin4_to_matrix(qexp(torch.randn(B, T, m, 3)), qexp(torch.randn(B, T, m, 3)))
-    Bm = torch.randn(B, T, m, k, dv) * 0.3
-    H0 = torch.randn(B, m, k, dv) * 0.4
-    H_par, H_fin, _ = chunked_nonabelian_scan(A, Bm, chunk_size=32, initial_state=H0)
-    cur = H0.clone()
+    A_base = 0.85 * spin4_to_matrix(qexp(torch.randn(B, T, m, 3)), qexp(torch.randn(B, T, m, 3)))
+    B_base = torch.randn(B, T, m, k, dv) * 0.3
+    H0_base = torch.randn(B, m, k, dv) * 0.4
+
+    # 1. Exact forward + exact analytical backward vs naive sequential autograd!
+    A1 = A_base.clone().requires_grad_(True)
+    B1 = B_base.clone().requires_grad_(True)
+    H01 = H0_base.clone().requires_grad_(True)
+    H_par, H_fin, H_prev = chunked_nonabelian_scan(A1, B1, chunk_size=32, initial_state=H01)
+
+    w_all = torch.randn_like(H_par)
+    w_fin = torch.randn_like(H_fin)
+    w_prev = torch.randn_like(H_prev)
+    loss_par = (H_par * w_all).sum() + (H_fin * w_fin).sum() + (H_prev * w_prev).sum()
+    loss_par.backward()
+
+    # Naive sequential autograd ground truth
+    A2 = A_base.clone().requires_grad_(True)
+    B2 = B_base.clone().requires_grad_(True)
+    H02 = H0_base.clone().requires_grad_(True)
+    cur = H02
     seq = []
+    prev_list = [H02]
     for t in range(T):
-        cur = A[:, t] @ cur + Bm[:, t]
+        cur = A2[:, t] @ cur + B2[:, t]
         seq.append(cur)
+        if (t + 1) % 32 == 0 and (t + 1) < T:
+            prev_list.append(cur)
     H_seq = torch.stack(seq, dim=1)
-    err = (H_par - H_seq).abs().max().item()
-    assert err < 1e-5 and (H_fin - cur).abs().max().item() < 1e-5
-    print(f"[PASS] chunked_nonabelian_scan exactness (T={T}, C=32): max_err={err:.2e}")
+    H_prev_seq = torch.stack(prev_list, dim=1)
+    loss_seq = (H_seq * w_all).sum() + (cur * w_fin).sum() + (H_prev_seq * w_prev).sum()
+    loss_seq.backward()
+
+    err_fwd = (H_par - H_seq).abs().max().item()
+    err_gA = (A1.grad - A2.grad).abs().max().item()
+    err_gB = (B1.grad - B2.grad).abs().max().item()
+    err_gH0 = (H01.grad - H02.grad).abs().max().item()
+    assert err_fwd < 1e-5, f"Fwd mismatch: {err_fwd}"
+    assert err_gA < 1e-4 and err_gB < 1e-4 and err_gH0 < 1e-4, f"Bwd mismatch: gA={err_gA}, gB={err_gB}, gH0={err_gH0}"
+    print(f"[PASS] exact-adjoint scan (T={T}, C=32): fwd={err_fwd:.2e}, gA={err_gA:.2e}, gB={err_gB:.2e}, gH0={err_gH0:.2e}")
 
 
 def test_ddp_unused_param_safety_all_5_archs() -> None:

@@ -69,11 +69,11 @@ def get_preset_config(
 ) -> ModelConfig:
     """Presets calibrated for local CPU smoke tests and 2x24GB Dual-GPU (RTX 3090/4090) runs."""
     base_dims = {
-        "nano":   dict(d_model=128,  n_layers=4,  n_heads=8,  d_v=16, d_ff=320,  chunk_size=32, wilson_chunk=16),
-        "tiny":   dict(d_model=256,  n_layers=6,  n_heads=16, d_v=16, d_ff=640,  chunk_size=64, wilson_chunk=32),
-        "small":  dict(d_model=512,  n_layers=8,  n_heads=24, d_v=24, d_ff=1344, chunk_size=64, wilson_chunk=32),  # ~55M params
-        "base":   dict(d_model=768,  n_layers=12, n_heads=32, d_v=24, d_ff=2048, chunk_size=64, wilson_chunk=32),  # ~125-140M params
-        "medium": dict(d_model=1024, n_layers=20, n_heads=32, d_v=32, d_ff=2816, chunk_size=64, wilson_chunk=32),  # ~350M params
+        "nano":   dict(d_model=128,  n_layers=4,  n_heads=8,  d_v=16, d_ff=320,  chunk_size=16, wilson_chunk=16),
+        "tiny":   dict(d_model=256,  n_layers=6,  n_heads=16, d_v=16, d_ff=640,  chunk_size=32, wilson_chunk=32),
+        "small":  dict(d_model=512,  n_layers=8,  n_heads=24, d_v=24, d_ff=1344, chunk_size=32, wilson_chunk=32),  # ~55M params
+        "base":   dict(d_model=768,  n_layers=12, n_heads=32, d_v=24, d_ff=2048, chunk_size=32, wilson_chunk=32),  # ~125-140M params
+        "medium": dict(d_model=1024, n_layers=20, n_heads=32, d_v=32, d_ff=2816, chunk_size=32, wilson_chunk=32),  # ~350M params
     }
     if preset not in base_dims:
         raise ValueError(f"Unknown preset '{preset}', choose from {list(base_dims)}")

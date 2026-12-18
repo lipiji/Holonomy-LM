@@ -25,6 +25,7 @@ SFT_DATASET="${SFT_DATASET:-sft_mix}"    # alpaca_cleaned | gsm8k | code_alpaca 
 HF_TOKENIZER="${HF_TOKENIZER:-}"         # Optional: e.g. gpt2, Qwen/Qwen2.5-0.5B, or local BPE path
 DATA_DIR="${DATA_DIR:-data_cache/${PRETRAIN_DATASET}_bpe}"
 ARCHS=(holonomy_full holonomy_pure deltanet mamba_ssm llama_rope)
+mkdir -p runs
 
 echo ">>> [Stage 0] Running unit tests..."
 python tests/test_full_suite.py
@@ -48,7 +49,8 @@ python scripts/eval_suite.py \
     --preset "${PRESET}" \
     --archs "${ARCHS[@]}" \
     --eval-lengths 512 1024 2048 4096 8192 \
-    --batch-size 4 \
+    --batch-size 2 \
+    --grad-checkpoint \
     --bf16 \
     --device cuda \
     --out "runs/scaling_${PRESET}.json"
