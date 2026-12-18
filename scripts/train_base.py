@@ -43,7 +43,7 @@ from holonomy_lm.distributed import (
 from holonomy_lm.models import build_model
 
 
-def build_optimizer(model: nn.Module, lr: float, weight_decay: float) -> torch.optim.Optimizer:
+def build_optimizer(model: nn.Module, lr: float, weight_decay: float, device: torch.device) -> torch.optim.Optimizer:
     decay, no_decay = [], []
     for name, p in model.named_parameters():
         if not p.requires_grad:
@@ -52,11 +52,13 @@ def build_optimizer(model: nn.Module, lr: float, weight_decay: float) -> torch.o
             no_decay.append(p)
         else:
             decay.append(p)
+    use_fused = device.type == "cuda"
     return torch.optim.AdamW(
         [{"params": decay, "weight_decay": weight_decay}, {"params": no_decay, "weight_decay": 0.0}],
         lr=lr,
         betas=(0.9, 0.95),
         eps=1e-8,
+        fused=use_fused,
     )
 
 
@@ -149,14 +151,16 @@ def main() -> None:
 
     train_ds = MemmapLMDataset(data_dir / "train.bin", seq_len=args.seq_len, stride=max(1, args.seq_len // 2))
     sampler = DistributedSampler(train_ds, num_replicas=ctx.world_size, rank=ctx.rank, shuffle=True, seed=args.seed) if ctx.distributed else None
+    num_workers = 2 if ctx.device.type == "cuda" else 0
     train_loader = DataLoader(
         train_ds,
         batch_size=args.batch_size,
         shuffle=(sampler is None),
         sampler=sampler,
         drop_last=True,
-        num_workers=0,
+        num_workers=num_workers,
         pin_memory=(ctx.device.type == "cuda"),
+        persistent_workers=(num_workers > 0),
     )
 
     model = build_model(
@@ -174,13 +178,18 @@ def main() -> None:
         start_step = int(ckpt.get("step", 0))
 
     n_params = model.num_parameters()
+    if ctx.distributed:
+        # Wrap DDP BEFORE torch.compile (PyTorch official best practice for DDPOptimizer)
+        # gradient_as_bucket_view=True avoids extra grad copy before NCCL All-Reduce!
+        model = DDP(
+            model,
+            device_ids=[ctx.local_rank] if ctx.device.type == "cuda" else None,
+            gradient_as_bucket_view=True,
+        )
     if args.compile and hasattr(torch, "compile"):
         model = torch.compile(model)
-    if ctx.distributed:
-        # find_unused_parameters=False works since every parameter contributes on every step
-        model = DDP(model, device_ids=[ctx.local_rank] if ctx.device.type == "cuda" else None)
 
-    opt = build_optimizer(model, lr=args.lr, weight_decay=args.weight_decay)
+    opt = build_optimizer(model, lr=args.lr, weight_decay=args.weight_decay, device=ctx.device)
     warmup = max(5, args.steps // 20)
 
     def lr_lambda(st: int) -> float:

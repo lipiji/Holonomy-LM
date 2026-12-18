@@ -1,36 +1,90 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Holonomy-LM 2x24GB Dual-GPU (RTX 3090 / RTX 4090) Full Experimental Launcher
-# Compares: holonomy_full, holonomy_pure, deltanet, mamba_ssm, llama_rope
-# Stages:   1) Real Dataset Prep -> 2) Scaling Profile -> 3) Base Pretrain (DDP)
-#           -> 4) SFT (DDP) -> 5) Full Base/SFT Evaluation & Summary Table
+# Holonomy-LM Arbitrary N-GPU DDP (All-Reduce) Real-Data Base + SFT + Eval Launcher
+#
+# Automatically detects N from CUDA_VISIBLE_DEVICES (e.g. 1, 2, 4, 8 GPUs) and
+# scales gradient accumulation to keep global batch size consistent so adding
+# more GPUs directly speeds up wall-clock training time!
+#
+# Examples:
+#   # 2 GPUs (cards 0,1), straight into real-data Base + SFT:
+#   CUDA_VISIBLE_DEVICES=0,1 PRESET=small BASE_STEPS=3000 bash scripts/launch_2x24g.sh
+#
+#   # 4 GPUs (cards 0,1,2,3), 2x faster wall-clock speed automatically:
+#   CUDA_VISIBLE_DEVICES=0,1,2,3 PRESET=base BASE_STEPS=6000 bash scripts/launch_2x24g.sh
+#
+#   # Optional: also run VRAM scaling profile / synthetic state arena:
+#   CUDA_VISIBLE_DEVICES=0,1 RUN_SCALING=1 RUN_ARENA=1 bash scripts/launch_2x24g.sh
 # ==============================================================================
 set -euo pipefail
-
-# Uncomment if your GPU server is in China for fast HuggingFace downloads:
-# export HF_ENDPOINT=https://hf-mirror.com
 
 export OMP_NUM_THREADS=4
 export NCCL_DEBUG=WARN
 
-PRESET="${PRESET:-base}"                 # small (~55M, fast) | base (~130M, flagship for 2x24GB!) | medium (~350M)
-PRETRAIN_DATASET="${PRETRAIN_DATASET:-general_code_mix}"  # fineweb_edu | wikitext103 | tinystories | python_code | general_code_mix
-MAX_TOKENS="${MAX_TOKENS:-150000000}"    # 150M tokens (~300MB uint16 shard)
-BASE_STEPS="${BASE_STEPS:-6000}"         # ~400M token updates at 65K tok/step (adjust up for larger runs)
-SEQ_LEN="${SEQ_LEN:-1024}"
-BASE_BS="${BASE_BS:-8}"                  # per-GPU micro batch size (fits 24GB in BF16 + grad-ckpt)
-BASE_ACCUM="${BASE_ACCUM:-4}"            # 2 GPUs * 8 * 4 * 1024 = 65,536 tokens/step!
-SFT_DATASET="${SFT_DATASET:-sft_mix}"    # alpaca_cleaned | gsm8k | code_alpaca | sft_mix
+# 1. Auto-detect N GPUs from CUDA_VISIBLE_DEVICES (or nvidia-smi if unset)
+if [ -n "${N_GPUS:-}" ]; then
+    NUM_GPUS="${N_GPUS}"
+elif [ -n "${CUDA_VISIBLE_DEVICES:-}" ]; then
+    IFS=',' read -ra _GPU_ARR <<< "${CUDA_VISIBLE_DEVICES}"
+    NUM_GPUS="${#_GPU_ARR[@]}"
+else
+    NUM_GPUS="$(nvidia-smi -L | wc -l)"
+fi
 
-HF_TOKENIZER="${HF_TOKENIZER:-}"         # Optional: e.g. gpt2, Qwen/Qwen2.5-0.5B, or local BPE path
+if [ "${NUM_GPUS}" -lt 1 ]; then
+    echo "ERROR: Detected NUM_GPUS=${NUM_GPUS}. Set CUDA_VISIBLE_DEVICES properly."
+    exit 1
+fi
+
+MASTER_PORT="${MASTER_PORT:-29500}"
+PRESET="${PRESET:-small}"                             # small (~55M) | base (~130M) | medium (~350M)
+PRETRAIN_DATASET="${PRETRAIN_DATASET:-general_code_mix}"
+MAX_TOKENS="${MAX_TOKENS:-150000000}"
+BASE_STEPS="${BASE_STEPS:-3000}"
+SEQ_LEN="${SEQ_LEN:-1024}"
+
+# Auto-scale grad_accum by NUM_GPUS so target global batch stays ~64 seqs (65,536 tok/step)
+# -> More GPUs = proportionally faster training speed!
+TARGET_GLOBAL_BS="${TARGET_GLOBAL_BS:-64}"
+BASE_BS="${BASE_BS:-8}"                               # per-GPU micro batch size (fits 24GB in BF16 + grad-ckpt)
+BASE_ACCUM="${BASE_ACCUM:-$(( (TARGET_GLOBAL_BS + NUM_GPUS * BASE_BS - 1) / (NUM_GPUS * BASE_BS) ))}"
+if [ "${BASE_ACCUM}" -lt 1 ]; then BASE_ACCUM=1; fi
+
+SFT_DATASET="${SFT_DATASET:-sft_mix}"
+SFT_TARGET_BS="${SFT_TARGET_BS:-32}"
+SFT_BS="${SFT_BS:-4}"
+SFT_ACCUM="${SFT_ACCUM:-$(( (SFT_TARGET_BS + NUM_GPUS * SFT_BS - 1) / (NUM_GPUS * SFT_BS) ))}"
+if [ "${SFT_ACCUM}" -lt 1 ]; then SFT_ACCUM=1; fi
+
+# Skip slow single-GPU synthetic benchmarks by default so you jump STRAIGHT into real-data DDP training!
+RUN_SCALING="${RUN_SCALING:-0}"
+RUN_ARENA="${RUN_ARENA:-0}"
+
+HF_TOKENIZER="${HF_TOKENIZER:-}"
 DATA_DIR="${DATA_DIR:-data_cache/${PRETRAIN_DATASET}_bpe}"
-ARCHS=(holonomy_full holonomy_pure deltanet mamba_ssm llama_rope)
+
+# Allow overriding architectures, e.g. ARCHS_STR="holonomy_full llama_rope"
+if [ -n "${ARCHS_STR:-}" ]; then
+    read -ra ARCHS <<< "${ARCHS_STR}"
+else
+    ARCHS=(holonomy_full holonomy_pure deltanet mamba_ssm llama_rope)
+fi
+
 mkdir -p runs
+
+echo "========================================================================"
+echo "Holonomy-LM N-GPU DDP Launcher"
+echo "  NUM_GPUS=${NUM_GPUS} (CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-ALL}) | PORT=${MASTER_PORT}"
+echo "  PRESET=${PRESET} | DATA_DIR=${DATA_DIR} | SFT=${SFT_DATASET}"
+echo "  BASE: micro_bs=${BASE_BS} x accum=${BASE_ACCUM} x ${NUM_GPUS} GPUs x seq=${SEQ_LEN} = $((BASE_BS * BASE_ACCUM * NUM_GPUS * SEQ_LEN)) tok/step"
+echo "  SFT : micro_bs=${SFT_BS} x accum=${SFT_ACCUM} x ${NUM_GPUS} GPUs = $((SFT_BS * SFT_ACCUM * NUM_GPUS)) seqs/step"
+echo "  ARCHS: ${ARCHS[*]}"
+echo "========================================================================"
 
 echo ">>> [Stage 0] Running unit tests..."
 python tests/test_full_suite.py
 
-echo ">>> [Stage 1] Preparing real BPE pretraining shards: ${PRETRAIN_DATASET} (${MAX_TOKENS} tokens)..."
+echo ">>> [Stage 1] Checking real BPE pretraining shards: ${DATA_DIR}..."
 if [ ! -f "${DATA_DIR}/meta.json" ]; then
     HF_TOK_ARGS=()
     if [ -n "${HF_TOKENIZER}" ]; then
@@ -41,90 +95,94 @@ if [ ! -f "${DATA_DIR}/meta.json" ]; then
         --max-tokens "${MAX_TOKENS}" \
         "${HF_TOK_ARGS[@]}" \
         --out-dir "${DATA_DIR}"
+else
+    echo "    Found existing ${DATA_DIR}/meta.json — skipping download."
 fi
 
-echo ">>> [Stage 2] Profiling VRAM & Throughput Scaling (512 -> 8192) on GPU 0..."
-python scripts/eval_suite.py \
-    --mode scaling \
-    --preset "${PRESET}" \
-    --archs "${ARCHS[@]}" \
-    --eval-lengths 512 1024 2048 4096 8192 \
-    --batch-size 2 \
-    --grad-checkpoint \
-    --bf16 \
-    --device cuda \
-    --out "runs/scaling_${PRESET}.json"
+if [ "${RUN_SCALING}" = "1" ]; then
+    echo ">>> [Optional Stage 2] Profiling VRAM & Throughput Scaling (512 -> 8192) on GPU 0..."
+    python scripts/eval_suite.py \
+        --mode scaling \
+        --preset "${PRESET}" \
+        --archs "${ARCHS[@]}" \
+        --eval-lengths 512 1024 2048 4096 8192 \
+        --batch-size 2 \
+        --grad-checkpoint \
+        --bf16 \
+        --device cuda \
+        --out "runs/scaling_${PRESET}.json"
+fi
 
-echo ">>> [Stage 3] Algorithmic & Code State-Tracking 5-Way Arena..."
-python scripts/run_state_arena.py \
-    --task all \
-    --archs "${ARCHS[@]}" \
-    --preset small \
-    --steps 2500 \
-    --batch-size 64 \
-    --bf16 \
-    --device cuda \
-    --out "runs/arena_5way_small.json"
+if [ "${RUN_ARENA}" = "1" ]; then
+    echo ">>> [Optional Stage 3] Algorithmic & Code State-Tracking 5-Way Arena..."
+    python scripts/run_state_arena.py \
+        --task all \
+        --archs "${ARCHS[@]}" \
+        --preset small \
+        --steps 2500 \
+        --batch-size 64 \
+        --bf16 \
+        --device cuda \
+        --out "runs/arena_5way_small.json"
+fi
 
 for ARCH in "${ARCHS[@]}"; do
     BASE_OUT="runs/base_${PRESET}_${ARCH}"
     SFT_OUT="runs/sft_${PRESET}_${ARCH}"
 
     echo "========================================================================"
-    echo ">>> [Stage 4] 2x24GB DDP BASE PRETRAIN: ${ARCH} (${PRESET})"
+    echo ">>> [Base Pretrain] ${NUM_GPUS}-GPU DDP All-Reduce: ${ARCH} (${PRESET})"
     echo "========================================================================"
-    torchrun --nproc_per_node=2 scripts/train_base.py \
-        --arch "${ARCH}" \
-        --preset "${PRESET}" \
-        --data-dir "${DATA_DIR}" \
-        --seq-len "${SEQ_LEN}" \
-        --eval-lengths 512 1024 2048 4096 \
-        --batch-size "${BASE_BS}" \
-        --grad-accum "${BASE_ACCUM}" \
-        --steps "${BASE_STEPS}" \
-        --eval-every 1000 \
-        --lr 4e-4 \
-        --wilson-weight 0.03 \
-        --bf16 \
-        --grad-checkpoint \
-        --out-dir "${BASE_OUT}"
+    if [ "${NUM_GPUS}" -gt 1 ]; then
+        torchrun --nproc_per_node="${NUM_GPUS}" --master_port="${MASTER_PORT}" scripts/train_base.py \
+            --arch "${ARCH}" --preset "${PRESET}" --data-dir "${DATA_DIR}" \
+            --seq-len "${SEQ_LEN}" --eval-lengths 512 1024 2048 4096 \
+            --batch-size "${BASE_BS}" --grad-accum "${BASE_ACCUM}" \
+            --steps "${BASE_STEPS}" --eval-every 1000 --lr 4e-4 --wilson-weight 0.03 \
+            --bf16 --grad-checkpoint --out-dir "${BASE_OUT}"
+    else
+        python scripts/train_base.py \
+            --arch "${ARCH}" --preset "${PRESET}" --data-dir "${DATA_DIR}" \
+            --seq-len "${SEQ_LEN}" --eval-lengths 512 1024 2048 4096 \
+            --batch-size "${BASE_BS}" --grad-accum "${BASE_ACCUM}" \
+            --steps "${BASE_STEPS}" --eval-every 1000 --lr 4e-4 --wilson-weight 0.03 \
+            --bf16 --grad-checkpoint --out-dir "${BASE_OUT}"
+    fi
 
     python scripts/eval_suite.py \
         --mode base_eval \
         --ckpt "${BASE_OUT}/base_latest.pt" \
         --data-dir "${DATA_DIR}" \
         --eval-lengths 512 1024 2048 4096 \
-        --batch-size 4 \
-        --bf16 \
-        --device cuda \
+        --batch-size 4 --bf16 --device cuda \
         --out "${BASE_OUT}/eval_base.json"
 
     echo "========================================================================"
-    echo ">>> [Stage 5] 2x24GB DDP SFT (${SFT_DATASET}): ${ARCH} (${PRESET})"
+    echo ">>> [SFT] ${NUM_GPUS}-GPU DDP All-Reduce (${SFT_DATASET}): ${ARCH} (${PRESET})"
     echo "========================================================================"
-    torchrun --nproc_per_node=2 scripts/train_sft.py \
-        --base-ckpt "${BASE_OUT}/base_latest.pt" \
-        --sft-dataset "${SFT_DATASET}" \
-        --max-seq-len 1024 \
-        --batch-size 4 \
-        --grad-accum 4 \
-        --epochs 2 \
-        --lr 8e-5 \
-        --wilson-weight 0.02 \
-        --bf16 \
-        --grad-checkpoint \
-        --out-dir "${SFT_OUT}"
+    if [ "${NUM_GPUS}" -gt 1 ]; then
+        torchrun --nproc_per_node="${NUM_GPUS}" --master_port="${MASTER_PORT}" scripts/train_sft.py \
+            --base-ckpt "${BASE_OUT}/base_latest.pt" \
+            --sft-dataset "${SFT_DATASET}" --max-seq-len 1024 \
+            --batch-size "${SFT_BS}" --grad-accum "${SFT_ACCUM}" \
+            --epochs 2 --lr 8e-5 --wilson-weight 0.02 \
+            --bf16 --grad-checkpoint --out-dir "${SFT_OUT}"
+    else
+        python scripts/train_sft.py \
+            --base-ckpt "${BASE_OUT}/base_latest.pt" \
+            --sft-dataset "${SFT_DATASET}" --max-seq-len 1024 \
+            --batch-size "${SFT_BS}" --grad-accum "${SFT_ACCUM}" \
+            --epochs 2 --lr 8e-5 --wilson-weight 0.02 \
+            --bf16 --grad-checkpoint --out-dir "${SFT_OUT}"
+    fi
 
     python scripts/eval_suite.py \
         --mode sft_eval \
         --ckpt "${SFT_OUT}/sft_latest.pt" \
-        --sft-dataset gsm8k \
-        --num-gen-eval 64 \
-        --bf16 \
-        --device cuda \
+        --sft-dataset gsm8k --num-gen-eval 64 --bf16 --device cuda \
         --out "${SFT_OUT}/eval_sft_gsm8k.json"
 done
 
-echo ">>> [Stage 6] Generating unified Markdown comparison report..."
+echo ">>> Generating unified Markdown comparison report..."
 python scripts/summarize_results.py runs
-echo "ALL 2x24GB BASE + SFT + EVAL EXPERIMENTS COMPLETE! See runs/SUMMARY.md"
+echo "ALL ${NUM_GPUS}-GPU REAL-DATA BASE + SFT + EVAL EXPERIMENTS COMPLETE! See runs/SUMMARY.md"

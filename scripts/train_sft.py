@@ -121,10 +121,17 @@ def main() -> None:
     val_loader = DataLoader(val_ds, batch_size=max(1, args.batch_size), shuffle=False, collate_fn=collate_fn)
 
     if ctx.distributed:
-        model = DDP(model, device_ids=[ctx.local_rank] if ctx.device.type == "cuda" else None)
+        model = DDP(
+            model,
+            device_ids=[ctx.local_rank] if ctx.device.type == "cuda" else None,
+            gradient_as_bucket_view=True,
+        )
 
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.05)
-    steps_per_epoch = max(1, len(train_loader) // args.grad_accum)
+    opt = torch.optim.AdamW(
+        model.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.05, fused=(ctx.device.type == "cuda")
+    )
+    eff_grad_accum = min(args.grad_accum, max(1, len(train_loader)))
+    steps_per_epoch = max(1, len(train_loader) // eff_grad_accum)
     total_steps = args.max_steps if args.max_steps > 0 else max(1, steps_per_epoch * args.epochs)
     warmup = max(2, total_steps // 15)
 
@@ -157,14 +164,14 @@ def main() -> None:
             sampler.set_epoch(ep)
         for x, y in train_loader:
             x, y = x.to(ctx.device, non_blocking=True), y.to(ctx.device, non_blocking=True)
-            is_sync_step = ((micro_idx + 1) % args.grad_accum == 0)
+            is_sync_step = ((micro_idx + 1) % eff_grad_accum == 0)
             sync_ctx = model.no_sync() if (ctx.distributed and not is_sync_step) else torch.enable_grad()
             with sync_ctx:
                 with torch.amp.autocast(device_type=ctx.device.type, dtype=amp_dtype, enabled=amp_enabled):
                     out = model(x, labels=y, wilson_weight=args.wilson_weight)
-                    loss = out["loss"] / args.grad_accum
+                    loss = out["loss"] / eff_grad_accum
                 loss.backward()
-            ce_buf += out["ce_loss"].item() / args.grad_accum
+            ce_buf += out["ce_loss"].item() / eff_grad_accum
             micro_idx += 1
 
             if is_sync_step:
@@ -226,6 +233,8 @@ def main() -> None:
         }
         (out_dir / "sft_results.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
+    # Synchronize all ranks BEFORE destroying NCCL process group so non-master ranks don't tear down early!
+    barrier(ctx)
     cleanup_distributed(ctx)
 
 

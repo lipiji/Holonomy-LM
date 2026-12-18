@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import os
+import socket
 import sys
 from pathlib import Path
 
 import torch
+import torch.distributed as dist
+import torch.multiprocessing as mp
 import torch.nn.functional as F
+from torch.nn.parallel import DistributedDataParallel as DDP
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -127,10 +132,57 @@ def test_sft_prompt_masking() -> None:
     print(f"[PASS] SFT exact prompt masking verified (prompt_len={prompt_len}, resp_len={len(ids)-prompt_len})")
 
 
+def _ddp_worker(rank: int, world_size: int, port: int, result_queue) -> None:
+    os.environ["MASTER_ADDR"] = "127.0.0.1"
+    os.environ["MASTER_PORT"] = str(port)
+    dist.init_process_group(backend="gloo", rank=rank, world_size=world_size)
+    try:
+        torch.manual_seed(123)
+        model = build_model("holonomy_full", preset="nano", vocab_size=320, use_checkpoint=True)
+        ddp_model = DDP(model, gradient_as_bucket_view=True)
+        opt = torch.optim.AdamW(ddp_model.parameters(), lr=1e-3)
+
+        # Feed DIFFERENT batches on rank 0 vs rank 1 across 2 grad_accum steps (no_sync + All-Reduce!)
+        torch.manual_seed(1000 + rank)
+        opt.zero_grad(set_to_none=True)
+        for micro in range(2):
+            x = torch.randint(0, 320, (2, 32))
+            ctx_mgr = ddp_model.no_sync() if micro == 0 else torch.enable_grad()
+            with ctx_mgr:
+                out = ddp_model(x, labels=x, wilson_weight=0.03)
+                (out["loss"] / 2.0).backward()
+        opt.step()
+
+        # Verify rank 0 and rank 1 have bit-identical parameters after All-Reduce!
+        max_diff = 0.0
+        for p in ddp_model.module.parameters():
+            ref = p.detach().clone()
+            dist.broadcast(ref, src=0)
+            max_diff = max(max_diff, (p.detach() - ref).abs().max().item())
+        if rank == 1:
+            result_queue.put(max_diff)
+    finally:
+        dist.destroy_process_group()
+
+
+def test_real_ddp_allreduce() -> None:
+    """Spawn 2 real DDP processes verifying no_sync() + All-Reduce + grad-checkpoint on holonomy_full."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    ctx = mp.get_context("spawn")
+    q = ctx.Queue()
+    mp.spawn(_ddp_worker, args=(2, port, q), nprocs=2, join=True)
+    max_diff = q.get(timeout=10)
+    assert max_diff < 1e-6, f"DDP All-Reduce weight divergence across ranks: {max_diff}"
+    print(f"[PASS] Real 2-process DDP All-Reduce (holonomy_full + grad_ckpt + no_sync): rank weight diff={max_diff:.2e}")
+
+
 if __name__ == "__main__":
     test_lie_and_quaternion_chunk_product()
     test_chunked_scan_exact()
     test_ddp_unused_param_safety_all_5_archs()
     test_streaming_generation_and_curvature_radar()
     test_sft_prompt_masking()
+    test_real_ddp_allreduce()
     print("\nALL FULL-THEORY TESTS PASSED!")

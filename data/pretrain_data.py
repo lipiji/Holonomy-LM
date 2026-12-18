@@ -136,7 +136,10 @@ def prepare_pretrain_shards(
 
 
 class MemmapLMDataset(Dataset):
-    """Zero-copy uint16/uint32 memmap dataset returning (input_ids, labels) of length `seq_len`."""
+    """Zero-copy uint16/uint32 memmap dataset returning (input_ids, labels) of length `seq_len`.
+
+    Lazily opens memmap per DataLoader worker for 100% fork/spawn multi-worker safety.
+    """
 
     def __init__(self, bin_path: str | Path, seq_len: int, stride: int | None = None, dtype: str | None = None) -> None:
         super().__init__()
@@ -149,16 +152,23 @@ class MemmapLMDataset(Dataset):
                 dtype = json.loads(meta_p.read_text(encoding="utf-8")).get("dtype", "uint16")
             else:
                 dtype = "uint16"
-        np_dtype = np.uint16 if dtype == "uint16" else np.uint32
-        self.data = np.memmap(self.bin_path, dtype=np_dtype, mode="r")
-        self.n_tokens = len(self.data)
+        self.np_dtype = np.uint16 if dtype == "uint16" else np.uint32
+        itemsize = np.dtype(self.np_dtype).itemsize
+        self.n_tokens = self.bin_path.stat().st_size // itemsize
         self.n_samples = max(1, (self.n_tokens - seq_len - 1) // self.stride)
+        self._mm: np.memmap | None = None
+
+    def _get_mm(self) -> np.memmap:
+        if self._mm is None:
+            self._mm = np.memmap(self.bin_path, dtype=self.np_dtype, mode="r")
+        return self._mm
 
     def __len__(self) -> int:
         return self.n_samples
 
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
+        mm = self._get_mm()
         start = (idx * self.stride) % max(1, self.n_tokens - self.seq_len - 1)
-        chunk = np.asarray(self.data[start : start + self.seq_len], dtype=np.int64)
+        chunk = np.asarray(mm[start : start + self.seq_len], dtype=np.int64)
         ids = torch.from_numpy(chunk)
         return ids, ids.clone()
