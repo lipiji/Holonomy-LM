@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "holonomy_full",
+  "params": 56277122,
+  "sft_dataset": "sft_mix",
+  "steps": 1500,
+  "val_ce_loss": 2.9559,
+  "val_ppl": 19.219,
+  "val_wilson_curvature": 0.08226,
+  "train_time_s": 1666.25,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "The forest is a beautiful and beautiful forest that is home to a wide range of species, including the Amazon Rainforest, the Amazon Rainforest, and the Amazon Rainforest."
+}

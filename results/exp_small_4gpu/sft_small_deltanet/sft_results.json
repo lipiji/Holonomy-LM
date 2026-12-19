@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "deltanet",
+  "params": 50459904,
+  "sft_dataset": "sft_mix",
+  "steps": 1500,
+  "val_ce_loss": 3.2188,
+  "val_ppl": 24.999,
+  "val_wilson_curvature": 0.0,
+  "train_time_s": 924.91,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "One fun way to learn the Amazon rainforest is to create a unique and unique ecosystem that is unique to the world."
+}

@@ -1,0 +1,31 @@
+{
+  "mode": "sft_eval",
+  "arch": "holonomy_pure",
+  "params": 57185282,
+  "ckpt": "runs/sft_small_holonomy_pure/sft_latest.pt",
+  "sft_dataset": "gsm8k",
+  "val_ce_loss": 2.1739,
+  "val_ppl": 8.793,
+  "numeric_exact_match_pct": 3.12,
+  "num_gen_evaluated": 64,
+  "samples": [
+    {
+      "q": "Solve step by step:\nJanet’s ducks lay 16 eggs per day. She eats three for breakfast every morning an",
+      "gold": "18",
+      "pred": "24",
+      "text": "The total number of eggs she eats is 4 * $2 = $<<4*2=8>>8\nThe total number of eggs she eats is $6 + $6 = $<<6+6=12>>12\nThe total number of e"
+    },
+    {
+      "q": "Solve step by step:\nA robe takes 2 bolts of blue fiber and half that much white fiber.  How many bol",
+      "gold": "3",
+      "pred": "12",
+      "text": "The total of the two slices is 2*x=<<2*2=4>>4.\nThe total number of slices of the two slices is 3*2=<<3*2=6>>6.\nThe total number of slices of"
+    },
+    {
+      "q": "Solve step by step:\nJosh decides to try flipping a house.  He buys a house for $80,000 and then puts",
+      "gold": "70000",
+      "pred": "12000",
+      "text": "He bought a total of $100,000 - $100,000 = $<<100000-100000=20000>>20000\nSo he paid a total of $20000+$20000 = $<<500+20000=12000>>12000\n###"
+    }
+  ]
+}

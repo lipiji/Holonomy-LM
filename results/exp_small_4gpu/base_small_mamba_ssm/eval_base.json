@@ -1,0 +1,14 @@
+{
+  "mode": "base_eval",
+  "arch": "mamba_ssm",
+  "params": 50361408,
+  "ckpt": "runs/base_small_mamba_ssm/base_latest.pt",
+  "ood_ppls": {
+    "512": 60.816,
+    "1024": 64.938,
+    "2048": 54.276,
+    "4096": 53.969
+  },
+  "avg_think_steps_used": 0.0,
+  "wilson_curvature_anomaly": {}
+}

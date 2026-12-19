@@ -1,0 +1,14 @@
+{
+  "mode": "base_eval",
+  "arch": "deltanet",
+  "params": 50459904,
+  "ckpt": "runs/base_small_deltanet/base_latest.pt",
+  "ood_ppls": {
+    "512": 58.541,
+    "1024": 63.116,
+    "2048": 53.919,
+    "4096": 53.314
+  },
+  "avg_think_steps_used": 0.0,
+  "wilson_curvature_anomaly": {}
+}

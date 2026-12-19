@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "holonomy_pure",
+  "params": 57185282,
+  "sft_dataset": "sft_mix",
+  "steps": 1500,
+  "val_ce_loss": 3.2289,
+  "val_ppl": 25.251,
+  "val_wilson_curvature": 0.10643,
+  "train_time_s": 1906.17,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "One fun way to explore the forest is by using a natural selection of plants and animals. The tree is a beautiful and beautiful plant, with a wide variety of plants and animals. The tree is a beautiful"
+}

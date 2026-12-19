@@ -1,0 +1,31 @@
+{
+  "mode": "sft_eval",
+  "arch": "deltanet",
+  "params": 50459904,
+  "ckpt": "runs/sft_small_deltanet/sft_latest.pt",
+  "sft_dataset": "gsm8k",
+  "val_ce_loss": 2.1458,
+  "val_ppl": 8.549,
+  "numeric_exact_match_pct": 0.0,
+  "num_gen_evaluated": 64,
+  "samples": [
+    {
+      "q": "Solve step by step:\nJanet’s ducks lay 16 eggs per day. She eats three for breakfast every morning an",
+      "gold": "18",
+      "pred": "30",
+      "text": "She sells a total of 2 + 3 = <<2+3=5>>5 eggs a week.\nShe spends a total of 5 + 5 = <<5+5=10>>10 eggs each week.\nShe spends a total of 10 + 1"
+    },
+    {
+      "q": "Solve step by step:\nA robe takes 2 bolts of blue fiber and half that much white fiber.  How many bol",
+      "gold": "3",
+      "pred": "6",
+      "text": "The number of beads in the bottle is 2*2=<<2*2=4>>4\nThe number of beads in the bottle is 4*2=<<4*2=8>>8\nThe number of beads in the box is 4*"
+    },
+    {
+      "q": "Solve step by step:\nJosh decides to try flipping a house.  He buys a house for $80,000 and then puts",
+      "gold": "70000",
+      "pred": "2000",
+      "text": "He bought a house for $200,000 and he bought a house for $200,000.\nSo he bought a total of $200,000 - $2000 = $<<500000-2000=2000>>2000.\nSo "
+    }
+  ]
+}

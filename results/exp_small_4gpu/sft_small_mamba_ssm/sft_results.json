@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "mamba_ssm",
+  "params": 50361408,
+  "sft_dataset": "sft_mix",
+  "steps": 1500,
+  "val_ce_loss": 3.2129,
+  "val_ppl": 24.852,
+  "val_wilson_curvature": 0.0,
+  "train_time_s": 965.0,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "Here is a simple example of a tree-like tree in the forest:\n\n- The forest is a beautiful forest, with a rich and diverse range of plants and animals.\n- The forest is a beautiful and beautiful forest, "
+}

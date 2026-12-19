@@ -1,0 +1,18 @@
+{
+  "mode": "base_eval",
+  "arch": "holonomy_full",
+  "params": 56277122,
+  "ckpt": "runs/base_small_holonomy_full/base_latest.pt",
+  "ood_ppls": {
+    "512": 50.274,
+    "1024": 52.556,
+    "2048": 42.272,
+    "4096": 40.553
+  },
+  "avg_think_steps_used": 3.0,
+  "wilson_curvature_anomaly": {
+    "clean_mean_curvature": 0.09024,
+    "corrupted_mean_curvature": 0.10754,
+    "delta_curvature": 0.01729
+  }
+}

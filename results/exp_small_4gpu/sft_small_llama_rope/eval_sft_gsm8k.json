@@ -1,0 +1,31 @@
+{
+  "mode": "sft_eval",
+  "arch": "llama_rope",
+  "params": 50668032,
+  "ckpt": "runs/sft_small_llama_rope/sft_latest.pt",
+  "sft_dataset": "gsm8k",
+  "val_ce_loss": 1.6755,
+  "val_ppl": 5.342,
+  "numeric_exact_match_pct": 3.12,
+  "num_gen_evaluated": 64,
+  "samples": [
+    {
+      "q": "Solve step by step:\nJanet’s ducks lay 16 eggs per day. She eats three for breakfast every morning an",
+      "gold": "18",
+      "pred": "48",
+      "text": "Janet’s ducks spend 16 x 3 = <<16*3=48>>48 on the eggs.\nShe eats three times the cost of the eggs, so she makes 48 - 4 = <<48-4=48>>48 on th"
+    },
+    {
+      "q": "Solve step by step:\nA robe takes 2 bolts of blue fiber and half that much white fiber.  How many bol",
+      "gold": "3",
+      "pred": "24",
+      "text": "The total number of nails in the face is 2 x 2 = <<2*2=4>>4\nThe total number of nails in the face is 4 x 2 = <<4*2=8>>8\nThe total number of "
+    },
+    {
+      "q": "Solve step by step:\nJosh decides to try flipping a house.  He buys a house for $80,000 and then puts",
+      "gold": "70000",
+      "pred": "18000",
+      "text": "He bought a house for $80,000 and now has $80,000 so he made a total of $80,000 + $50,000 = $<<80000+50000=12000>>12,000\nHe made a profit of"
+    }
+  ]
+}
