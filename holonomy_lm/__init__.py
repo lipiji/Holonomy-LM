@@ -1,4 +1,4 @@
-"""Holonomy-LM: Non-Abelian O(4) Gauge-Renormalization Foundation Architecture."""
+"""Holonomy-LM V2: Multi-Block Non-Abelian O(d_k) Gauge-Renormalization Foundation Architecture."""
 
 from .lie_ops import (
     skew_symmetric,
@@ -19,15 +19,17 @@ from .lie_ops import (
     wilson_loop_curvature,
     procrustes_so,
 )
+from .triton_gauge_kernel import flash_holonomy_scan, is_triton_enabled
 from .gauge_layers import (
     RMSNorm,
     SwiGLUFFN,
     NonAbelianGaugeMixer,
+    CurvatureGuidedEquilibriumBlock,
     EquilibriumGaugeBlock,
     CausalAttentionMixer,
-    chunked_nonabelian_scan,
 )
 from .models import (
+    ALL_ARCHS,
     ModelConfig,
     HolonomyLM,
     get_preset_config,
@@ -52,12 +54,15 @@ __all__ = [
     "riemannian_step_so",
     "wilson_loop_curvature",
     "procrustes_so",
+    "flash_holonomy_scan",
+    "is_triton_enabled",
     "RMSNorm",
     "SwiGLUFFN",
     "NonAbelianGaugeMixer",
+    "CurvatureGuidedEquilibriumBlock",
     "EquilibriumGaugeBlock",
     "CausalAttentionMixer",
-    "chunked_nonabelian_scan",
+    "ALL_ARCHS",
     "ModelConfig",
     "HolonomyLM",
     "get_preset_config",

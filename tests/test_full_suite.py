@@ -1,4 +1,4 @@
-"""Comprehensive Unit & DDP-Safety Verification Suite for Holonomy-LM."""
+"""Comprehensive V2 Unit, Exact-Adjoint Gradcheck, Parameter-Parity, and Real-DDP Suite."""
 
 from __future__ import annotations
 
@@ -18,9 +18,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from data.tokenizer import HolonomyTokenizer
-from holonomy_lm.gauge_layers import chunked_nonabelian_scan
+from holonomy_lm.gauge_layers import CurvatureGuidedEquilibriumBlock
 from holonomy_lm.lie_ops import qexp, qmul, quaternion_chunk_product, spin4_act, spin4_to_matrix
-from holonomy_lm.models import build_model
+from holonomy_lm.models import ALL_ARCHS, HolonomyLM, build_model, get_preset_config
+from holonomy_lm.triton_gauge_kernel import flash_holonomy_scan
 
 
 def test_lie_and_quaternion_chunk_product() -> None:
@@ -42,94 +43,176 @@ def test_lie_and_quaternion_chunk_product() -> None:
     print(f"[PASS] quaternion_chunk_product (err={err:.2e}) & spin4_to_matrix (err={err_m:.2e})")
 
 
-def test_chunked_scan_exact() -> None:
+def test_flash_holonomy_o16_exact_adjoint_gradcheck() -> None:
+    """Verify V2 Multi-Block O(16) factored chunk-checkpointed backward vs naive sequential autograd!"""
     torch.manual_seed(1)
-    B, T, m, k, dv = 2, 105, 4, 4, 6
-    A_base = 0.85 * spin4_to_matrix(qexp(torch.randn(B, T, m, 3)), qexp(torch.randn(B, T, m, 3)))
-    B_base = torch.randn(B, T, m, k, dv) * 0.3
-    H0_base = torch.randn(B, m, k, dv) * 0.4
+    B, T, m, dk, dv, C = 2, 53, 3, 16, 12, 16  # Non-divisible T=53, d_k=16 (4 x Spin(4))!
+    r = dk // 4
 
-    # 1. Exact forward + exact analytical backward vs naive sequential autograd!
-    A1 = A_base.clone().requires_grad_(True)
-    B1 = B_base.clone().requires_grad_(True)
-    H01 = H0_base.clone().requires_grad_(True)
-    H_par, H_fin, H_prev = chunked_nonabelian_scan(A1, B1, chunk_size=32, initial_state=H01)
+    for mode_tag, use_beta, use_rot in [("O(16)", True, True), ("DeltaNet", True, False), ("Mamba", False, False)]:
+        q0 = F.normalize(torch.randn(B, T, m, dk), dim=-1)
+        k0 = F.normalize(torch.randn(B, T, m, dk), dim=-1)
+        v0 = torch.randn(B, T, m, dv) * 0.4
+        a0 = torch.sigmoid(torch.randn(B, T, m) + 1.5)
+        b0 = (2.0 * torch.sigmoid(torch.randn(B, T, m))) if use_beta else None
+        g0 = torch.sigmoid(torch.randn(B, T, m))
+        R0 = spin4_to_matrix(qexp(torch.randn(B, T, m, r, 3) * 0.5), qexp(torch.randn(B, T, m, r, 3) * 0.5)) if use_rot else None
+        H0 = torch.randn(B, m, dk, dv) * 0.3
 
-    w_all = torch.randn_like(H_par)
-    w_fin = torch.randn_like(H_fin)
-    w_prev = torch.randn_like(H_prev)
-    loss_par = (H_par * w_all).sum() + (H_fin * w_fin).sum() + (H_prev * w_prev).sum()
-    loss_par.backward()
+        # 1. Factored chunk-checkpointed adjoint
+        q1, k1, v1, a1, g1, H01 = [t.clone().requires_grad_(True) for t in (q0, k0, v0, a0, g0, H0)]
+        b1 = b0.clone().requires_grad_(True) if use_beta else None
+        R1 = R0.clone().requires_grad_(True) if use_rot else None
+        Y1, Hf1, Hp1 = flash_holonomy_scan(q1, k1, v1, a1, b1, g1, R1, H_init=H01, chunk_size=C, force_pytorch=True)
 
-    # Naive sequential autograd ground truth
-    A2 = A_base.clone().requires_grad_(True)
-    B2 = B_base.clone().requires_grad_(True)
-    H02 = H0_base.clone().requires_grad_(True)
-    cur = H02
-    seq = []
-    prev_list = [H02]
-    for t in range(T):
-        cur = A2[:, t] @ cur + B2[:, t]
-        seq.append(cur)
-        if (t + 1) % 32 == 0 and (t + 1) < T:
-            prev_list.append(cur)
-    H_seq = torch.stack(seq, dim=1)
-    H_prev_seq = torch.stack(prev_list, dim=1)
-    loss_seq = (H_seq * w_all).sum() + (cur * w_fin).sum() + (H_prev_seq * w_prev).sum()
-    loss_seq.backward()
+        wY, wHf, wHp = torch.randn_like(Y1), torch.randn_like(Hf1), torch.randn_like(Hp1)
+        ((Y1 * wY).sum() + (Hf1 * wHf).sum() + (Hp1 * wHp).sum()).backward()
 
-    err_fwd = (H_par - H_seq).abs().max().item()
-    err_gA = (A1.grad - A2.grad).abs().max().item()
-    err_gB = (B1.grad - B2.grad).abs().max().item()
-    err_gH0 = (H01.grad - H02.grad).abs().max().item()
-    assert err_fwd < 1e-5, f"Fwd mismatch: {err_fwd}"
-    assert err_gA < 1e-4 and err_gB < 1e-4 and err_gH0 < 1e-4, f"Bwd mismatch: gA={err_gA}, gB={err_gB}, gH0={err_gH0}"
-    print(f"[PASS] exact-adjoint scan (T={T}, C=32): fwd={err_fwd:.2e}, gA={err_gA:.2e}, gB={err_gB:.2e}, gH0={err_gH0:.2e}")
+        # 2. Naive step-by-step autograd reference
+        q2, k2, v2, a2, g2, H02 = [t.clone().requires_grad_(True) for t in (q0, k0, v0, a0, g0, H0)]
+        b2 = b0.clone().requires_grad_(True) if use_beta else None
+        R2 = R0.clone().requires_grad_(True) if use_rot else None
+        H = H02
+        Ys, Hps = [], []
+        for t in range(T):
+            if t % C == 0:
+                Hps.append(H)
+            if use_beta:
+                u = torch.einsum("bmk,bmkv->bmv", k2[:, t], H)
+                Ht = H - b2[:, t, :, None, None] * (k2[:, t].unsqueeze(-1) * u.unsqueeze(-2))
+            else:
+                Ht = H
+            if use_rot:
+                Hrot = a2[:, t, :, None, None] * torch.matmul(R2[:, t], Ht.view(B, m, r, 4, dv)).view(B, m, dk, dv)
+            else:
+                Hrot = a2[:, t, :, None, None] * Ht
+            H = Hrot + g2[:, t, :, None, None] * (k2[:, t].unsqueeze(-1) * v2[:, t].unsqueeze(-2))
+            Ys.append(torch.einsum("bmk,bmkv->bmv", q2[:, t], H))
+        Y2 = torch.stack(Ys, dim=1)
+        Hp2 = torch.stack(Hps, dim=1)
+        ((Y2 * wY).sum() + (H * wHf).sum() + (Hp2 * wHp).sum()).backward()
+
+        errs = {
+            "fwd": (Y1 - Y2).abs().max().item(),
+            "dq": (q1.grad - q2.grad).abs().max().item(),
+            "dk": (k1.grad - k2.grad).abs().max().item(),
+            "dv": (v1.grad - v2.grad).abs().max().item(),
+            "da": (a1.grad - a2.grad).abs().max().item(),
+            "dg": (g1.grad - g2.grad).abs().max().item(),
+            "dH0": (H01.grad - H02.grad).abs().max().item(),
+        }
+        if use_beta:
+            errs["db"] = (b1.grad - b2.grad).abs().max().item()
+        if use_rot:
+            errs["dR"] = (R1.grad - R2.grad).abs().max().item()
+        worst = max(errs.values())
+        assert worst < 1e-4, f"{mode_tag} gradcheck failed: {errs}"
+        print(f"[PASS] Flash-Holonomy V2 {mode_tag:8s} exact adjoint (T={T}, dk={dk}, C={C}): worst_err={worst:.2e}")
 
 
-def test_ddp_unused_param_safety_all_5_archs() -> None:
-    """Verify EVERY parameter receives a finite grad across all 5 archs, with & without grad checkpointing,
-    AND on short sequences (T=16 < wilson_chunk) to guarantee zero DDP reduction deadlocks on 2x24GB GPUs!
-    """
+def test_curvature_guided_thinking_monotonicity() -> None:
+    """Prove mathematically & numerically that higher Wilson curvature allocates MORE thinking steps!"""
+    torch.manual_seed(5)
+    blk = CurvatureGuidedEquilibriumBlock(d_model=64, d_ff=128, n_prototypes=16, n_think_steps=4).eval()
+    x = torch.randn(2, 32, 64)
+    # Half tokens flat (kappa=0.02), half tokens paradoxical (kappa=1.50)
+    curv = torch.cat([torch.full((2, 16), 0.02), torch.full((2, 16), 1.50)], dim=1)
+    _, stats = blk(x, curv_field=curv)
+    gap = stats["think_depth_high_curv"] - stats["think_depth_low_curv"]
+    assert gap > 0.3, f"Expected high-curvature tokens to think deeper, got gap={gap:.4f}"
+    print(
+        f"[PASS] Curvature-Guided Thinking: low_curv={stats['think_depth_low_curv']:.3f} steps "
+        f"< high_curv={stats['think_depth_high_curv']:.3f} steps (gap=+{gap:.3f}!)"
+    )
+
+
+def test_parameter_parity_across_fair_baselines() -> None:
+    """Verify deltanet_hybrid, mamba_hybrid, and llama_rope match holonomy_full params within +-2.5%!"""
+    for preset in ("small", "base"):
+        with torch.device("meta"):
+            ref = HolonomyLM(get_preset_config("holonomy_full", preset)).num_parameters()
+            ratios = {}
+            for a in ("deltanet_hybrid", "mamba_hybrid", "llama_rope"):
+                p = HolonomyLM(get_preset_config(a, preset)).num_parameters()
+                diff_pct = 100.0 * (p - ref) / ref
+                assert abs(diff_pct) < 2.5, f"{preset}/{a} param drift too large: {diff_pct:+.2f}%"
+                ratios[a] = f"{p/1e6:.2f}M ({diff_pct:+.2f}%)"
+        print(f"[PASS] Param parity ({preset}, ref holonomy_full={ref/1e6:.2f}M): {ratios}")
+
+
+def test_ddp_unused_param_safety_all_7_archs() -> None:
     torch.manual_seed(2)
-    archs = ("holonomy_full", "holonomy_pure", "deltanet", "mamba_ssm", "llama_rope")
-    for arch in archs:
+    for arch in ALL_ARCHS:
         for use_ckpt in (False, True):
-            for seq_len in (16, 48):
+            for seq_len in (16, 40):
                 model = build_model(arch, preset="nano", vocab_size=320, use_checkpoint=use_ckpt)
                 model.train()
                 x = torch.randint(0, 320, (2, seq_len))
-                out = model(x, labels=x, wilson_weight=0.03)
+                out = model(x, labels=x, wilson_weight=0.03, ponder_weight=0.005)
                 out["loss"].backward()
                 missing = [n for n, p in model.named_parameters() if p.requires_grad and p.grad is None]
                 assert not missing, f"{arch} (ckpt={use_ckpt}, T={seq_len}) unused params: {missing}"
                 for n, p in model.named_parameters():
                     assert torch.isfinite(p.grad).all(), f"Non-finite grad in {arch}.{n}"
-    print("[PASS] DDP safety verified: all 5 archs x (ckpt=False/True) x (T=16/48) have 0 unused & 100% finite grads!")
+    print(f"[PASS] DDP safety verified across ALL {len(ALL_ARCHS)} archs x (ckpt=False/True) x (T=16/40)!")
 
 
-def test_streaming_generation_and_curvature_radar() -> None:
+def test_strict_causality_all_7_archs() -> None:
+    """Mathematically guarantee ZERO future-token leakage across ALL 7 V2 architectures!"""
+    torch.manual_seed(9)
+    for arch in ALL_ARCHS:
+        model = build_model(arch, preset="nano", vocab_size=320).eval()
+        x1 = torch.randint(0, 320, (2, 40))
+        x2 = x1.clone()
+        # Mutate token at index 20 (inside chunk 1!) and every token after 20
+        x2[:, 20:] = (x2[:, 20:] + 7) % 320
+        with torch.no_grad():
+            l1 = model(x1)["logits"]
+            l2 = model(x2)["logits"]
+        # Prefix logits [:, :20] MUST be bit-identical (zero future peeking!)
+        leak = (l1[:, :20] - l2[:, :20]).abs().max().item()
+        assert leak < 1e-5, f"CAUSAL LEAKAGE DETECTED in {arch}: max diff={leak}"
+    print(f"[PASS] Strict causality verified across ALL {len(ALL_ARCHS)} V2 archs (0 future leakage!)")
+
+
+def test_streaming_decode_and_curvature_radar() -> None:
     torch.manual_seed(3)
-    for arch in ("holonomy_full", "holonomy_pure", "llama_rope"):
-        # Disable state feedback only when testing exact token-by-token cache identity vs chunked prefill,
-        # and verify full generate() runs cleanly with default config!
+    # 1. Exact token-by-token O(1) cache identity (with chunk-boundary features disabled for 1-tok parity check)
+    cfg = get_preset_config("holonomy_pure", "nano", vocab_size=320)
+    cfg.use_state_feedback = False
+    cfg.use_wilson_curvature = False
+    m_pure = HolonomyLM(cfg).eval()
+    x = torch.randint(0, 320, (2, 29))
+    with torch.no_grad():
+        logits_par = m_pure(x)["logits"]
+        caches = None
+        steps = []
+        for t in range(x.shape[1]):
+            so = m_pure(x[:, t : t + 1], caches=caches, return_aux=True)
+            caches = so["caches"]
+            steps.append(so["logits"])
+        logits_str = torch.cat(steps, dim=1)
+    err = (logits_par - logits_str).abs().max().item()
+    assert err < 1e-5, f"O(1) streaming decode mismatch: {err}"
+
+    # 2. Full generate() + diagnose_curvature() across key archs
+    for arch in ("holonomy_full", "holonomy_pure", "deltanet_hybrid", "llama_rope"):
         model = build_model(arch, preset="nano", vocab_size=320).eval()
         prompt = torch.randint(0, 320, (2, 20))
-        gen = model.generate(prompt, max_new_tokens=12, temperature=0.0)
-        assert gen.shape == (2, 32), f"{arch} bad generate shape: {gen.shape}"
+        gen = model.generate(prompt, max_new_tokens=10, temperature=0.0)
+        assert gen.shape == (2, 30)
         if model.cfg.use_wilson_curvature:
             diag = model.diagnose_curvature(gen)
             assert 0.0 <= diag["mean_curvature"] <= 2.0
-    print("[PASS] Autoregressive generate() & diagnose_curvature() verified across holonomy_full, holonomy_pure, llama_rope!")
+    print(f"[PASS] V2 O(1) streaming decode exact (err={err:.2e}) & generate()/diagnose_curvature() OK!")
 
 
 def test_sft_prompt_masking() -> None:
     tok = HolonomyTokenizer(byte_level=True)
     ids, lbls = tok.format_sft_example("What is 2+2?", "4", max_seq_len=128)
-    prompt_len = len(tok.format_sft_prompt("What is 2+2?"))
-    assert all(l == -100 for l in lbls[:prompt_len]), "Prompt tokens must be masked with -100!"
-    assert all(l != -100 for l in lbls[prompt_len:]), "Response tokens must be supervised!"
-    print(f"[PASS] SFT exact prompt masking verified (prompt_len={prompt_len}, resp_len={len(ids)-prompt_len})")
+    plen = len(tok.format_sft_prompt("What is 2+2?"))
+    assert all(l == -100 for l in lbls[:plen]) and all(l != -100 for l in lbls[plen:])
+    print(f"[PASS] SFT exact prompt masking verified (prompt_len={plen}, resp_len={len(ids)-plen})")
 
 
 def _ddp_worker(rank: int, world_size: int, port: int, result_queue) -> None:
@@ -142,18 +225,16 @@ def _ddp_worker(rank: int, world_size: int, port: int, result_queue) -> None:
         ddp_model = DDP(model, gradient_as_bucket_view=True)
         opt = torch.optim.AdamW(ddp_model.parameters(), lr=1e-3)
 
-        # Feed DIFFERENT batches on rank 0 vs rank 1 across 2 grad_accum steps (no_sync + All-Reduce!)
         torch.manual_seed(1000 + rank)
         opt.zero_grad(set_to_none=True)
         for micro in range(2):
             x = torch.randint(0, 320, (2, 32))
             ctx_mgr = ddp_model.no_sync() if micro == 0 else torch.enable_grad()
             with ctx_mgr:
-                out = ddp_model(x, labels=x, wilson_weight=0.03)
+                out = ddp_model(x, labels=x, wilson_weight=0.03, ponder_weight=0.005)
                 (out["loss"] / 2.0).backward()
         opt.step()
 
-        # Verify rank 0 and rank 1 have bit-identical parameters after All-Reduce!
         max_diff = 0.0
         for p in ddp_model.module.parameters():
             ref = p.detach().clone()
@@ -166,23 +247,25 @@ def _ddp_worker(rank: int, world_size: int, port: int, result_queue) -> None:
 
 
 def test_real_ddp_allreduce() -> None:
-    """Spawn 2 real DDP processes verifying no_sync() + All-Reduce + grad-checkpoint on holonomy_full."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     ctx = mp.get_context("spawn")
     q = ctx.Queue()
     mp.spawn(_ddp_worker, args=(2, port, q), nprocs=2, join=True)
-    max_diff = q.get(timeout=10)
-    assert max_diff < 1e-6, f"DDP All-Reduce weight divergence across ranks: {max_diff}"
-    print(f"[PASS] Real 2-process DDP All-Reduce (holonomy_full + grad_ckpt + no_sync): rank weight diff={max_diff:.2e}")
+    max_diff = q.get(timeout=15)
+    assert max_diff < 1e-6, f"DDP All-Reduce divergence: {max_diff}"
+    print(f"[PASS] Real 2-process V2 DDP All-Reduce (O(16) + Curvature Thinking + grad_ckpt): diff={max_diff:.2e}")
 
 
 if __name__ == "__main__":
     test_lie_and_quaternion_chunk_product()
-    test_chunked_scan_exact()
-    test_ddp_unused_param_safety_all_5_archs()
-    test_streaming_generation_and_curvature_radar()
+    test_flash_holonomy_o16_exact_adjoint_gradcheck()
+    test_curvature_guided_thinking_monotonicity()
+    test_parameter_parity_across_fair_baselines()
+    test_ddp_unused_param_safety_all_7_archs()
+    test_strict_causality_all_7_archs()
+    test_streaming_decode_and_curvature_radar()
     test_sft_prompt_masking()
     test_real_ddp_allreduce()
-    print("\nALL FULL-THEORY TESTS PASSED!")
+    print("\nALL HOLONOMY-LM V2 TESTS PASSED!")

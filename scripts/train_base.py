@@ -40,7 +40,8 @@ from holonomy_lm.distributed import (
     seed_everything,
     unwrap_model,
 )
-from holonomy_lm.models import build_model
+from holonomy_lm.models import ALL_ARCHS, build_model
+from holonomy_lm.triton_gauge_kernel import is_triton_enabled
 
 
 def build_optimizer(model: nn.Module, lr: float, weight_decay: float, device: torch.device) -> torch.optim.Optimizer:
@@ -106,7 +107,7 @@ def main() -> None:
         "--arch",
         type=str,
         default="holonomy_full",
-        choices=["holonomy_full", "holonomy_pure", "deltanet", "mamba_ssm", "llama_rope"],
+        choices=list(ALL_ARCHS),
     )
     p.add_argument("--preset", type=str, default="small", choices=["nano", "tiny", "small", "base", "medium"])
     p.add_argument("--data-dir", type=str, default=None, help="Directory containing train.bin, val.bin, meta.json")
@@ -122,6 +123,7 @@ def main() -> None:
     p.add_argument("--lr", type=float, default=5e-4)
     p.add_argument("--weight-decay", type=float, default=0.1)
     p.add_argument("--wilson-weight", type=float, default=0.03)
+    p.add_argument("--ponder-weight", type=float, default=0.005)
     p.add_argument("--think-steps", type=int, default=None, help="Override System-2 Equilibrium thinking steps")
     p.add_argument("--grad-checkpoint", action="store_true")
     p.add_argument("--bf16", action="store_true")
@@ -203,12 +205,15 @@ def main() -> None:
     amp_dtype = torch.bfloat16 if amp_enabled else torch.float32
 
     eff_tokens_per_step = args.batch_size * args.grad_accum * ctx.world_size * args.seq_len
+    raw_cfg = unwrap_model(model).cfg
+    triton_active = is_triton_enabled(torch.empty(1, device=ctx.device), raw_cfg.d_k)
     if ctx.is_master:
         print(
-            f"=== BASE PRETRAIN [{args.arch} | {args.preset}] ===\n"
-            f"  params={n_params:,} | world_size={ctx.world_size} | device={ctx.device} | bf16={amp_enabled}\n"
+            f"=== BASE PRETRAIN V2 [{args.arch} | {args.preset}] ===\n"
+            f"  params={n_params:,} | d_k={raw_cfg.d_k} | d_v={raw_cfg.d_v} | d_ff={raw_cfg.d_ff} | triton_kernel={triton_active}\n"
+            f"  world_size={ctx.world_size} | device={ctx.device} | bf16={amp_enabled}\n"
             f"  data={data_dir} ({meta['tokenizer']}, train_toks={meta['train_tokens']:,})\n"
-            f"  seq_len={args.seq_len} | eff_tokens/step={eff_tokens_per_step:,} | wilson_w={args.wilson_weight}"
+            f"  seq_len={args.seq_len} | eff_tokens/step={eff_tokens_per_step:,} | wilson_w={args.wilson_weight} | ponder_w={args.ponder_weight}"
         )
 
     epoch = 0
@@ -237,7 +242,7 @@ def main() -> None:
             sync_ctx = model.no_sync() if (ctx.distributed and micro < args.grad_accum - 1) else torch.enable_grad()
             with sync_ctx:
                 with torch.amp.autocast(device_type=ctx.device.type, dtype=amp_dtype, enabled=amp_enabled):
-                    out = model(x, labels=y, wilson_weight=args.wilson_weight)
+                    out = model(x, labels=y, wilson_weight=args.wilson_weight, ponder_weight=args.ponder_weight)
                     loss = out["loss"] / args.grad_accum
                 loss.backward()
             ce_accum += out["ce_loss"].item() / args.grad_accum

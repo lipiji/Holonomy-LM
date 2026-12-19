@@ -1,4 +1,4 @@
-"""Aggregate all Base & SFT JSON reports under `runs/` into a paper-ready Markdown comparison table."""
+"""Aggregate all Base, SFT, Curvature, Think-Depth, and GSM8K JSON reports under `runs/`."""
 
 from __future__ import annotations
 
@@ -16,33 +16,43 @@ def main() -> None:
 
     for p in sorted(runs_dir.rglob("base_results.json")):
         d = json.loads(p.read_text(encoding="utf-8"))
-        base_rows.append((p.parent.name, d))
+        ev_p = p.parent / "eval_base.json"
+        ev = json.loads(ev_p.read_text(encoding="utf-8")) if ev_p.exists() else {}
+        base_rows.append((p.parent.name, d, ev))
     for p in sorted(runs_dir.rglob("sft_results.json")):
         d = json.loads(p.read_text(encoding="utf-8"))
-        sft_rows.append((p.parent.name, d))
+        gsm_p = p.parent / "eval_sft_gsm8k.json"
+        gsm = json.loads(gsm_p.read_text(encoding="utf-8")) if gsm_p.exists() else {}
+        sft_rows.append((p.parent.name, d, gsm))
 
-    lines = ["# Holonomy-LM Experimental Comparison Summary\n"]
+    lines = ["# Holonomy-LM V2 Experimental Comparison Summary\n"]
 
     if base_rows:
         lines.append("## 1. Base Pretraining Results\n")
-        lines.append("| Run | Arch | Preset | Params | Steps | Peak VRAM (MB) | Val Wilson | OOD PPLs |")
+        lines.append("| Run | Arch | Params | tok/s | VRAM (MB) | Wilson | Think (Hi/Lo) | OOD PPLs |")
         lines.append("| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |")
-        for name, d in base_rows:
+        for name, d, ev in base_rows:
             ppls = ", ".join(f"L={k}:{v}" for k, v in d.get("val_ppls", {}).items())
+            tps = d["history"][-1]["tok_s"] if d.get("history") else 0
+            th_hi = ev.get("think_depth_high_curv", 0.0)
+            th_lo = ev.get("think_depth_low_curv", 0.0)
+            th_str = f"{th_hi:.2f}/{th_lo:.2f}" if th_hi > 0 else "—"
             lines.append(
-                f"| `{name}` | `{d['arch']}` | `{d['preset']}` | {d['params']:,} | {d['steps']} | "
-                f"{d.get('peak_vram_mb', 0):.0f} | {d.get('val_wilson_curvature', 0):.4f} | {ppls} |"
+                f"| `{name}` | `{d['arch']}` | {d['params']:,} | {tps:,.0f} | "
+                f"{d.get('peak_vram_mb', 0):.0f} | {d.get('val_wilson_curvature', 0):.4f} | {th_str} | {ppls} |"
             )
         lines.append("")
 
     if sft_rows:
-        lines.append("## 2. Supervised Fine-Tuning (SFT) Results\n")
-        lines.append("| Run | Arch | Params | Dataset | Steps | Val CE Loss | Val PPL | Val Wilson |")
+        lines.append("## 2. Supervised Fine-Tuning (SFT) & GSM8K Results\n")
+        lines.append("| Run | Arch | Params | Dataset | SFT Val PPL | GSM8K Val PPL | GSM8K EM% | Val Wilson |")
         lines.append("| :--- | :--- | :---: | :--- | :---: | :---: | :---: | :---: |")
-        for name, d in sft_rows:
+        for name, d, gsm in sft_rows:
+            g_ppl = f"{gsm['val_ppl']:.2f}" if "val_ppl" in gsm else "—"
+            g_em = f"{gsm['numeric_exact_match_pct']:.2f}%" if gsm.get("numeric_exact_match_pct") is not None else "—"
             lines.append(
-                f"| `{name}` | `{d['arch']}` | {d['params']:,} | `{d['sft_dataset']}` | {d['steps']} | "
-                f"{d['val_ce_loss']:.4f} | {d['val_ppl']:.2f} | {d.get('val_wilson_curvature', 0):.4f} |"
+                f"| `{name}` | `{d['arch']}` | {d['params']:,} | `{d['sft_dataset']}` | "
+                f"{d['val_ppl']:.2f} | {g_ppl} | {g_em} | {d.get('val_wilson_curvature', 0):.4f} |"
             )
         lines.append("")
 

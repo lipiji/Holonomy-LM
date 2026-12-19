@@ -189,7 +189,7 @@ TASKS = {"var_exec": VarExecTask, "dyck_scope": DyckScopeTask, "s5_lm": S5Causal
 def main() -> None:
     p = argparse.ArgumentParser(description="5-Way State-Tracking & OOD Extrapolation Arena")
     p.add_argument("--task", type=str, default="all", choices=["all", *TASKS.keys()])
-    p.add_argument("--archs", nargs="+", default=["holonomy_full", "holonomy_pure", "deltanet", "mamba_ssm", "llama_rope"])
+    p.add_argument("--archs", nargs="+", default=["holonomy_full", "holonomy_pure", "deltanet_hybrid", "mamba_hybrid", "llama_rope"])
     p.add_argument("--preset", type=str, default="small", choices=["nano", "tiny", "small", "base"])
     p.add_argument("--steps", type=int, default=2000)
     p.add_argument("--batch-size", type=int, default=64)
@@ -233,7 +233,11 @@ def main() -> None:
                     out = model(inp, wilson_weight=args.wilson_weight)
                     logits = out["logits"]
                     ce = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), tgt.reshape(-1), ignore_index=-100)
-                    loss = ce + (args.wilson_weight * out["wilson_loss"] if model.cfg.use_wilson_curvature else 0.0)
+                    loss = ce
+                    if model.cfg.use_wilson_curvature:
+                        loss = loss + args.wilson_weight * out["wilson_loss"]
+                    if model.eq_block is not None:
+                        loss = loss + 0.005 * out["ponder_loss"]
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)

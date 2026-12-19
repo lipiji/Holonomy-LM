@@ -27,7 +27,7 @@ if str(ROOT) not in sys.path:
 from data.pretrain_data import MemmapLMDataset
 from data.sft_data import SFTDataset, load_sft_records, make_sft_collator
 from data.tokenizer import HolonomyTokenizer
-from holonomy_lm.models import HolonomyLM, ModelConfig, build_model
+from holonomy_lm.models import ALL_ARCHS, HolonomyLM, ModelConfig, build_model
 
 
 def load_ckpt_model(ckpt_path: str, device: torch.device) -> tuple[HolonomyLM, HolonomyTokenizer, dict]:
@@ -58,7 +58,7 @@ def run_base_eval(args, device: torch.device) -> dict:
     val_bin = Path(args.data_dir) / "val.bin"
 
     ppls = {}
-    think_steps_seen = []
+    think_means, think_hi, think_lo = [], [], []
     for L in args.eval_lengths:
         ds = MemmapLMDataset(val_bin, seq_len=L, stride=L)
         if len(ds) < 1:
@@ -70,9 +70,12 @@ def run_base_eval(args, device: torch.device) -> dict:
                 break
             x, y = x.to(device), y.to(device)
             with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
-                out = model(x, labels=y, wilson_weight=0.0)
+                out = model(x, labels=y, wilson_weight=0.0, ponder_weight=0.0)
             losses.append(out["ce_loss"].item())
-            think_steps_seen.append(out["think_steps"])
+            ts = out["think_stats"]
+            think_means.append(ts["think_depth_mean"])
+            think_hi.append(ts["think_depth_high_curv"])
+            think_lo.append(ts["think_depth_low_curv"])
         if losses:
             ppls[L] = round(math.exp(min(sum(losses) / len(losses), 20.0)), 3)
 
@@ -82,7 +85,6 @@ def run_base_eval(args, device: torch.device) -> dict:
         ds_c = MemmapLMDataset(val_bin, seq_len=min(256, max(args.eval_lengths)), stride=64)
         if len(ds_c) >= 1:
             x_clean = torch.stack([ds_c[i][0] for i in range(min(8, len(ds_c)))], dim=0).to(device)
-            # Corrupt by randomly shuffling tokens within each sequence
             perm = torch.randperm(x_clean.shape[1], device=device)
             x_corrupt = x_clean[:, perm]
             d_clean = model.diagnose_curvature(x_clean)
@@ -91,15 +93,23 @@ def run_base_eval(args, device: torch.device) -> dict:
                 "clean_mean_curvature": round(d_clean["mean_curvature"], 5),
                 "corrupted_mean_curvature": round(d_corrupt["mean_curvature"], 5),
                 "delta_curvature": round(d_corrupt["mean_curvature"] - d_clean["mean_curvature"], 5),
+                "clean_think_depth": round(d_clean["think_stats"]["think_depth_mean"], 4),
+                "corrupted_think_depth": round(d_corrupt["think_stats"]["think_depth_mean"], 4),
             }
 
+    avg_m = sum(think_means) / max(len(think_means), 1)
+    avg_hi = sum(think_hi) / max(len(think_hi), 1)
+    avg_lo = sum(think_lo) / max(len(think_lo), 1)
     res = {
         "mode": "base_eval",
         "arch": model.cfg.arch,
         "params": model.num_parameters(),
         "ckpt": args.ckpt,
         "ood_ppls": ppls,
-        "avg_think_steps_used": round(sum(think_steps_seen) / max(len(think_steps_seen), 1), 2),
+        "avg_think_steps_used": round(avg_m, 3),
+        "think_depth_high_curv": round(avg_hi, 3),
+        "think_depth_low_curv": round(avg_lo, 3),
+        "curv_driven_think_gap": round(avg_hi - avg_lo, 4),
         "wilson_curvature_anomaly": curv_report,
     }
     print(json.dumps(res, indent=2))
@@ -238,7 +248,7 @@ def main() -> None:
     p.add_argument("--num-gen-eval", type=int, default=32)
     p.add_argument("--max-new-tokens", type=int, default=96)
     p.add_argument("--preset", type=str, default="base")
-    p.add_argument("--archs", nargs="+", default=["holonomy_full", "holonomy_pure", "deltanet", "mamba_ssm", "llama_rope"])
+    p.add_argument("--archs", nargs="+", default=["holonomy_full", "holonomy_pure", "deltanet_hybrid", "mamba_hybrid", "llama_rope"])
     p.add_argument("--batch-size", type=int, default=4)
     p.add_argument("--grad-checkpoint", action="store_true")
     p.add_argument("--bf16", action="store_true")

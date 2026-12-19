@@ -1,13 +1,19 @@
-"""Unified Model Suite for 2x24GB GPU Base Pretraining, SFT, and Evaluation.
+"""Holonomy-LM V2 Unified Model Suite with Strictly Parameter-Matched Fair Hybrid Controls.
 
-All 5 architectures share the EXACT same Tokenizer, RMSNorm, SwiGLU FFN, Weight Tying,
-Checkpointing, DDP Interface, and Autoregressive Generation API:
-  1. holonomy_full : Full Theory — Non-Abelian O(4) Gauge-Memory + Multi-Scale Wilson Curvature
-                     + Inter-Chunk State Feedback + Adaptive Equilibrium Thinking + Hybrid Recall (every 4L)
-  2. holonomy_pure : Pure O(T) Non-Abelian O(4) Gauge-Memory + Wilson Curvature + Equilibrium Thinking (0 Attention!)
-  3. deltanet      : Gated DeltaNet baseline (Delta-Rule erasure, NO Non-Abelian SO(4) rotation)
-  4. mamba_ssm     : Abelian diagonal scalar-gated linear memory twin of Mamba
-  5. llama_rope    : Modern Llama-3-style Pre-RMSNorm + RoPE + SwiGLU Causal Transformer baseline
+Supported Architectures (all calibrated within ~1-2% parameter parity at every preset!):
+  1. holonomy_full   : V2 Flagship — Multi-Block O(16) Gauge-Memory (Flash-Holonomy Triton/PyTorch)
+                       + Cross-Scale Wilson Curvature + Inter-Chunk State Feedback
+                       + Curvature-Guided Per-Token Equilibrium Thinking + Hybrid SWA (every 4L)
+  2. holonomy_pure   : V2 Pure O(T) — Multi-Block O(16) Gauge-Memory + Wilson Curvature
+                       + Curvature-Guided Thinking (ZERO attention — breaks the V1 k=4 wall!)
+  3. deltanet_hybrid : Strict Fair Control #1 — Identical d_k=16 Gated DeltaNet + Identical Hybrid SWA (every 4L)
+                       + parameter-matched d_ff (NO Spin(4) rotation, NO Wilson Curvature, NO Thinking!)
+  4. mamba_hybrid    : Strict Fair Control #2 — Identical d_k=16 Abelian SSM + Identical Hybrid SWA (every 4L)
+                       + parameter-matched d_ff!
+  5. llama_rope      : Strict Fair Control #3 — Llama-3 Pre-RMSNorm + RoPE + SwiGLU Transformer
+                       + parameter-matched d_ff!
+  6. deltanet        : Pure O(T) d_k=16 Gated DeltaNet baseline (apples-to-apples vs holonomy_pure)
+  7. mamba_ssm       : Pure O(T) d_k=16 Abelian SSM baseline (apples-to-apples vs holonomy_pure)
 """
 
 from __future__ import annotations
@@ -23,31 +29,40 @@ from torch.utils.checkpoint import checkpoint
 
 from .gauge_layers import (
     CausalAttentionMixer,
-    EquilibriumGaugeBlock,
+    CurvatureGuidedEquilibriumBlock,
     MixerMode,
     NonAbelianGaugeMixer,
     RMSNorm,
     SwiGLUFFN,
 )
 
-ArchName = Literal["holonomy_full", "holonomy_pure", "deltanet", "mamba_ssm", "llama_rope"]
+ALL_ARCHS = (
+    "holonomy_full",
+    "holonomy_pure",
+    "deltanet_hybrid",
+    "mamba_hybrid",
+    "llama_rope",
+    "deltanet",
+    "mamba_ssm",
+)
 
 
 @dataclass
 class ModelConfig:
     arch: str = "holonomy_full"
-    vocab_size: int = 50304  # GPT-2 BPE (50257) + ChatML special tokens, padded to multiple of 64 for Tensor Cores!
+    vocab_size: int = 50304
     d_model: int = 512
     n_layers: int = 8
-    n_heads: int = 24
-    d_v: int = 24
+    n_heads: int = 12
+    d_k: int = 16                    # V2: 16 = 4 coupled Spin(4) blocks (4x V1 key capacity!)
+    d_v: int = 48                    # 12 * 48 = 576 value channels, 16x48=3KB fits 100% in GPU registers!
     d_ff: int = 1344
-    chunk_size: int = 64
+    chunk_size: int = 32
     wilson_chunk: int = 32
     use_wilson_curvature: bool = True
     use_state_feedback: bool = True
-    n_think_steps: int = 3
-    hybrid_attn_every: int = 4       # 0 = pure linear, 4 = hybrid recall every 4th layer
+    n_think_steps: int = 4
+    hybrid_attn_every: int = 4
     hybrid_window_size: int | None = 512
     use_checkpoint: bool = False
 
@@ -60,58 +75,96 @@ class ModelConfig:
         return cls(**valid)
 
 
+def _round64(n: float) -> int:
+    return max(64, int(round(n / 64.0)) * 64)
+
+
 def get_preset_config(
     arch: str,
     preset: str,
     vocab_size: int = 50304,
     use_checkpoint: bool = False,
     n_think_steps: int | None = None,
+    match_params: bool = True,
 ) -> ModelConfig:
-    """Presets calibrated for local CPU smoke tests and 2x24GB Dual-GPU (RTX 3090/4090) runs."""
+    """V2 Presets with automatic d_ff parameter-matching so ALL baselines match `holonomy_full` within ~1-2%!"""
+    if arch not in ALL_ARCHS:
+        raise ValueError(f"Unknown arch '{arch}', choose from {ALL_ARCHS}")
+
     base_dims = {
-        "nano":   dict(d_model=128,  n_layers=4,  n_heads=8,  d_v=16, d_ff=320,  chunk_size=16, wilson_chunk=16),
-        "tiny":   dict(d_model=256,  n_layers=6,  n_heads=16, d_v=16, d_ff=640,  chunk_size=32, wilson_chunk=32),
-        "small":  dict(d_model=512,  n_layers=8,  n_heads=24, d_v=24, d_ff=1344, chunk_size=32, wilson_chunk=32),  # ~55M params
-        "base":   dict(d_model=768,  n_layers=12, n_heads=32, d_v=24, d_ff=2048, chunk_size=32, wilson_chunk=32),  # ~125-140M params
-        "medium": dict(d_model=1024, n_layers=20, n_heads=32, d_v=32, d_ff=2816, chunk_size=32, wilson_chunk=32),  # ~350M params
+        "nano":   dict(d_model=128,  n_layers=4,  n_heads=4,  d_k=16, d_v=32, d_ff=320,  chunk_size=16, wilson_chunk=16),
+        "tiny":   dict(d_model=256,  n_layers=6,  n_heads=8,  d_k=16, d_v=32, d_ff=640,  chunk_size=32, wilson_chunk=32),
+        "small":  dict(d_model=512,  n_layers=8,  n_heads=12, d_k=16, d_v=48, d_ff=1344, chunk_size=32, wilson_chunk=32),
+        "base":   dict(d_model=768,  n_layers=12, n_heads=16, d_k=16, d_v=48, d_ff=2048, chunk_size=32, wilson_chunk=32),
+        "medium": dict(d_model=1024, n_layers=20, n_heads=24, d_k=16, d_v=48, d_ff=2816, chunk_size=32, wilson_chunk=32),
     }
     if preset not in base_dims:
         raise ValueError(f"Unknown preset '{preset}', choose from {list(base_dims)}")
 
-    dims = base_dims[preset]
-    if arch == "holonomy_full":
+    dims = dict(base_dims[preset])
+
+    def _make(a: str, d_ff_val: int) -> ModelConfig:
+        d = dict(dims, d_ff=d_ff_val)
+        if a == "holonomy_full":
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                use_wilson_curvature=True, use_state_feedback=True,
+                n_think_steps=n_think_steps if n_think_steps is not None else 4,
+                hybrid_attn_every=4, hybrid_window_size=512, **d,
+            )
+        if a == "holonomy_pure":
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                use_wilson_curvature=True, use_state_feedback=True,
+                n_think_steps=n_think_steps if n_think_steps is not None else 4,
+                hybrid_attn_every=0, hybrid_window_size=None, **d,
+            )
+        if a == "deltanet_hybrid":
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                use_wilson_curvature=False, use_state_feedback=False,
+                n_think_steps=0, hybrid_attn_every=4, hybrid_window_size=512, **d,
+            )
+        if a == "mamba_hybrid":
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                use_wilson_curvature=False, use_state_feedback=False,
+                n_think_steps=0, hybrid_attn_every=4, hybrid_window_size=512, **d,
+            )
+        if a == "deltanet":
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                use_wilson_curvature=False, use_state_feedback=False,
+                n_think_steps=0, hybrid_attn_every=0, hybrid_window_size=None, **d,
+            )
+        if a == "mamba_ssm":
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                use_wilson_curvature=False, use_state_feedback=False,
+                n_think_steps=0, hybrid_attn_every=0, hybrid_window_size=None, **d,
+            )
+        # llama_rope
         return ModelConfig(
-            arch=arch, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
-            use_wilson_curvature=True, use_state_feedback=True,
-            n_think_steps=n_think_steps if n_think_steps is not None else 3,
-            hybrid_attn_every=4, hybrid_window_size=512, **dims,
-        )
-    if arch == "holonomy_pure":
-        return ModelConfig(
-            arch=arch, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
-            use_wilson_curvature=True, use_state_feedback=True,
-            n_think_steps=n_think_steps if n_think_steps is not None else 3,
-            hybrid_attn_every=0, hybrid_window_size=None, **dims,
-        )
-    if arch == "deltanet":
-        return ModelConfig(
-            arch=arch, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+            arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
             use_wilson_curvature=False, use_state_feedback=False,
-            n_think_steps=0, hybrid_attn_every=0, hybrid_window_size=None, **dims,
+            n_think_steps=0, hybrid_attn_every=1, hybrid_window_size=None, **d,
         )
-    if arch == "mamba_ssm":
-        return ModelConfig(
-            arch=arch, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
-            use_wilson_curvature=False, use_state_feedback=False,
-            n_think_steps=0, hybrid_attn_every=0, hybrid_window_size=None, **dims,
-        )
-    if arch == "llama_rope":
-        return ModelConfig(
-            arch=arch, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
-            use_wilson_curvature=False, use_state_feedback=False,
-            n_think_steps=0, hybrid_attn_every=1, hybrid_window_size=None, **dims,
-        )
-    raise ValueError(f"Unknown arch '{arch}'")
+
+    cfg = _make(arch, dims["d_ff"])
+    if match_params and arch not in ("holonomy_full", "holonomy_pure"):
+        # Compute exact parameter gap vs holonomy_full on meta device (0 memory, <1ms!)
+        # and adjust d_ff (rounded to multiple of 64) for strict apples-to-apples param parity!
+        with torch.device("meta"):
+            target_p = HolonomyLM(_make("holonomy_full", dims["d_ff"])).num_parameters()
+            cur_p = HolonomyLM(cfg).num_parameters()
+        diff = target_p - cur_p
+        if abs(diff) > 0:
+            # Each SwiGLU FFN layer adds 3 * d_model * delta_dff params
+            delta_dff = diff / (3.0 * dims["n_layers"] * dims["d_model"])
+            matched_dff = _round64(dims["d_ff"] + delta_dff)
+            cfg = _make(arch, matched_dff)
+
+    return cfg
 
 
 class _UnifiedLayer(nn.Module):
@@ -121,9 +174,10 @@ class _UnifiedLayer(nn.Module):
         d_model: int,
         d_ff: int,
         n_heads: int,
+        d_k: int,
         d_v: int,
         mixer_mode: MixerMode = "holonomy_o4",
-        chunk_size: int = 64,
+        chunk_size: int = 32,
         wilson_chunk: int = 32,
         use_wilson: bool = True,
         use_feedback: bool = True,
@@ -141,6 +195,7 @@ class _UnifiedLayer(nn.Module):
             self.mixer = NonAbelianGaugeMixer(
                 d_model=d_model,
                 n_heads=n_heads,
+                d_k=d_k,
                 d_v=d_v,
                 mode=mixer_mode,
                 chunk_size=chunk_size,
@@ -154,7 +209,10 @@ class _UnifiedLayer(nn.Module):
     def forward(self, x: torch.Tensor, cache=None, return_aux: bool = False):
         if self.layer_type == "attn":
             m_out, new_cache = self.mixer(self.norm1(x), cache=cache)
-            aux = {"wilson_loss": x.new_tensor(0.0, dtype=torch.float32)}
+            aux = {
+                "wilson_loss": x.new_tensor(0.0, dtype=torch.float32),
+                "kappa_tokens": x.new_zeros(x.shape[0], x.shape[1], dtype=torch.float32),
+            }
         else:
             m_out, new_cache, aux = self.mixer(self.norm1(x), cache=cache, return_aux=return_aux)
         x = x + m_out
@@ -163,7 +221,7 @@ class _UnifiedLayer(nn.Module):
 
 
 class HolonomyLM(nn.Module):
-    """Unified Foundation Language Model supporting Holonomy Full/Pure and all 3 Baselines."""
+    """V2 Unified Foundation Language Model (Multi-Block O(16) + Curvature-Guided Thinking + Fair Controls)."""
 
     def __init__(self, cfg: ModelConfig) -> None:
         super().__init__()
@@ -173,7 +231,9 @@ class HolonomyLM(nn.Module):
         mixer_mode_map: dict[str, MixerMode] = {
             "holonomy_full": "holonomy_o4",
             "holonomy_pure": "holonomy_o4",
+            "deltanet_hybrid": "deltanet",
             "deltanet": "deltanet",
+            "mamba_hybrid": "mamba_ssm",
             "mamba_ssm": "mamba_ssm",
             "llama_rope": "holonomy_o4",
         }
@@ -190,6 +250,7 @@ class HolonomyLM(nn.Module):
                     d_model=cfg.d_model,
                     d_ff=cfg.d_ff,
                     n_heads=cfg.n_heads,
+                    d_k=cfg.d_k,
                     d_v=cfg.d_v,
                     mixer_mode=m_mode,
                     chunk_size=cfg.chunk_size,
@@ -201,10 +262,9 @@ class HolonomyLM(nn.Module):
             )
         self.layers = nn.ModuleList(layers)
 
-        # Optional System-2 Adaptive Equilibrium Thinking Block placed at network midpoint
         self.think_idx = cfg.n_layers // 2 - 1
         if cfg.n_think_steps > 0:
-            self.eq_block = EquilibriumGaugeBlock(
+            self.eq_block = CurvatureGuidedEquilibriumBlock(
                 d_model=cfg.d_model,
                 d_ff=cfg.d_ff,
                 n_prototypes=min(64, max(16, cfg.d_model // 8)),
@@ -215,7 +275,7 @@ class HolonomyLM(nn.Module):
 
         self.norm_f = RMSNorm(cfg.d_model)
         self.lm_head = nn.Linear(cfg.d_model, cfg.vocab_size, bias=False)
-        self.lm_head.weight = self.tok_emb.weight  # Weight tying
+        self.lm_head.weight = self.tok_emb.weight
 
         self.apply(self._init_weights)
         res_std = 0.02 / math.sqrt(2.0 * max(cfg.n_layers, 1))
@@ -225,7 +285,6 @@ class HolonomyLM(nn.Module):
                 nn.init.normal_(lyr.mixer.o_proj.weight, mean=0.0, std=res_std)
             else:
                 nn.init.normal_(lyr.mixer.out_proj.weight, mean=0.0, std=res_std)
-                # Re-apply physics-grounded near-identity gauge init AFTER self.apply(_init_weights)
                 if lyr.mixer.gauge_proj is not None:
                     nn.init.normal_(lyr.mixer.gauge_proj.weight, mean=0.0, std=gauge_std)
                     nn.init.zeros_(lyr.mixer.gauge_proj.bias)
@@ -235,6 +294,10 @@ class HolonomyLM(nn.Module):
                 if lyr.mixer.fb_proj is not None:
                     nn.init.zeros_(lyr.mixer.fb_proj.weight)
             nn.init.normal_(lyr.ffn.w3.weight, mean=0.0, std=res_std)
+
+        if self.eq_block is not None:
+            nn.init.zeros_(self.eq_block.halt_proj.weight)
+            nn.init.constant_(self.eq_block.halt_proj.bias, -0.4)
 
     def _init_weights(self, module: nn.Module) -> None:
         if isinstance(module, nn.Linear):
@@ -250,35 +313,54 @@ class HolonomyLM(nn.Module):
         input_ids: torch.Tensor,
         labels: torch.Tensor | None = None,
         wilson_weight: float = 0.03,
+        ponder_weight: float = 0.005,
         caches: list | None = None,
         return_aux: bool = False,
-    ) -> dict[str, torch.Tensor | list | int]:
+    ) -> dict:
         x = self.tok_emb(input_ids)
         new_caches = []
         wilson_losses = []
         kappa_maps = []
-        think_steps_used = 0
+        upstream_curv_fields = []
+        ponder_loss = x.new_tensor(0.0, dtype=torch.float32)
+        think_stats = {"think_depth_mean": 0.0, "think_depth_high_curv": 0.0, "think_depth_low_curv": 0.0}
 
         for idx, lyr in enumerate(self.layers):
             layer_cache = caches[idx] if caches is not None else None
             if self.cfg.use_checkpoint and self.training and layer_cache is None and not return_aux:
                 def _run_lyr(inp, _l=lyr):
                     out, _, aux_d = _l(inp, cache=None, return_aux=False)
-                    return out, aux_d["wilson_loss"]
-                x, w_l = checkpoint(_run_lyr, x, use_reentrant=False)
+                    return out, aux_d["wilson_loss"], aux_d["kappa_tokens"]
+                x, w_l, k_tok = checkpoint(_run_lyr, x, use_reentrant=False)
                 new_caches.append(None)
                 if lyr.layer_type == "gauge" and self.cfg.use_wilson_curvature:
                     wilson_losses.append(w_l)
+                    if idx <= self.think_idx:
+                        upstream_curv_fields.append(k_tok)
             else:
                 x, nc, aux = lyr(x, cache=layer_cache, return_aux=return_aux)
                 new_caches.append(nc)
                 if lyr.layer_type == "gauge" and self.cfg.use_wilson_curvature:
                     wilson_losses.append(aux["wilson_loss"])
+                    if idx <= self.think_idx:
+                        upstream_curv_fields.append(aux["kappa_tokens"])
                     if return_aux and "kappa_map" in aux:
                         kappa_maps.append(aux["kappa_map"])
 
+            # Closed-Loop Curvature-Guided System-2 Thinking at midpoint!
             if self.eq_block is not None and idx == self.think_idx:
-                x, think_steps_used = self.eq_block(x, adaptive_halt=(not self.training))
+                curv_field = (
+                    torch.stack(upstream_curv_fields, dim=0).mean(dim=0)
+                    if upstream_curv_fields
+                    else None
+                )
+                x, eq_stats = self.eq_block(x, curv_field=curv_field)
+                ponder_loss = eq_stats["ponder_loss"]
+                think_stats = {
+                    "think_depth_mean": eq_stats["think_depth_mean"],
+                    "think_depth_high_curv": eq_stats["think_depth_high_curv"],
+                    "think_depth_low_curv": eq_stats["think_depth_low_curv"],
+                }
 
         logits = self.lm_head(self.norm_f(x))
         wilson_mean = (
@@ -290,15 +372,16 @@ class HolonomyLM(nn.Module):
         out: dict = {
             "logits": logits,
             "wilson_loss": wilson_mean,
-            "think_steps": think_steps_used,
+            "ponder_loss": ponder_loss,
+            "think_steps": think_stats["think_depth_mean"],
+            "think_stats": think_stats,
         }
         if caches is not None or return_aux:
             out["caches"] = new_caches
         if return_aux and kappa_maps:
-            out["kappa_map"] = torch.stack(kappa_maps, dim=0).mean(dim=0)  # (B, N_chunks)
+            out["kappa_map"] = torch.stack(kappa_maps, dim=0).mean(dim=0)
 
         if labels is not None:
-            # Standard causal LM shift: logits[:, :-1] predicts labels[:, 1:]
             shift_logits = logits[:, :-1, :].contiguous()
             shift_labels = labels[:, 1:].contiguous()
             ce_loss = F.cross_entropy(
@@ -306,15 +389,18 @@ class HolonomyLM(nn.Module):
                 shift_labels.view(-1),
                 ignore_index=-100,
             )
-            total_loss = ce_loss + (wilson_weight * wilson_mean if self.cfg.use_wilson_curvature else 0.0)
+            total_loss = ce_loss
+            if self.cfg.use_wilson_curvature:
+                total_loss = total_loss + wilson_weight * wilson_mean
+            if self.eq_block is not None:
+                total_loss = total_loss + ponder_weight * ponder_loss
             out["ce_loss"] = ce_loss
             out["loss"] = total_loss
 
         return out
 
     @torch.no_grad()
-    def diagnose_curvature(self, input_ids: torch.Tensor) -> dict[str, torch.Tensor | float]:
-        """Real-time Hallucination / Logical Anomaly Radar via Cross-Scale Wilson Curvature."""
+    def diagnose_curvature(self, input_ids: torch.Tensor) -> dict:
         self.eval()
         out = self.forward(input_ids, return_aux=True)
         kmap = out.get("kappa_map", input_ids.new_zeros(input_ids.shape[0], 0, dtype=torch.float32))
@@ -322,6 +408,7 @@ class HolonomyLM(nn.Module):
             "chunk_curvature": kmap,
             "mean_curvature": float(kmap.mean().item()) if kmap.numel() > 0 else 0.0,
             "max_curvature": float(kmap.max().item()) if kmap.numel() > 0 else 0.0,
+            "think_stats": out["think_stats"],
         }
 
     @torch.no_grad()
@@ -333,7 +420,6 @@ class HolonomyLM(nn.Module):
         top_p: float = 0.9,
         eos_token_id: int | None = None,
     ) -> torch.Tensor:
-        """Fast autoregressive generation using O(1) Gauge State Cache (and KV cache on attn layers)."""
         self.eval()
         out = self.forward(prompt_ids, return_aux=True)
         caches = out["caches"]
@@ -370,6 +456,7 @@ def build_model(
     vocab_size: int = 50304,
     use_checkpoint: bool = False,
     n_think_steps: int | None = None,
+    match_params: bool = True,
 ) -> HolonomyLM:
     cfg = get_preset_config(
         arch=arch,
@@ -377,5 +464,6 @@ def build_model(
         vocab_size=vocab_size,
         use_checkpoint=use_checkpoint,
         n_think_steps=n_think_steps,
+        match_params=match_params,
     )
     return HolonomyLM(cfg)

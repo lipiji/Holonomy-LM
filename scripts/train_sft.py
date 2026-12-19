@@ -83,6 +83,7 @@ def main() -> None:
     p.add_argument("--max-steps", type=int, default=0, help="Optional hard cap on optimizer steps (0 = full epochs)")
     p.add_argument("--lr", type=float, default=8e-5)
     p.add_argument("--wilson-weight", type=float, default=0.02)
+    p.add_argument("--ponder-weight", type=float, default=0.005)
     p.add_argument("--grad-checkpoint", action="store_true")
     p.add_argument("--bf16", action="store_true")
     p.add_argument("--device", type=str, default="auto", choices=["auto", "cuda", "cpu"])
@@ -168,7 +169,7 @@ def main() -> None:
             sync_ctx = model.no_sync() if (ctx.distributed and not is_sync_step) else torch.enable_grad()
             with sync_ctx:
                 with torch.amp.autocast(device_type=ctx.device.type, dtype=amp_dtype, enabled=amp_enabled):
-                    out = model(x, labels=y, wilson_weight=args.wilson_weight)
+                    out = model(x, labels=y, wilson_weight=args.wilson_weight, ponder_weight=args.ponder_weight)
                     loss = out["loss"] / eff_grad_accum
                 loss.backward()
             ce_buf += out["ce_loss"].item() / eff_grad_accum

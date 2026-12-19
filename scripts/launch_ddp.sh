@@ -57,17 +57,19 @@ RUN_ARENA="${RUN_ARENA:-0}"
 HF_TOKENIZER="${HF_TOKENIZER:-}"
 DATA_DIR="${DATA_DIR:-data_cache/${PRETRAIN_DATASET}_bpe}"
 
-# Allow overriding architectures, e.g. ARCHS_STR="holonomy_full llama_rope"
+# Allow overriding architectures, e.g. ARCHS_STR="holonomy_full deltanet_hybrid llama_rope"
 if [ -n "${ARCHS_STR:-}" ]; then
     read -ra ARCHS <<< "${ARCHS_STR}"
 else
-    ARCHS=(holonomy_full holonomy_pure deltanet mamba_ssm llama_rope)
+    # V2 strictly fair parameter-matched showdown (same Hybrid SWA + same d_k=16 + matched params!)
+    ARCHS=(holonomy_full holonomy_pure deltanet_hybrid mamba_hybrid llama_rope)
 fi
 
 mkdir -p runs
 
-echo ">>> [Stage 0] Running unit tests..."
+echo ">>> [Stage 0] Running unit tests & Triton GPU kernel self-check..."
 python tests/test_full_suite.py
+python tests/test_triton_kernel.py
 
 echo ">>> [Stage 1] Checking real BPE pretraining shards: ${DATA_DIR}..."
 if [ ! -f "${DATA_DIR}/meta.json" ]; then
