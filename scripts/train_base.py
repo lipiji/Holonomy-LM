@@ -49,7 +49,7 @@ def build_optimizer(model: nn.Module, lr: float, weight_decay: float, device: to
     for name, p in model.named_parameters():
         if not p.requires_grad:
             continue
-        if p.ndim < 2 or "norm" in name or "bias" in name or "log_" in name or "step_scale" in name:
+        if p.ndim < 2 or "norm" in name or "bias" in name or "log_" in name or "step_scale" in name or "fb_weight" in name or "curv_weight" in name or "anchor_scale" in name:
             no_decay.append(p)
         else:
             decay.append(p)
@@ -122,8 +122,8 @@ def main() -> None:
     p.add_argument("--eval-every", type=int, default=500)
     p.add_argument("--lr", type=float, default=5e-4)
     p.add_argument("--weight-decay", type=float, default=0.1)
-    p.add_argument("--wilson-weight", type=float, default=0.03)
-    p.add_argument("--ponder-weight", type=float, default=0.005)
+    p.add_argument("--wilson-weight", type=float, default=0.01)
+    p.add_argument("--ponder-weight", type=float, default=0.05)
     p.add_argument("--think-steps", type=int, default=None, help="Override System-2 Equilibrium thinking steps")
     p.add_argument("--grad-checkpoint", action="store_true")
     p.add_argument("--bf16", action="store_true")
@@ -209,8 +209,8 @@ def main() -> None:
     triton_active = is_triton_enabled(torch.empty(1, device=ctx.device), raw_cfg.d_k)
     if ctx.is_master:
         print(
-            f"=== BASE PRETRAIN V2 [{args.arch} | {args.preset}] ===\n"
-            f"  params={n_params:,} | d_k={raw_cfg.d_k} | d_v={raw_cfg.d_v} | d_ff={raw_cfg.d_ff} | triton_kernel={triton_active}\n"
+            f"=== BASE PRETRAIN V3 [{args.arch} | {args.preset}] ===\n"
+            f"  params={n_params:,} | d_k={raw_cfg.d_k} | d_v={raw_cfg.d_v} | d_ff={raw_cfg.d_ff} | dual_fiber={raw_cfg.dual_fiber} | triton={triton_active}\n"
             f"  world_size={ctx.world_size} | device={ctx.device} | bf16={amp_enabled}\n"
             f"  data={data_dir} ({meta['tokenizer']}, train_toks={meta['train_tokens']:,})\n"
             f"  seq_len={args.seq_len} | eff_tokens/step={eff_tokens_per_step:,} | wilson_w={args.wilson_weight} | ponder_w={args.ponder_weight}"
@@ -259,11 +259,20 @@ def main() -> None:
             tok_s = ((step - start_step) * eff_tokens_per_step) / max(elapsed, 1e-6)
             vram = torch.cuda.max_memory_allocated(ctx.device) / (1024 ** 2) if ctx.device.type == "cuda" else 0.0
             if ctx.is_master:
+                ts = out["think_stats"]
+                th_msg = f" | think={ts['think_depth_high_curv']:.2f}/{ts['think_depth_low_curv']:.2f}" if ts["think_depth_mean"] > 0 else ""
                 print(
                     f"  step {step:5d}/{args.steps} | ce={g_ce:.4f} (ppl={math.exp(min(g_ce,20)):6.2f}) "
-                    f"| wilson={g_w:.4f} | lr={sched.get_last_lr()[0]:.2e} | {tok_s:8.0f} tok/s | VRAM={vram:6.0f}MB"
+                    f"| wilson={g_w:.4f}{th_msg} | lr={sched.get_last_lr()[0]:.2e} | {tok_s:8.0f} tok/s | VRAM={vram:6.0f}MB"
                 )
-                history.append({"step": step, "ce_loss": round(g_ce, 4), "wilson": round(g_w, 4), "tok_s": round(tok_s, 1)})
+                history.append({
+                    "step": step,
+                    "ce_loss": round(g_ce, 4),
+                    "wilson": round(g_w, 4),
+                    "think_hi": round(ts["think_depth_high_curv"], 3),
+                    "think_lo": round(ts["think_depth_low_curv"], 3),
+                    "tok_s": round(tok_s, 1),
+                })
 
         if step % args.eval_every == 0 or step == args.steps:
             barrier(ctx)

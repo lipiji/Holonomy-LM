@@ -183,7 +183,78 @@ class MQAROverwriteTask:
         return inp.to(device), tgt.to(device)
 
 
-TASKS = {"var_exec": VarExecTask, "dyck_scope": DyckScopeTask, "s5_lm": S5CausalLMTask, "mqar_overwrite": MQAROverwriteTask}
+class DynamicNIAHTask:
+    """Long-Horizon Dynamic State-Mutation Needle-in-a-Haystack (Joint Static Memory + Non-Abelian State!).
+
+    Embeds 8 named variables (v0..v7, values in 0..15) inside noisy distractor streams up to 2048 tokens,
+    applying chained SET, SWAP (non-Abelian permutation!), and ADD-MOD-16 mutations at arbitrary distances,
+    then queries ALL 8 final variable states at the end.
+    """
+    name = "dynamic_niah"
+    NUM_VARS, NUM_VALS = 8, 16
+    VAR_BASE, VAL_BASE = 0, 8
+    OP_SET, OP_SWAP, OP_ADD, OP_QRY, SEP = 24, 25, 26, 27, 28
+    NOISE_BASE = 32
+    vocab_size = 64
+
+    def default_lengths(self):
+        return 128, [128, 512, 1024, 2048]
+
+    def sample_batch(self, batch_size: int, seq_len: int, rng: random.Random, device: torch.device):
+        q_len = 1 + 3 * self.NUM_VARS
+        ctx_len = max(seq_len - q_len, 48)
+        total_len = ctx_len + q_len
+        inp = torch.full((batch_size, total_len), self.NOISE_BASE, dtype=torch.long)
+        tgt = torch.full((batch_size, total_len), -100, dtype=torch.long)
+
+        for b in range(batch_size):
+            regs = [rng.randrange(self.NUM_VALS) for _ in range(self.NUM_VARS)]
+            # Schedule initial SETs for all 8 variables plus dynamic SWAP/ADD/SET mutations across ctx_len
+            n_mut = max(8, min(32, (ctx_len - 24) // 8))
+            total_events = self.NUM_VARS + n_mut
+            slots = sorted(rng.sample(range(0, ctx_len - 3, 3), min(total_events, (ctx_len - 3) // 3)))
+            # Fill distractors first
+            for p in range(ctx_len):
+                inp[b, p] = self.NOISE_BASE + rng.randrange(32)
+
+            for e_idx, pos in enumerate(slots):
+                if e_idx < self.NUM_VARS:
+                    v = e_idx
+                    inp[b, pos : pos + 3] = torch.tensor([self.OP_SET, self.VAR_BASE + v, self.VAL_BASE + regs[v]])
+                else:
+                    r = rng.random()
+                    if r < 0.45:
+                        v1, v2 = rng.sample(range(self.NUM_VARS), 2)
+                        regs[v1], regs[v2] = regs[v2], regs[v1]
+                        inp[b, pos : pos + 3] = torch.tensor([self.OP_SWAP, self.VAR_BASE + v1, self.VAR_BASE + v2])
+                    elif r < 0.80:
+                        v1, v2 = rng.sample(range(self.NUM_VARS), 2)
+                        regs[v1] = (regs[v1] + regs[v2]) % self.NUM_VALS
+                        inp[b, pos : pos + 3] = torch.tensor([self.OP_ADD, self.VAR_BASE + v1, self.VAR_BASE + v2])
+                    else:
+                        v1, val = rng.randrange(self.NUM_VARS), rng.randrange(self.NUM_VALS)
+                        regs[v1] = val
+                        inp[b, pos : pos + 3] = torch.tensor([self.OP_SET, self.VAR_BASE + v1, self.VAL_BASE + val])
+
+            inp[b, ctx_len] = self.SEP
+            q_pos = ctx_len + 1
+            order = list(range(self.NUM_VARS))
+            rng.shuffle(order)
+            for v in order:
+                ans = self.VAL_BASE + regs[v]
+                inp[b, q_pos : q_pos + 3] = torch.tensor([self.OP_QRY, self.VAR_BASE + v, ans])
+                tgt[b, q_pos + 1] = ans
+                q_pos += 3
+        return inp.to(device), tgt.to(device)
+
+
+TASKS = {
+    "var_exec": VarExecTask,
+    "dyck_scope": DyckScopeTask,
+    "s5_lm": S5CausalLMTask,
+    "mqar_overwrite": MQAROverwriteTask,
+    "dynamic_niah": DynamicNIAHTask,
+}
 
 
 def main() -> None:
@@ -194,7 +265,8 @@ def main() -> None:
     p.add_argument("--steps", type=int, default=2000)
     p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--lr", type=float, default=1.5e-3)
-    p.add_argument("--wilson-weight", type=float, default=0.02)
+    p.add_argument("--wilson-weight", type=float, default=0.01)
+    p.add_argument("--ponder-weight", type=float, default=0.05)
     p.add_argument("--eval-batches", type=int, default=8)
     p.add_argument("--bf16", action="store_true")
     p.add_argument("--device", type=str, default="auto", choices=["auto", "cuda", "cpu"])
@@ -237,7 +309,7 @@ def main() -> None:
                     if model.cfg.use_wilson_curvature:
                         loss = loss + args.wilson_weight * out["wilson_loss"]
                     if model.eq_block is not None:
-                        loss = loss + 0.005 * out["ponder_loss"]
+                        loss = loss + args.ponder_weight * out["ponder_loss"]
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)

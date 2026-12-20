@@ -50,9 +50,11 @@ RESERVE_MB="${RESERVE_MB:-2500}"                      # Polite VRAM headroom lef
 TARGET_GLOBAL_TOKENS="${TARGET_GLOBAL_TOKENS:-65536}" # Constant effective tokens/step across any N GPUs!
 SFT_TARGET_BS="${SFT_TARGET_BS:-32}"
 
-# Skip slow single-GPU synthetic benchmarks by default so you jump STRAIGHT into real-data DDP training!
+# Optional VRAM scaling profile (off by default); State-Tracking + Dynamic-NIAH Arena runs AFTER Base+SFT!
 RUN_SCALING="${RUN_SCALING:-0}"
-RUN_ARENA="${RUN_ARENA:-0}"
+RUN_ARENA="${RUN_ARENA:-1}"
+ARENA_PRESET="${ARENA_PRESET:-tiny}"
+ARENA_STEPS="${ARENA_STEPS:-1500}"
 
 HF_TOKENIZER="${HF_TOKENIZER:-}"
 DATA_DIR="${DATA_DIR:-data_cache/${PRETRAIN_DATASET}_bpe}"
@@ -132,39 +134,26 @@ if [ "${RUN_SCALING}" = "1" ]; then
         --out "runs/scaling_${PRESET}.json"
 fi
 
-if [ "${RUN_ARENA}" = "1" ]; then
-    echo ">>> [Optional Stage 3] Algorithmic & Code State-Tracking 5-Way Arena..."
-    python scripts/run_state_arena.py \
-        --task all \
-        --archs "${ARCHS[@]}" \
-        --preset small \
-        --steps 2500 \
-        --batch-size 64 \
-        --bf16 \
-        --device cuda \
-        --out "runs/arena_5way_small.json"
-fi
-
 for ARCH in "${ARCHS[@]}"; do
     BASE_OUT="runs/base_${PRESET}_${ARCH}"
     SFT_OUT="runs/sft_${PRESET}_${ARCH}"
 
     echo "========================================================================"
-    echo ">>> [Base Pretrain] ${NUM_GPUS}-GPU DDP All-Reduce: ${ARCH} (${PRESET})"
+    echo ">>> [Base Pretrain V3] ${NUM_GPUS}-GPU DDP All-Reduce: ${ARCH} (${PRESET})"
     echo "========================================================================"
     if [ "${NUM_GPUS}" -gt 1 ]; then
         torchrun --nproc_per_node="${NUM_GPUS}" --master_port="${MASTER_PORT}" scripts/train_base.py \
             --arch "${ARCH}" --preset "${PRESET}" --data-dir "${DATA_DIR}" \
             --seq-len "${SEQ_LEN}" --eval-lengths 512 1024 2048 4096 \
             --batch-size "${BASE_BS}" --grad-accum "${BASE_ACCUM}" \
-            --steps "${BASE_STEPS}" --eval-every 1000 --lr 4e-4 --wilson-weight 0.03 \
+            --steps "${BASE_STEPS}" --eval-every 1000 --lr 4e-4 --wilson-weight 0.01 --ponder-weight 0.05 \
             --bf16 --grad-checkpoint --out-dir "${BASE_OUT}"
     else
         python scripts/train_base.py \
             --arch "${ARCH}" --preset "${PRESET}" --data-dir "${DATA_DIR}" \
             --seq-len "${SEQ_LEN}" --eval-lengths 512 1024 2048 4096 \
             --batch-size "${BASE_BS}" --grad-accum "${BASE_ACCUM}" \
-            --steps "${BASE_STEPS}" --eval-every 1000 --lr 4e-4 --wilson-weight 0.03 \
+            --steps "${BASE_STEPS}" --eval-every 1000 --lr 4e-4 --wilson-weight 0.01 --ponder-weight 0.05 \
             --bf16 --grad-checkpoint --out-dir "${BASE_OUT}"
     fi
 
@@ -177,21 +166,21 @@ for ARCH in "${ARCHS[@]}"; do
         --out "${BASE_OUT}/eval_base.json"
 
     echo "========================================================================"
-    echo ">>> [SFT] ${NUM_GPUS}-GPU DDP All-Reduce (${SFT_DATASET}): ${ARCH} (${PRESET})"
+    echo ">>> [SFT V3] ${NUM_GPUS}-GPU DDP All-Reduce (${SFT_DATASET}): ${ARCH} (${PRESET})"
     echo "========================================================================"
     if [ "${NUM_GPUS}" -gt 1 ]; then
         torchrun --nproc_per_node="${NUM_GPUS}" --master_port="${MASTER_PORT}" scripts/train_sft.py \
             --base-ckpt "${BASE_OUT}/base_latest.pt" \
             --sft-dataset "${SFT_DATASET}" --max-seq-len "${SFT_MAX_LEN}" \
             --batch-size "${SFT_BS}" --grad-accum "${SFT_ACCUM}" \
-            --epochs 2 --lr 8e-5 --wilson-weight 0.02 \
+            --epochs 2 --lr 8e-5 --wilson-weight 0.01 --ponder-weight 0.05 \
             --bf16 --grad-checkpoint --out-dir "${SFT_OUT}"
     else
         python scripts/train_sft.py \
             --base-ckpt "${BASE_OUT}/base_latest.pt" \
             --sft-dataset "${SFT_DATASET}" --max-seq-len "${SFT_MAX_LEN}" \
             --batch-size "${SFT_BS}" --grad-accum "${SFT_ACCUM}" \
-            --epochs 2 --lr 8e-5 --wilson-weight 0.02 \
+            --epochs 2 --lr 8e-5 --wilson-weight 0.01 --ponder-weight 0.05 \
             --bf16 --grad-checkpoint --out-dir "${SFT_OUT}"
     fi
 
@@ -201,6 +190,22 @@ for ARCH in "${ARCHS[@]}"; do
         --sft-dataset gsm8k --num-gen-eval 64 --bf16 --device cuda \
         --out "${SFT_OUT}/eval_sft_gsm8k.json"
 done
+
+if [ "${RUN_ARENA}" = "1" ]; then
+    echo "========================================================================"
+    echo ">>> [Stage 3] 5-Way State-Tracking + Dynamic-NIAH Arena (${ARENA_PRESET}, ${ARENA_STEPS} steps)..."
+    echo "========================================================================"
+    python scripts/run_state_arena.py \
+        --task all \
+        --archs "${ARCHS[@]}" \
+        --preset "${ARENA_PRESET}" \
+        --steps "${ARENA_STEPS}" \
+        --batch-size 64 \
+        --wilson-weight 0.01 --ponder-weight 0.05 \
+        --bf16 \
+        --device cuda \
+        --out "runs/arena_5way_${ARENA_PRESET}.json"
+fi
 
 echo ">>> Generating unified Markdown comparison report..."
 python scripts/summarize_results.py runs

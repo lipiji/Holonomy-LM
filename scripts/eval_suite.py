@@ -93,9 +93,32 @@ def run_base_eval(args, device: torch.device) -> dict:
                 "clean_mean_curvature": round(d_clean["mean_curvature"], 5),
                 "corrupted_mean_curvature": round(d_corrupt["mean_curvature"], 5),
                 "delta_curvature": round(d_corrupt["mean_curvature"] - d_clean["mean_curvature"], 5),
+                "clean_rot_gate": round(d_clean.get("mean_rot_gate", 0.0), 4),
+                "corrupted_rot_gate": round(d_corrupt.get("mean_rot_gate", 0.0), 4),
                 "clean_think_depth": round(d_clean["think_stats"]["think_depth_mean"], 4),
                 "corrupted_think_depth": round(d_corrupt["think_stats"]["think_depth_mean"], 4),
             }
+
+    # Test-Time Latent Compute Scaling Curve (K = 1, 2, 3, 4, 6 without retraining or CoT tokens!)
+    tt_scaling = {}
+    if model.eq_block is not None:
+        L_tt = min(1024, max(args.eval_lengths))
+        ds_tt = MemmapLMDataset(val_bin, seq_len=L_tt, stride=L_tt)
+        if len(ds_tt) >= 1:
+            tt_loader = DataLoader(ds_tt, batch_size=min(args.batch_size, len(ds_tt)), shuffle=False)
+            tt_batches = [(x.to(device), y.to(device)) for idx, (x, y) in enumerate(tt_loader) if idx < args.eval_batches]
+            for K_test in (1, 2, 3, 4, 6):
+                k_losses, k_steps = [], []
+                for bx, by in tt_batches:
+                    with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+                        o_k = model(bx, labels=by, wilson_weight=0.0, ponder_weight=0.0, think_steps_override=K_test)
+                    k_losses.append(o_k["ce_loss"].item())
+                    k_steps.append(o_k["think_stats"]["think_depth_mean"])
+                if k_losses:
+                    tt_scaling[str(K_test)] = {
+                        "ppl": round(math.exp(min(sum(k_losses) / len(k_losses), 20.0)), 3),
+                        "avg_steps": round(sum(k_steps) / len(k_steps), 3),
+                    }
 
     avg_m = sum(think_means) / max(len(think_means), 1)
     avg_hi = sum(think_hi) / max(len(think_hi), 1)
@@ -111,6 +134,7 @@ def run_base_eval(args, device: torch.device) -> dict:
         "think_depth_low_curv": round(avg_lo, 3),
         "curv_driven_think_gap": round(avg_hi - avg_lo, 4),
         "wilson_curvature_anomaly": curv_report,
+        "test_time_scaling_ppl": tt_scaling,
     }
     print(json.dumps(res, indent=2))
     return res
@@ -151,6 +175,23 @@ def run_sft_eval(args, device: torch.device) -> dict:
         if len(samples) < 3:
             samples.append({"q": r["instruction"][:100], "gold": gold_num, "pred": pred_num, "text": pred_text[:140]})
 
+    # Optional Test-Time Latent Compute Scaling on Held-Out SFT/GSM8K Val
+    tt_sft = {}
+    if model.eq_block is not None:
+        sft_batches = [(x.to(device), y.to(device)) for idx, (x, y) in enumerate(val_loader) if idx < args.eval_batches]
+        for K_test in (1, 2, 3, 4, 6):
+            k_losses, k_steps = [], []
+            for bx, by in sft_batches:
+                with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+                    o_k = model(bx, labels=by, wilson_weight=0.0, ponder_weight=0.0, think_steps_override=K_test)
+                k_losses.append(o_k["ce_loss"].item())
+                k_steps.append(o_k["think_stats"]["think_depth_mean"])
+            if k_losses:
+                tt_sft[str(K_test)] = {
+                    "ppl": round(math.exp(min(sum(k_losses) / len(k_losses), 20.0)), 3),
+                    "avg_steps": round(sum(k_steps) / len(k_steps), 3),
+                }
+
     em_pct = round(100.0 * em_hits / max(len(gen_recs), 1), 2) if gen_recs else None
     res = {
         "mode": "sft_eval",
@@ -162,6 +203,7 @@ def run_sft_eval(args, device: torch.device) -> dict:
         "val_ppl": round(math.exp(min(mean_loss, 20.0)), 3),
         "numeric_exact_match_pct": em_pct,
         "num_gen_evaluated": len(gen_recs),
+        "test_time_scaling_ppl": tt_sft,
         "samples": samples,
     }
     print(json.dumps(res, indent=2, ensure_ascii=False))

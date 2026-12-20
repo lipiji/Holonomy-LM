@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Holonomy-LM V2 完整网络结构图（对照 Transformer 版）</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .view-btn { transition: all 0.16s ease; }
+    .view-btn[aria-selected="true"] {
+      background-color: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .svg-node { cursor: pointer; transition: opacity 0.15s ease, stroke-width 0.15s ease; }
+    .svg-node:hover rect, .svg-node:hover polygon { stroke-width: 2.8px; }
+    .svg-node.selected rect { stroke-width: 3px; filter: drop-shadow(0 0 6px var(--primary)); }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-6xl mx-auto px-4 py-6 space-y-5">
+
+    <!-- Header -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-2.5">
+      <div class="flex flex-wrap items-center gap-2 text-xs font-medium">
+        <span class="px-2.5 py-1 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)]">Transformer 视角秒懂</span>
+        <span class="px-2.5 py-1 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)]">标注真实 Tensor 维度 (small: B=4, T=1024, D=512)</span>
+        <span class="px-2.5 py-1 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)]">点击任意模块查看详细解剖</span>
+      </div>
+      <h1 class="text-xl sm:text-2xl font-bold tracking-tight">
+        Holonomy-LM V2 完整架构图：从一句话输入到 4 卡反向传播全链路
+      </h1>
+      <p class="text-sm text-[var(--muted-foreground)] leading-relaxed">
+        既然你已经懂 Transformer，那理解 Holonomy-LM V2 只需要抓住 <strong class="text-[var(--foreground)]">3 处核心替换</strong>：
+        外框骨架（Embedding → RMSNorm + 残差 + SwiGLU FFN → LM Head）与 Llama <strong class="text-[var(--foreground)]">几乎完全一样</strong>，真正革命的是把大部分层的 <code class="text-[var(--code-foreground)]">Self-Attention</code> 换成了 <strong class="text-[var(--foreground)]">非阿贝尔 O(16) 规范记忆层 + 跨尺度威尔逊曲率旁路</strong>，并在网络正中插入了一个 <strong class="text-[var(--foreground)]">曲率驱动的 System-2 自适应思考块</strong>。
+      </p>
+    </header>
+
+    <!-- View Switcher -->
+    <nav class="flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1" role="tablist">
+      <button class="view-btn px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs sm:text-sm font-medium shrink-0" role="tab" aria-selected="true" data-view="v-macro">
+        图 1：宏观全景（Llama vs Holonomy-LM V2 并排对照）
+      </button>
+      <button class="view-btn px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs sm:text-sm font-medium shrink-0" role="tab" aria-selected="false" data-view="v-layer">
+        图 2：单层内部解剖（NonAbelianGaugeMixer 替换 Attention）
+      </button>
+      <button class="view-btn px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs sm:text-sm font-medium shrink-0" role="tab" aria-selected="false" data-view="v-train">
+        图 3：从句子到训练闭环（3 项总 Loss + Triton 伴随反传 + DDP）
+      </button>
+      <button class="view-btn px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs sm:text-sm font-medium shrink-0" role="tab" aria-selected="false" data-view="v-table">
+        图 4：Transformer ↔ Holonomy-LM 逐件对照速查表
+      </button>
+    </nav>
+
+    <!-- =================================================================== -->
+    <!-- VIEW 1: MACRO BACKBONE SIDE-BY-SIDE (Clickable Interactive SVG)     -->
+    <!-- =================================================================== -->
+    <section id="v-macro" class="view-panel">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+
+        <!-- Left 2 cols: Interactive SVG Diagram -->
+        <div class="lg:col-span-2 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 overflow-x-auto">
+          <div class="text-xs text-[var(--muted-foreground)] mb-2 flex items-center justify-between">
+            <span>👆 点击右侧 Holonomy-LM 任意彩色方块，右侧面板立刻显示张量维度、公式与对应源码</span>
+            <span class="font-mono">small: 8 Layers, 57.6M</span>
+          </div>
+          <svg id="svg-macro" viewBox="0 0 740 650" class="w-full min-w-[620px] h-auto select-none">
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted-foreground)" />
+              </marker>
+              <marker id="arr-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)" />
+              </marker>
+              <marker id="arr-w" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--warning)" />
+              </marker>
+            </defs>
+
+            <!-- Column Headers -->
+            <text x="150" y="24" text-anchor="middle" fill="var(--muted-foreground)" font-size="14" font-weight="700">熟悉的老朋友：Transformer (Llama)</text>
+            <text x="515" y="24" text-anchor="middle" fill="var(--primary)" font-size="14" font-weight="700">新架构：Holonomy-LM V2 (holonomy_full)</text>
+            <line x1="312" y1="10" x2="312" y2="635" stroke="var(--border)" stroke-dasharray="5 5" stroke-width="1.5" />
+
+            <!-- ==================== LEFT: LLAMA TRANSFORMER ==================== -->
+            <g>
+              <rect x="45" y="42" width="210" height="44" rx="8" fill="var(--background)" stroke="var(--border)" stroke-width="1.5" />
+              <text x="150" y="61" text-anchor="middle" fill="var(--foreground)" font-size="13" font-weight="600">输入句子 → BPE Token IDs</text>
+              <text x="150" y="78" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">"def swap(a,b):..." (B, T)</text>
+
+              <line x1="150" y1="86" x2="150" y2="108" stroke="var(--muted-foreground)" stroke-width="1.8" marker-end="url(#arr)" />
+
+              <rect x="45" y="110" width="210" height="40" rx="8" fill="var(--background)" stroke="var(--border)" stroke-width="1.5" />
+              <text x="150" y="128" text-anchor="middle" fill="var(--foreground)" font-size="13" font-weight="600">Token Embedding</text>
+              <text x="150" y="144" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">(B, T, 512)</text>
+
+              <line x1="150" y1="150" x2="150" y2="174" stroke="var(--muted-foreground)" stroke-width="1.8" marker-end="url(#arr)" />
+
+              <!-- 8 Identical Transformer Blocks -->
+              <rect x="30" y="176" width="240" height="298" rx="10" fill="var(--background)" stroke="var(--border)" stroke-dasharray="4 3" stroke-width="1.5" />
+              <text x="150" y="198" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-weight="700">重复 8 层完全相同的 Block (L1 ~ L8)</text>
+
+              <rect x="50" y="212" width="200" height="72" rx="8" fill="var(--card)" stroke="var(--error)" stroke-width="1.5" />
+              <text x="150" y="234" text-anchor="middle" fill="var(--foreground)" font-size="13" font-weight="600">RoPE + Self-Attention</text>
+              <text x="150" y="253" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">固定 2D 位置旋转 + Softmax(QKᵀ)V</text>
+              <text x="150" y="272" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="600">O(T²) 算力 · 外推 4K 崩盘</text>
+
+              <line x1="150" y1="284" x2="150" y2="308" stroke="var(--muted-foreground)" stroke-width="1.8" marker-end="url(#arr)" />
+
+              <rect x="50" y="310" width="200" height="54" rx="8" fill="var(--card)" stroke="var(--border)" stroke-width="1.5" />
+              <text x="150" y="333" text-anchor="middle" fill="var(--foreground)" font-size="13" font-weight="600">RMSNorm + SwiGLU FFN</text>
+              <text x="150" y="352" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">+ 残差连接 (固定深度无思考循环)</text>
+
+              <rect x="50" y="382" width="200" height="74" rx="8" fill="var(--background)" stroke="var(--border)" stroke-width="1" />
+              <text x="150" y="404" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">❌ 无逻辑闭环曲率自检</text>
+              <text x="150" y="424" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">❌ 推理需背全量 KV Cache</text>
+              <text x="150" y="444" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">❌ 简单词和难题同深度计算</text>
+
+              <line x1="150" y1="474" x2="150" y2="500" stroke="var(--muted-foreground)" stroke-width="1.8" marker-end="url(#arr)" />
+
+              <rect x="45" y="502" width="210" height="44" rx="8" fill="var(--background)" stroke="var(--border)" stroke-width="1.5" />
+              <text x="150" y="522" text-anchor="middle" fill="var(--foreground)" font-size="13" font-weight="600">RMSNorm + LM Head</text>
+              <text x="150" y="538" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">logits (B, T, 50304)</text>
+
+              <line x1="150" y1="546" x2="150" y2="572" stroke="var(--muted-foreground)" stroke-width="1.8" marker-end="url(#arr)" />
+
+              <rect x="45" y="574" width="210" height="48" rx="8" fill="var(--background)" stroke="var(--border)" stroke-width="1.5" />
+              <text x="150" y="595" text-anchor="middle" fill="var(--foreground)" font-size="13" font-weight="600">单一损失：Cross-Entropy</text>
+              <text x="150" y="613" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">只管下一词概率，不管全局一致性</text>
+            </g>
+
+            <!-- ==================== RIGHT: HOLONOMY-LM V2 ==================== -->
+            <g>
+              <!-- Input & Emb -->
+              <g class="svg-node" data-node="emb">
+                <rect x="360" y="42" width="250" height="58" rx="8" fill="var(--background)" stroke="var(--border)" stroke-width="1.8" />
+                <text x="485" y="65" text-anchor="middle" fill="var(--foreground)" font-size="13" font-weight="600">① BPE 分词 + Token Embedding</text>
+                <text x="485" y="85" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">与 Llama 完全一致: x (B, T, 512)</text>
+              </g>
+
+              <line x1="485" y1="100" x2="485" y2="120" stroke="var(--primary)" stroke-width="2" marker-end="url(#arr-p)" />
+
+              <!-- Layers 1-3: Non-Abelian O(16) Gauge -->
+              <g class="svg-node selected" data-node="gauge13">
+                <rect x="345" y="122" width="280" height="76" rx="10" fill="var(--background)" stroke="var(--primary)" stroke-width="2.2" />
+                <text x="485" y="145" text-anchor="middle" fill="var(--primary)" font-size="13" font-weight="700">② L1 ~ L3：非阿贝尔 O(16) 规范记忆层 ×3</text>
+                <text x="485" y="165" text-anchor="middle" fill="var(--foreground)" font-size="12">Flash-Holonomy Triton 寄存器黑板 + SwiGLU</text>
+                <text x="485" y="184" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">同步输出：隐状态 x + 因果威尔逊曲率 κ_t</text>
+              </g>
+
+              <line x1="485" y1="198" x2="485" y2="218" stroke="var(--primary)" stroke-width="2" marker-end="url(#arr-p)" />
+
+              <!-- Layer 4: Hybrid SWA -->
+              <g class="svg-node" data-node="swa">
+                <rect x="345" y="220" width="280" height="52" rx="10" fill="var(--background)" stroke="var(--chart-6)" stroke-width="2" />
+                <text x="485" y="242" text-anchor="middle" fill="var(--chart-6)" font-size="13" font-weight="700">③ L4：全息混合滑窗注意力（Window=512）</text>
+                <text x="485" y="261" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">专攻局部逐字精确检索（大海捞针），仍是 O(T)!</text>
+              </g>
+
+              <line x1="485" y1="272" x2="485" y2="294" stroke="var(--primary)" stroke-width="2" marker-end="url(#arr-p)" />
+
+              <!-- Curvature wire from L1-L3 into Equilibrium Block -->
+              <path d="M 625 162 L 692 162 L 692 332 L 628 332" fill="none" stroke="var(--warning)" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr-w)" />
+              <text x="698" y="248" fill="var(--warning)" font-size="12" font-weight="700" transform="rotate(90 698 248)" text-anchor="middle">因果曲率场 κ_t 驱动思考深度!</text>
+
+              <!-- Midpoint: Curvature-Guided Equilibrium Thinking Block -->
+              <g class="svg-node" data-node="eq">
+                <rect x="345" y="296" width="280" height="72" rx="10" fill="var(--background)" stroke="var(--warning)" stroke-width="2.2" />
+                <text x="485" y="319" text-anchor="middle" fill="var(--warning)" font-size="13" font-weight="700">④ 中枢：曲率驱动 System-2 平衡思考块</text>
+                <text x="485" y="339" text-anchor="middle" fill="var(--foreground)" font-size="12">希格斯-霍普菲尔德吸引子循环弛豫 (1~4 步)</text>
+                <text x="485" y="357" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">曲率高(难/矛盾)→多想几步；平坦词→早停！</text>
+              </g>
+
+              <line x1="485" y1="368" x2="485" y2="388" stroke="var(--primary)" stroke-width="2" marker-end="url(#arr-p)" />
+
+              <!-- Layers 5-7: Non-Abelian O(16) Gauge -->
+              <g class="svg-node" data-node="gauge57">
+                <rect x="345" y="390" width="280" height="52" rx="10" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+                <text x="485" y="412" text-anchor="middle" fill="var(--primary)" font-size="13" font-weight="700">⑤ L5 ~ L7：非阿贝尔 O(16) 规范记忆层 ×3</text>
+                <text x="485" y="431" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">高层语义旋转追踪 + 跨尺度威尔逊平坦化</text>
+              </g>
+
+              <line x1="485" y1="442" x2="485" y2="462" stroke="var(--primary)" stroke-width="2" marker-end="url(#arr-p)" />
+
+              <!-- Layer 8: Hybrid SWA -->
+              <g class="svg-node" data-node="swa8">
+                <rect x="345" y="464" width="280" height="44" rx="10" fill="var(--background)" stroke="var(--chart-6)" stroke-width="1.8" />
+                <text x="485" y="490" text-anchor="middle" fill="var(--chart-6)" font-size="13" font-weight="700">⑥ L8：顶层混合滑窗注意力（Window=512）</text>
+              </g>
+
+              <line x1="485" y1="508" x2="485" y2="526" stroke="var(--primary)" stroke-width="2" marker-end="url(#arr-p)" />
+
+              <!-- Output & 3-Term Loss -->
+              <g class="svg-node" data-node="loss">
+                <rect x="345" y="528" width="280" height="96" rx="10" fill="var(--background)" stroke="var(--success)" stroke-width="2.2" />
+                <text x="485" y="550" text-anchor="middle" fill="var(--foreground)" font-size="13" font-weight="700">⑦ RMSNorm + 共享权重 LM Head + 三合一 Loss</text>
+                <text x="485" y="571" text-anchor="middle" fill="var(--success)" font-size="12" font-family="monospace" font-weight="700">L = CE + 0.03·Wilson + 0.005·Ponder</text>
+                <text x="485" y="591" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">下一词预测 + 跨尺度逻辑平坦 + 思考步数约束</text>
+                <text x="485" y="611" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">→ Triton 伴随反传 → N 卡 NCCL All-Reduce</text>
+              </g>
+            </g>
+          </svg>
+        </div>
+
+        <!-- Right 1 col: Interactive Inspector Card -->
+        <aside id="macro-inspector" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-[var(--border)] pb-3">
+            <span class="text-xs font-semibold uppercase tracking-wider text-[var(--primary)]">模块解剖显微镜</span>
+            <span id="insp-file" class="text-xs font-mono text-[var(--muted-foreground)]">gauge_layers.py</span>
+          </div>
+          <h3 id="insp-title" class="text-base font-bold">② 非阿贝尔 O(16) 规范记忆层（核心引擎）</h3>
+          <div class="space-y-2 text-xs sm:text-sm">
+            <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-xs text-[var(--muted-foreground)] mb-1">它替换了 Transformer 里的谁？</div>
+              <div id="insp-replace" class="font-medium">直接替换 Multi-Head Self-Attention（其余 RMSNorm / 残差 / SwiGLU FFN 保持不变！）</div>
+            </div>
+            <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-xs text-[var(--muted-foreground)] mb-1">真实 Tensor 维度变化（small 档）</div>
+              <div id="insp-shape" class="font-mono text-xs text-[var(--code-foreground)] leading-relaxed">
+                输入 x: (B, T, 512)<br/>
+                黑板 H: (B, 12头, dk=16, dv=48) — 仅 3KB/头驻留寄存器!<br/>
+                输出 y: (B, T, 512) + 曲率 κ: (B, T)
+              </div>
+            </div>
+            <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-xs text-[var(--muted-foreground)] mb-1">大白话直觉与核心公式</div>
+              <p id="insp-desc" class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+                Transformer 把历史所有词摊成一张越来越大的 T×T 表去查；和乐机则是维护一块 16×48 的“立体旋转黑板 H”。每来一个新词，用 (I − β k·kᵀ) 精准擦掉旧变量，用 4 块 4×4 双四元数 Spin(4) 做立体旋转记住顺序，再写入新键值对 +γ k·vᵀ，最后用 qᵀ H 读出结果。
+              </p>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- VIEW 2: ZOOM INSIDE ONE NON-ABELIAN GAUGE MIXER LAYER               -->
+    <!-- =================================================================== -->
+    <section id="v-layer" class="view-panel hidden space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+        <div class="space-y-1">
+          <h2 class="text-lg font-bold">图 2：把单层 NonAbelianGaugeMixer 放大 100 倍（对照 Self-Attention 看！）</h2>
+          <p class="text-sm text-[var(--muted-foreground)]">
+            如果把 Transformer 的 <code class="text-[var(--code-foreground)]">Self-Attention</code> 拆开，它只是把 <code class="text-[var(--code-foreground)]">x</code> 投影成 <code class="text-[var(--code-foreground)]">Q, K, V</code> 做点积；而 Holonomy-LM 这一层把 <code class="text-[var(--code-foreground)]">x</code> 投影成<strong class="text-[var(--foreground)]">「查询/键值 (q, k, v)」+「三把阀门 (α, β, γ)」+「立体旋转指令 (qL, qR)」</strong>，同时送进<strong class="text-[var(--foreground)]">主航道（Triton 寄存器黑板）</strong>和<strong class="text-[var(--foreground)]">旁路测谎仪（跨尺度威尔逊环）</strong>：
+          </p>
+        </div>
+
+        <div class="overflow-x-auto bg-[var(--background)] border border-[var(--border)] rounded-xl p-4">
+          <svg viewBox="0 0 880 540" class="w-full min-w-[760px] h-auto select-none">
+            <defs>
+              <marker id="a2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted-foreground)" />
+              </marker>
+              <marker id="a2p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)" />
+              </marker>
+              <marker id="a2w" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--warning)" />
+              </marker>
+            </defs>
+
+            <!-- Top Input -->
+            <rect x="305" y="12" width="270" height="44" rx="8" fill="var(--card)" stroke="var(--border)" stroke-width="1.8" />
+            <text x="440" y="31" text-anchor="middle" fill="var(--foreground)" font-size="13" font-weight="700">输入 RMSNorm(x) → ShortConv1d(k=4) + SiLU</text>
+            <text x="440" y="48" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">局部短语抬升 h: (B, T, 512)</text>
+
+            <!-- Branch lines to 4 projections -->
+            <path d="M 440 56 L 440 72 M 115 72 L 755 72 M 115 72 L 115 92 M 325 72 L 325 92 M 540 72 L 540 92 M 755 72 L 755 92" fill="none" stroke="var(--muted-foreground)" stroke-width="1.6" />
+
+            <!-- Proj 1: q, k, v -->
+            <rect x="20" y="92" width="190" height="68" rx="8" fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.6" />
+            <text x="115" y="113" text-anchor="middle" fill="var(--chart-1)" font-size="13" font-weight="700">1. 查询与键值 (q, k, v)</text>
+            <text x="115" y="132" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">q, k̂: (B, T, 12, 16) 单位化</text>
+            <text x="115" y="150" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">v: (B, T, 12, 48)</text>
+
+            <!-- Proj 2: alpha, beta, gamma -->
+            <rect x="228" y="92" width="195" height="68" rx="8" fill="var(--card)" stroke="var(--chart-3)" stroke-width="1.6" />
+            <text x="325" y="113" text-anchor="middle" fill="var(--chart-3)" font-size="13" font-weight="700">2. 三把物理阀门</text>
+            <text x="325" y="132" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">α∈(0,1) 保留 · γ∈(0,1) 写入</text>
+            <text x="325" y="150" text-anchor="middle" fill="var(--chart-3)" font-size="12" font-weight="600">β∈(0,2) 旋转/擦写/翻转旋钮</text>
+
+            <!-- Proj 3: Spin(4)^4 Gauge -->
+            <rect x="440" y="92" width="200" height="68" rx="8" fill="var(--card)" stroke="var(--primary)" stroke-width="1.8" />
+            <text x="540" y="113" text-anchor="middle" fill="var(--primary)" font-size="13" font-weight="700">3. 非阿贝尔旋量生成元</text>
+            <text x="540" y="132" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">gauge_proj → (vL, vR) → qexp</text>
+            <text x="540" y="150" text-anchor="middle" fill="var(--primary)" font-size="12" font-family="monospace">R_t: 4块×4×4 精确 SO(4)</text>
+
+            <!-- Proj 4: Macro Pooled Gauge (Side Branch) -->
+            <rect x="656" y="92" width="204" height="68" rx="8" fill="var(--card)" stroke="var(--warning)" stroke-width="1.6" />
+            <text x="758" y="113" text-anchor="middle" fill="var(--warning)" font-size="13" font-weight="700">4. 宏观粗粒化分支（旁路）</text>
+            <text x="758" y="132" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">每 32 词 MeanPool 压缩</text>
+            <text x="758" y="150" text-anchor="middle" fill="var(--warning)" font-size="12">预测宏观旋转 (Q_L, Q_R)^macro</text>
+
+            <!-- Arrows down into the two main engines -->
+            <line x1="115" y1="160" x2="115" y2="196" stroke="var(--primary)" stroke-width="1.8" marker-end="url(#a2p)" />
+            <line x1="325" y1="160" x2="325" y2="196" stroke="var(--primary)" stroke-width="1.8" marker-end="url(#a2p)" />
+            <line x1="510" y1="160" x2="510" y2="196" stroke="var(--primary)" stroke-width="1.8" marker-end="url(#a2p)" />
+            <!-- Split qL, qR also right to Wilson Radar -->
+            <path d="M 590 160 L 590 178 L 690 178 L 690 196" fill="none" stroke="var(--warning)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#a2w)" />
+            <line x1="758" y1="160" x2="758" y2="196" stroke="var(--warning)" stroke-width="1.8" marker-end="url(#a2w)" />
+
+            <!-- ENGINE A: Flash-Holonomy Triton Register Kernel -->
+            <rect x="20" y="198" width="560" height="202" rx="12" fill="var(--card)" stroke="var(--primary)" stroke-width="2.4" />
+            <text x="300" y="222" text-anchor="middle" fill="var(--primary)" font-size="14" font-weight="700">⚡ 主航道：Flash-Holonomy Triton 寄存器融合算子（201× 加速核心！）</text>
+            <text x="300" y="241" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">每个 GPU SM 负责 1 个 (Batch, Head)，把整块 16×48 黑板 H (仅 3KB) 死锁在寄存器里逐步演化：</text>
+
+            <!-- 4 steps inside Triton -->
+            <rect x="38" y="256" width="124" height="72" rx="8" fill="var(--background)" stroke="var(--chart-3)" stroke-width="1.5" />
+            <text x="100" y="276" text-anchor="middle" fill="var(--chart-3)" font-size="12" font-weight="700">Step 1 精准擦/翻</text>
+            <text x="100" y="295" text-anchor="middle" fill="var(--foreground)" font-size="12" font-family="monospace">H̃ = H − β k(kᵀH)</text>
+            <text x="100" y="315" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">O(dk·dv) 秩1更新</text>
+
+            <line x1="162" y1="292" x2="176" y2="292" stroke="var(--primary)" stroke-width="1.8" marker-end="url(#a2p)" />
+
+            <rect x="178" y="256" width="128" height="72" rx="8" fill="var(--background)" stroke="var(--primary)" stroke-width="1.5" />
+            <text x="242" y="276" text-anchor="middle" fill="var(--primary)" font-size="12" font-weight="700">Step 2 立体旋转</text>
+            <text x="242" y="295" text-anchor="middle" fill="var(--foreground)" font-size="12" font-family="monospace">H_rot = α · R · H̃</text>
+            <text x="242" y="315" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">4块×4×4 Spin(4)</text>
+
+            <line x1="306" y1="292" x2="320" y2="292" stroke="var(--primary)" stroke-width="1.8" marker-end="url(#a2p)" />
+
+            <rect x="322" y="256" width="120" height="72" rx="8" fill="var(--background)" stroke="var(--chart-1)" stroke-width="1.5" />
+            <text x="382" y="276" text-anchor="middle" fill="var(--chart-1)" font-size="12" font-weight="700">Step 3 写入新值</text>
+            <text x="382" y="295" text-anchor="middle" fill="var(--foreground)" font-size="12" font-family="monospace">H = H_rot + γ k vᵀ</text>
+            <text x="382" y="315" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">协变记忆存储</text>
+
+            <line x1="442" y1="292" x2="456" y2="292" stroke="var(--primary)" stroke-width="1.8" marker-end="url(#a2p)" />
+
+            <rect x="458" y="256" width="106" height="72" rx="8" fill="var(--background)" stroke="var(--success)" stroke-width="1.5" />
+            <text x="511" y="276" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="700">Step 4 读出</text>
+            <text x="511" y="295" text-anchor="middle" fill="var(--foreground)" font-size="12" font-family="monospace">y_t = q_tᵀ H</text>
+            <text x="511" y="315" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">(B, T, 12, 48)</text>
+
+            <!-- Checkpoint footer inside Triton box -->
+            <rect x="38" y="342" width="526" height="44" rx="6" fill="var(--background)" stroke="var(--border)" stroke-width="1.2" />
+            <text x="301" y="361" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">💾 每 32 个词才往显存存 1 次黑板检查点 H_chunk（显存直省 32×！）</text>
+            <text x="301" y="378" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">同时顺便把 H_chunk 送给「块间状态反馈 fb_proj」调制门控，反传时用它原地重算！</text>
+
+            <!-- ENGINE B: Cross-Scale Wilson Curvature Radar -->
+            <rect x="602" y="198" width="258" height="202" rx="12" fill="var(--card)" stroke="var(--warning)" stroke-width="2" />
+            <text x="731" y="222" text-anchor="middle" fill="var(--warning)" font-size="13" font-weight="700">📡 旁路：跨尺度威尔逊曲率雷达</text>
+            <text x="731" y="246" text-anchor="middle" fill="var(--foreground)" font-size="12">微观连乘 32 步四元数旋转：</text>
+            <text x="731" y="265" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">Q^micro = q_32 · ... · q_1</text>
+            <text x="731" y="292" text-anchor="middle" fill="var(--foreground)" font-size="12">对比宏观预测 Q^macro 算曲率：</text>
+            <text x="731" y="312" text-anchor="middle" fill="var(--warning)" font-size="12" font-family="monospace" font-weight="700">κ_c = 1 − ⟨Q_L⟩·⟨Q_R⟩ ∈ [0,2]</text>
+            <rect x="618" y="330" width="226" height="56" rx="6" fill="var(--background)" stroke="var(--border)" stroke-width="1" />
+            <text x="731" y="349" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="600">输出 ① → wilson_loss (加入总 Loss)</text>
+            <text x="731" y="370" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="600">输出 ② → 严格右移1块 κ_t (驱思考)</text>
+
+            <!-- Bottom Merge -->
+            <line x1="300" y1="400" x2="300" y2="432" stroke="var(--primary)" stroke-width="2" marker-end="url(#a2p)" />
+
+            <rect x="60" y="434" width="480" height="44" rx="8" fill="var(--card)" stroke="var(--border)" stroke-width="1.8" />
+            <text x="300" y="454" text-anchor="middle" fill="var(--foreground)" font-size="13" font-weight="600">HeadRMSNorm(y) * (out_gate + 块间反馈) → out_proj → + 残差 x</text>
+            <text x="300" y="471" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">(B, T, 512) → 接着过与 Llama 一模一样的 RMSNorm + SwiGLU FFN + 残差</text>
+
+            <rect x="60" y="492" width="480" height="36" rx="8" fill="var(--background)" stroke="var(--success)" stroke-width="1.5" />
+            <text x="300" y="514" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="600">✅ 推理生成阶段（T=1）：不需要 KV Cache，只需更新这一块 3KB 寄存器黑板 H，严格 O(1)!</text>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- VIEW 3: END-TO-END TRAINING LOOP (Sentence -> 3-Term Loss -> DDP)   -->
+    <!-- =================================================================== -->
+    <section id="v-train" class="view-panel hidden space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-5">
+        <div class="space-y-1">
+          <h2 class="text-lg font-bold">图 3：一个真实句子是怎么完成“前向 → 算 Loss → 反传 → 4 卡同步更新”的？</h2>
+          <p class="text-sm text-[var(--muted-foreground)]">
+            以一条真实代码/数学训练样本为例，完整走一遍 Base 预训练（全部 Token 算 Loss）与 SFT 微调（仅回答段算 Loss）的全链路：
+          </p>
+        </div>
+
+        <!-- Concrete Sentence Walkthrough -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs sm:text-sm">
+          <div class="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-2">
+            <div class="font-bold text-[var(--chart-1)]">阶段 A：Base 预训练（无监督自回归）</div>
+            <div class="font-mono text-xs p-2.5 rounded bg-[var(--card)] border border-[var(--border)]">
+              原句: "def swap(a, b): return b, a"<br/>
+              BPE IDs: [4299, 14842, 7, 64, 11, 275, 2599, 1441, 275, 11, 257]<br/>
+              输入 x = IDs[:-1] → 预测标签 y = IDs[1:]（每个词都算 CE）
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)]">每张卡每次抽 <code>micro_bs × 1024</code> 个连续 Token，4 张卡拼成 65,536 tokens/step。</p>
+          </div>
+          <div class="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-2">
+            <div class="font-bold text-[var(--success)]">阶段 B：SFT 微调（ChatML 精确掩码）</div>
+            <div class="font-mono text-xs p-2.5 rounded bg-[var(--card)] border border-[var(--border)]">
+              [BOS][USER] Solve: 2+3*4 [END][ASST] 3*4=12, 2+12=14. #### 14 [EOS]<br/>
+              <span class="text-[var(--muted-foreground)]">Labels: [-100, -100, ..., -100,</span> <span class="text-[var(--success)] font-bold">回答段 Token IDs ...</span>]
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)]">提问部分全填 <code>-100</code>（不罚分），但依然走完整个规范黑板，把题目状态精准旋转进 H 里供回答段读取！</p>
+          </div>
+        </div>
+
+        <!-- End-to-End Training Flow SVG -->
+        <div class="overflow-x-auto bg-[var(--background)] border border-[var(--border)] rounded-xl p-4">
+          <svg viewBox="0 0 860 320" class="w-full min-w-[720px] h-auto select-none">
+            <defs>
+              <marker id="a3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)" />
+              </marker>
+              <marker id="a3e" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--error)" />
+              </marker>
+            </defs>
+
+            <!-- Forward Row (Top) -->
+            <text x="16" y="24" fill="var(--primary)" font-size="13" font-weight="700">▶ 前向传播（Forward，BF16 混合精度）</text>
+
+            <rect x="16" y="40" width="145" height="72" rx="8" fill="var(--card)" stroke="var(--border)" stroke-width="1.6" />
+            <text x="88" y="64" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="700">1. 数据分片</text>
+            <text x="88" y="83" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">4张卡各自读不同</text>
+            <text x="88" y="100" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">uint16 memmap 批次</text>
+
+            <line x1="161" y1="76" x2="185" y2="76" stroke="var(--primary)" stroke-width="2" marker-end="url(#a3)" />
+
+            <rect x="187" y="40" width="185" height="72" rx="8" fill="var(--card)" stroke="var(--primary)" stroke-width="1.8" />
+            <text x="279" y="64" text-anchor="middle" fill="var(--primary)" font-size="12" font-weight="700">2. 8层主体 + 平衡思考块</text>
+            <text x="279" y="83" text-anchor="middle" fill="var(--foreground)" font-size="12">Triton 寄存器扫描 H</text>
+            <text x="279" y="100" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">每32步存1次 H_chunk</text>
+
+            <line x1="372" y1="76" x2="396" y2="76" stroke="var(--primary)" stroke-width="2" marker-end="url(#a3)" />
+
+            <rect x="398" y="40" width="215" height="72" rx="8" fill="var(--card)" stroke="var(--success)" stroke-width="1.8" />
+            <text x="505" y="62" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="700">3. 三合一总目标函数</text>
+            <text x="505" y="82" text-anchor="middle" fill="var(--foreground)" font-size="12" font-family="monospace">CE + 0.03·Wilson</text>
+            <text x="505" y="100" text-anchor="middle" fill="var(--foreground)" font-size="12" font-family="monospace">+ 0.005·Ponder</text>
+
+            <line x1="613" y1="76" x2="637" y2="76" stroke="var(--primary)" stroke-width="2" marker-end="url(#a3)" />
+
+            <rect x="639" y="40" width="205" height="72" rx="8" fill="var(--card)" stroke="var(--warning)" stroke-width="1.6" />
+            <text x="741" y="64" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="700">4. 梯度累积微步</text>
+            <text x="741" y="83" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">前 accum-1 步 no_sync()</text>
+            <text x="741" y="100" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">零通信，各自本地攒梯度</text>
+
+            <!-- Turn down arrow -->
+            <path d="M 741 112 L 741 178" fill="none" stroke="var(--error)" stroke-width="2.2" marker-end="url(#a3e)" />
+
+            <!-- Backward Row (Bottom, right-to-left!) -->
+            <text x="16" y="164" fill="var(--error)" font-size="13" font-weight="700">◀ 反向传播与 4 卡同步更新（Backward + NCCL Ring All-Reduce）</text>
+
+            <rect x="612" y="180" width="232" height="82" rx="8" fill="var(--card)" stroke="var(--error)" stroke-width="1.8" />
+            <text x="728" y="203" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="700">5. Triton 精确逆向伴随扫描</text>
+            <text x="728" y="222" text-anchor="middle" fill="var(--foreground)" font-size="12">从 H_chunk 原地重算 32 步</text>
+            <text x="728" y="240" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">逆向求出 dq, dk, dv, dα, dβ, dR</text>
+            <text x="728" y="256" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">精度与 Autograd 对齐到 1e-6!</text>
+
+            <line x1="612" y1="221" x2="584" y2="221" stroke="var(--error)" stroke-width="2" marker-end="url(#a3e)" />
+
+            <rect x="330" y="180" width="252" height="82" rx="8" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.8" />
+            <text x="456" y="203" text-anchor="middle" fill="var(--chart-2)" font-size="12" font-weight="700">6. N 卡 NCCL Ring All-Reduce</text>
+            <text x="456" y="222" text-anchor="middle" fill="var(--foreground)" font-size="12">最后微步触发全卡梯度求平均</text>
+            <text x="456" y="240" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">gradient_as_bucket_view 省显存</text>
+            <text x="456" y="256" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">所有卡梯度同步误差 = 0.00e+00</text>
+
+            <line x1="330" y1="221" x2="302" y2="221" stroke="var(--error)" stroke-width="2" marker-end="url(#a3e)" />
+
+            <rect x="16" y="180" width="284" height="82" rx="8" fill="var(--card)" stroke="var(--success)" stroke-width="1.8" />
+            <text x="158" y="203" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="700">7. 梯度裁剪 + Fused AdamW 更新</text>
+            <text x="158" y="222" text-anchor="middle" fill="var(--foreground)" font-size="12">clip_grad_norm(1.0) + 余弦退火 LR</text>
+            <text x="158" y="240" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">1D Norm/Bias/Scale 免除权重衰减</text>
+            <text x="158" y="256" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">进入下一步（每 1000 步验 4K 外推）</text>
+
+            <!-- Loopback hint -->
+            <path d="M 88 262 L 88 296 L 741 296 L 741 280" fill="none" stroke="var(--border)" stroke-dasharray="4 4" stroke-width="1.5" />
+            <text x="415" y="311" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">循环 3,000~10,000 步 → 产出 base_latest.pt → 加载继续跑 SFT 1,500 步 → 产出 sft_latest.pt</text>
+          </svg>
+        </div>
+
+        <!-- Explain the 3 Loss Terms in Plain Chinese -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div class="p-3.5 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
+            <div class="font-bold text-[var(--foreground)]">① Cross-Entropy（主任务）</div>
+            <p class="text-[var(--muted-foreground)] leading-relaxed">和所有 LLM 一样，预测下一个词。逼迫黑板 H 记住上下文语义、语法和代码逻辑。</p>
+          </div>
+          <div class="p-3.5 rounded-lg border border-[var(--warning)] bg-[var(--background)] space-y-1">
+            <div class="font-bold text-[var(--warning)]">② +0.03 × Wilson Loss（逻辑平坦）</div>
+            <p class="text-[var(--muted-foreground)] leading-relaxed">逼迫“32 步微观旋转连乘”与“段落宏观旋转”闭合零曲率——非对称 stop-grad 防止偷懒全变零旋转！</p>
+          </div>
+          <div class="p-3.5 rounded-lg border border-[var(--primary)] bg-[var(--background)] space-y-1">
+            <div class="font-bold text-[var(--primary)]">③ +0.005 × Ponder Loss（省力约束）</div>
+            <p class="text-[var(--muted-foreground)] leading-relaxed">给思考步数加极轻的“电费”：简单词早停省步数，只有高曲率难题才值得花满 4 步思考！</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- VIEW 4: 1-TO-1 TRANSFORMER VS HOLONOMY-LM CHEAT SHEET               -->
+    <!-- =================================================================== -->
+    <section id="v-table" class="view-panel hidden">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+        <h2 class="text-lg font-bold">图 4：Transformer 工程师 1-对-1 速查对照表</h2>
+        <div class="overflow-x-auto border border-[var(--border)] rounded-xl">
+          <table class="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr class="bg-[var(--background)] border-b border-[var(--border)]">
+                <th class="p-3 font-semibold">环节</th>
+                <th class="p-3 font-semibold">标准 Transformer (Llama)</th>
+                <th class="p-3 font-semibold text-[var(--primary)]">Holonomy-LM V2 (holonomy_full)</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--border)]">
+              <tr>
+                <td class="p-3 font-medium">分词与 Embedding</td>
+                <td class="p-3 text-[var(--muted-foreground)]">BPE (50304) → 查表 (B, T, D)</td>
+                <td class="p-3">完全一致（且与 LM Head 共享权重）</td>
+              </tr>
+              <tr>
+                <td class="p-3 font-medium">位置与顺序编码</td>
+                <td class="p-3 text-[var(--muted-foreground)]">RoPE：写死的 2D 阿贝尔旋转（只看距离 t−s）</td>
+                <td class="p-3"><strong>数据驱动的非阿贝尔 O(16) 旋转路径积</strong>（看中间经历了什么操作！）</td>
+              </tr>
+              <tr>
+                <td class="p-3 font-medium">核心序列混合器</td>
+                <td class="p-3 text-[var(--muted-foreground)]">全部 8 层都是 O(T²) Softmax Attention</td>
+                <td class="p-3"><strong>6 层 O(16) 寄存器规范记忆 + 2 层滑窗精确检索</strong>（全程严格 O(T)）</td>
+              </tr>
+              <tr>
+                <td class="p-3 font-medium">非线性前馈层</td>
+                <td class="p-3 text-[var(--muted-foreground)]">Pre-RMSNorm + SwiGLU FFN + 残差</td>
+                <td class="p-3">完全一致（保持成熟稳定训练动态）</td>
+              </tr>
+              <tr>
+                <td class="p-3 font-medium">思考深度</td>
+                <td class="p-3 text-[var(--muted-foreground)]">所有词固定走 8 层（深度不可调）</td>
+                <td class="p-3">中枢插入 <strong>曲率引导 System-2 平衡思考块</strong>（按曲率动态分配 1~4 步）</td>
+              </tr>
+              <tr>
+                <td class="p-3 font-medium">训练目标 Loss</td>
+                <td class="p-3 text-[var(--muted-foreground)]">纯 Cross-Entropy</td>
+                <td class="p-3"><strong>CE + 0.03·Wilson曲率 + 0.005·Ponder思考成本</strong></td>
+              </tr>
+              <tr>
+                <td class="p-3 font-medium">推理显存</td>
+                <td class="p-3 text-[var(--muted-foreground)]">KV Cache 随长度 T 线性暴涨</td>
+                <td class="p-3">规范层 <strong>O(1) 恒定 3KB/头</strong> + 滑窗层最多 512 词（总显存封顶！）</td>
+              </tr>
+              <tr>
+                <td class="p-3 font-medium">4K 长度外推实测</td>
+                <td class="p-3 text-[var(--error)] font-mono">PPL 52.8 → 133.4（崩盘）</td>
+                <td class="p-3 text-[var(--success)] font-mono font-bold">PPL 52.5 → 40.5（越长越强！）</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    // View tabs
+    const vBtns = document.querySelectorAll('.view-btn');
+    const vPanels = document.querySelectorAll('.view-panel');
+    vBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.view;
+        vBtns.forEach(b => b.setAttribute('aria-selected', b.dataset.view === target ? 'true' : 'false'));
+        vPanels.forEach(p => p.classList.toggle('hidden', p.id !== target));
+      });
+    });
+
+    // Interactive Macro Node Inspector
+    const nodeInfo = {
+      emb: {
+        file: 'models.py · HolonomyLM',
+        title: '① BPE 分词 + Token Embedding',
+        replace: '与 Llama / GPT 完全一致，无任何改动',
+        shape: 'input_ids: (B, T) [uint16/int64]\n↓ tok_emb (vocab=50304, D=512)\nx: (B, T, 512) [BF16]',
+        desc: '把原始句子切分为标准 GPT-2 BPE Token ID，查词向量表进入模型。不需要额外的绝对位置编码（位置与因果顺序完全由非阿贝尔规范旋转动态追踪）。'
+      },
+      gauge13: {
+        file: 'gauge_layers.py + triton_gauge_kernel.py',
+        title: '② L1~L3：非阿贝尔 O(16) 规范记忆层 ×3',
+        replace: '直接替换 Transformer 的 Multi-Head Self-Attention（RMSNorm + SwiGLU 保留）',
+        shape: '输入 x: (B, T, 512)\n寄存器黑板 H: (B, 12头, dk=16, dv=48) — 仅 3KB/头\n输出 x: (B, T, 512) + 因果曲率 κ_t: (B, T)',
+        desc: '每来一个词先过 ShortConv(k=4)，再投影出查询/键值 (q,k,v)、擦写/反射阀 β∈(0,2) 和 4 块 4×4 双四元数旋转 R_t。在融合 Triton 核中全程驻留寄存器以 O(dk·dv) 演化（实测提速 201×），并顺手产出跨尺度威尔逊曲率 κ_t。'
+      },
+      swa: {
+        file: 'gauge_layers.py · CausalAttentionMixer',
+        title: '③ L4：全息混合滑窗注意力（Window=512）',
+        replace: '保留 1/4 层数的局部 Flash-SDPA 精确注意力（窗口封顶 512 词）',
+        shape: '输入 x: (B, T, 512)\nQ, K, V: (B, 8头, T, 64) + 局部 RoPE\n输出 x: (B, T, 512) — 仅看最近 512 词，严格 O(T)!',
+        desc: '弥补纯 O(1) 固定黑板的“逐字大海捞针”短板：长程推理与变量状态交给 6 层非阿贝尔规范黑板，近距离精确复制与逐字对照交给这 2 层滑窗注意力——两者合体才让 V1 4K 外推 PPL 冲到 40.55！'
+      },
+      eq: {
+        file: 'gauge_layers.py · CurvatureGuidedEquilibriumBlock',
+        title: '④ 中枢：曲率驱动 System-2 平衡思考块',
+        replace: 'Transformer 中没有对应部件！（全新动态思考深度中枢）',
+        shape: '输入: 隐状态 x (B, T, 512) + 上游严格因果曲率 κ_t (B, T)\n共享权重迭代 s = 1..4 步（希格斯-霍普菲尔德吸引子 + SwiGLU）\n输出: PonderNet 加权融合 x̃ (B, T, 512) + ponder_loss',
+        desc: '上游刚走完的段落如果威尔逊曲率 κ_t 飙高（说明有逻辑张力、反常或难点），停止门概率 halt = σ(w·x − w_κ·κ_t + b) 自动压低，逼迫模型在该 Token 上多跑几步迭代弛豫；简单平淡词则迅速早停！'
+      },
+      gauge57: {
+        file: 'gauge_layers.py · NonAbelianGaugeMixer',
+        title: '⑤ L5~L7：高层非阿贝尔 O(16) 规范记忆层 ×3',
+        replace: '替换高层 Self-Attention',
+        shape: '输入 x: (B, T, 512) → 输出 x: (B, T, 512)\n同步贡献高层跨尺度 wilson_loss',
+        desc: '接收经过中枢 System-2 平衡思考块精炼后的高阶语义表征，继续做长程非阿贝尔状态演化与宏观语义平坦化。'
+      },
+      swa8: {
+        file: 'gauge_layers.py · CausalAttentionMixer',
+        title: '⑥ L8：顶层混合滑窗注意力（Window=512）',
+        replace: '顶层精确局部汇总，直接对接 LM Head 输出预测',
+        shape: '输入 x: (B, T, 512) → 输出 x: (B, T, 512)',
+        desc: '在吐出最终词概率之前做最后一次 512 词窗口内的精确逐字对齐，大幅提升代码语法闭合与 SFT 回答的流畅精准度。'
+      },
+      loss: {
+        file: 'models.py + scripts/train_base.py / train_sft.py',
+        title: '⑦ LM Head + 三合一 Loss + Triton 伴随反传',
+        replace: '在标准 Cross-Entropy 之外，增加物理一致性与思考成本正则',
+        shape: 'logits: (B, T, 50304)（与 tok_emb 共享权重）\nTotal Loss = CE + 0.03 * Wilson + 0.005 * Ponder',
+        desc: '反向传播时，Flash-Holonomy Triton 反向核从每 32 步存的 H_chunk 检查点原地重算块内状态，以 O(T) 线性时间求出精确梯度，最后 4 卡做一次 NCCL Ring All-Reduce 更新权重。'
+      }
+    };
+
+    const svgNodes = document.querySelectorAll('.svg-node');
+    svgNodes.forEach(g => {
+      g.addEventListener('click', () => {
+        const key = g.dataset.node;
+        const info = nodeInfo[key];
+        if (!info) return;
+        svgNodes.forEach(n => n.classList.remove('selected'));
+        g.classList.add('selected');
+        document.getElementById('insp-file').textContent = info.file;
+        document.getElementById('insp-title').textContent = info.title;
+        document.getElementById('insp-replace').textContent = info.replace;
+        document.getElementById('insp-shape').innerHTML = info.shape.replace(/\n/g, '<br/>');
+        document.getElementById('insp-desc').textContent = info.desc;
+      });
+    });
+  </script>
+</body>
+</html>
