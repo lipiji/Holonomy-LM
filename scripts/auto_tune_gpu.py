@@ -53,7 +53,7 @@ def probe_peak_vram_mb(
 
         amp_dtype = torch.bfloat16 if use_bf16 else torch.float32
         with torch.amp.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_bf16):
-            out = model(x, labels=x, wilson_weight=0.03)
+            out = model(x, labels=x, wilson_weight=0.01, ponder_weight=0.05)
         out["loss"].backward()
         opt.step()
         torch.cuda.synchronize(device)
@@ -127,6 +127,7 @@ def main() -> None:
         sys.exit(2)
 
     device = torch.device(f"cuda:{bottleneck_idx}")
+    torch.cuda.set_device(device)
     use_ckpt = not args.no_grad_checkpoint
 
     # Probe Base (seq_len candidates descending if tight on shared VRAM)

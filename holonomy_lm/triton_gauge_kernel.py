@@ -933,20 +933,21 @@ if _HAS_TRITON:
             H_final = torch.empty(BM, dk, dv, device=q.device, dtype=torch.float32)
             H_ckpts = torch.empty(BM, n_chunks, dk, dv, device=q.device, dtype=torch.float32)
 
-            if use_rot:
-                _triton_rot4_fwd_kernel[(BM,)](
-                    qf, kf, vf, af, bf, gf, Rf, H0f, Y, H_final, H_ckpts,
-                    T,
-                    DK=dk, R_BLOCKS=r, DV=dv, DV_PAD=dv_pad, CHUNK=C, N_CHUNKS=n_chunks,
-                    USE_BETA=use_beta, HAS_INIT=has_init,
-                )
-            else:
-                _triton_norot_fwd_kernel[(BM,)](
-                    qf, kf, vf, af, bf, gf, H0f, Y, H_final, H_ckpts,
-                    T,
-                    DK=dk, DV=dv, DV_PAD=dv_pad, CHUNK=C, N_CHUNKS=n_chunks,
-                    USE_BETA=use_beta, HAS_INIT=has_init,
-                )
+            with torch.cuda.device(q.device):
+                if use_rot:
+                    _triton_rot4_fwd_kernel[(BM,)](
+                        qf, kf, vf, af, bf, gf, Rf, H0f, Y, H_final, H_ckpts,
+                        T,
+                        DK=dk, R_BLOCKS=r, DV=dv, DV_PAD=dv_pad, CHUNK=C, N_CHUNKS=n_chunks,
+                        USE_BETA=use_beta, HAS_INIT=has_init,
+                    )
+                else:
+                    _triton_norot_fwd_kernel[(BM,)](
+                        qf, kf, vf, af, bf, gf, H0f, Y, H_final, H_ckpts,
+                        T,
+                        DK=dk, DV=dv, DV_PAD=dv_pad, CHUNK=C, N_CHUNKS=n_chunks,
+                        USE_BETA=use_beta, HAS_INIT=has_init,
+                    )
 
             H_ckpts_save = H_ckpts.to(orig_dtype)
             ctx.save_for_backward(
@@ -986,26 +987,27 @@ if _HAS_TRITON:
             dH0 = torch.empty(BM, dk, dv, device=qf.device, dtype=torch.float32) if has_init else dq
             H_buf = torch.empty(BM, C, dk, dv, device=qf.device, dtype=torch.float32)
 
-            if use_rot:
-                _triton_rot4_bwd_kernel[(BM,)](
-                    qf, kf, vf, af, bf if use_beta else af, gf, Rf,
-                    H_ckpts_s.contiguous(), H_buf, dYf, dHFf, dHPf,
-                    dq, dk_g, dv_g, da, db, dg, dR, dH0,
-                    T,
-                    DK=dk, R_BLOCKS=r, DV=dv, DV_PAD=dv_pad, CHUNK=C, N_CHUNKS=n_chunks,
-                    USE_BETA=use_beta, HAS_INIT=has_init,
-                    HAS_DHF=has_dhf, HAS_DHPREV=has_dhp,
-                )
-            else:
-                _triton_norot_bwd_kernel[(BM,)](
-                    qf, kf, vf, af, bf if use_beta else af, gf,
-                    H_ckpts_s.contiguous(), H_buf, dYf, dHFf, dHPf,
-                    dq, dk_g, dv_g, da, db, dg, dH0,
-                    T,
-                    DK=dk, DV=dv, DV_PAD=dv_pad, CHUNK=C, N_CHUNKS=n_chunks,
-                    USE_BETA=use_beta, HAS_INIT=has_init,
-                    HAS_DHF=has_dhf, HAS_DHPREV=has_dhp,
-                )
+            with torch.cuda.device(qf.device):
+                if use_rot:
+                    _triton_rot4_bwd_kernel[(BM,)](
+                        qf, kf, vf, af, bf if use_beta else af, gf, Rf,
+                        H_ckpts_s.contiguous(), H_buf, dYf, dHFf, dHPf,
+                        dq, dk_g, dv_g, da, db, dg, dR, dH0,
+                        T,
+                        DK=dk, R_BLOCKS=r, DV=dv, DV_PAD=dv_pad, CHUNK=C, N_CHUNKS=n_chunks,
+                        USE_BETA=use_beta, HAS_INIT=has_init,
+                        HAS_DHF=has_dhf, HAS_DHPREV=has_dhp,
+                    )
+                else:
+                    _triton_norot_bwd_kernel[(BM,)](
+                        qf, kf, vf, af, bf if use_beta else af, gf,
+                        H_ckpts_s.contiguous(), H_buf, dYf, dHFf, dHPf,
+                        dq, dk_g, dv_g, da, db, dg, dH0,
+                        T,
+                        DK=dk, DV=dv, DV_PAD=dv_pad, CHUNK=C, N_CHUNKS=n_chunks,
+                        USE_BETA=use_beta, HAS_INIT=has_init,
+                        HAS_DHF=has_dhf, HAS_DHPREV=has_dhp,
+                    )
 
             dq_out = dq.reshape(B, m, T, dk).permute(0, 2, 1, 3).to(orig_dtype)
             dk_out = dk_g.reshape(B, m, T, dk).permute(0, 2, 1, 3).to(orig_dtype)

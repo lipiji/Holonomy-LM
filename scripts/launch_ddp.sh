@@ -92,7 +92,7 @@ fi
 VOCAB_SIZE="$(python -c "import json; print(json.load(open('${DATA_DIR}/meta.json'))['vocab_size'])")"
 if [ "${AUTO_TUNE}" = "1" ]; then
     echo ">>> [Stage 1.5] Probing real-time free VRAM across ${NUM_GPUS} shared GPU(s)..."
-    eval "$(python scripts/auto_tune_gpu.py \
+    _AUTOTUNE_EXPORTS="$(python scripts/auto_tune_gpu.py \
         --arch holonomy_full \
         --preset "${PRESET}" \
         --vocab-size "${VOCAB_SIZE}" \
@@ -102,6 +102,7 @@ if [ "${AUTO_TUNE}" = "1" ]; then
         --sft-target-bs "${SFT_TARGET_BS}" \
         --reserve-mb "${RESERVE_MB}" \
         --bf16)"
+    eval "${_AUTOTUNE_EXPORTS}"
 else
     BASE_BS="${BASE_BS:-8}"
     BASE_ACCUM="${BASE_ACCUM:-$(( (TARGET_GLOBAL_TOKENS + NUM_GPUS * BASE_BS * SEQ_LEN - 1) / (NUM_GPUS * BASE_BS * SEQ_LEN) ))}"
