@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "deltanet_hybrid",
+  "params": 57282552,
+  "sft_dataset": "sft_mix",
+  "steps": 1500,
+  "val_ce_loss": 2.908,
+  "val_ppl": 18.319,
+  "val_wilson_curvature": 0.0,
+  "train_time_s": 639.13,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "Here is a crossword puzzle using knowledge of the Amazon Rainforest:\n\n1. The Amazon Rainforest is a beautiful and beautiful forest with a rich history and history. It is a beautiful and beautiful fore"
+}

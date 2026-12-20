@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "mamba_hybrid",
+  "params": 58032048,
+  "sft_dataset": "sft_mix",
+  "steps": 1500,
+  "val_ce_loss": 2.8997,
+  "val_ppl": 18.169,
+  "val_wilson_curvature": 0.0,
+  "train_time_s": 618.98,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "The Amazon Rainforest is a vast and diverse ecosystem that is home to a wide variety of species, including the Amazon Rainforest, the Amazon Rainforest, and the Amazon Rainforest. The Amazon Rainfores"
+}

@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "llama_rope",
+  "params": 57745920,
+  "sft_dataset": "sft_mix",
+  "steps": 1500,
+  "val_ce_loss": 2.9428,
+  "val_ppl": 18.969,
+  "val_wilson_curvature": 0.0,
+  "train_time_s": 518.31,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "The Amazon rainforest is a vast, diverse, and diverse ecosystem that is rich in biodiversity and is home to a wide range of species and animals. It is a complex and diverse ecosystem that is rich in b"
+}

@@ -1,0 +1,17 @@
+{
+  "mode": "base_eval",
+  "arch": "llama_rope",
+  "params": 57745920,
+  "ckpt": "runs/base_small_llama_rope/base_latest.pt",
+  "ood_ppls": {
+    "512": 51.013,
+    "1024": 53.083,
+    "2048": 67.822,
+    "4096": 132.512
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {}
+}

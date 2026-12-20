@@ -1,0 +1,31 @@
+{
+  "mode": "sft_eval",
+  "arch": "holonomy_full",
+  "params": 57643260,
+  "ckpt": "runs/sft_small_holonomy_full/sft_latest.pt",
+  "sft_dataset": "gsm8k",
+  "val_ce_loss": 1.6484,
+  "val_ppl": 5.199,
+  "numeric_exact_match_pct": 1.56,
+  "num_gen_evaluated": 64,
+  "samples": [
+    {
+      "q": "Solve step by step:\nJanet’s ducks lay 16 eggs per day. She eats three for breakfast every morning an",
+      "gold": "18",
+      "pred": "16",
+      "text": "Janet’s ducks lay 16 eggs per day for a total of 2*16 = <<2*16=32>>32 eggs\nJanet’s ducks lay 16 eggs per day for a total of 2*32 = <<2*32=64"
+    },
+    {
+      "q": "Solve step by step:\nA robe takes 2 bolts of blue fiber and half that much white fiber.  How many bol",
+      "gold": "3",
+      "pred": "16",
+      "text": "The total number of bolts in the body is 2*2=<<2*2=4>>4\nThe total number of bolts in the body is 2*2=<<2*2=4>>4\nThe total number of bolts in"
+    },
+    {
+      "q": "Solve step by step:\nJosh decides to try flipping a house.  He buys a house for $80,000 and then puts",
+      "gold": "70000",
+      "pred": "24000",
+      "text": "He bought a house for $80,000 and then bought a house for $80,000 so he made a total of $80,000 + $80,000 = $<<80000+80,000=24000>>24,000\nHe"
+    }
+  ]
+}

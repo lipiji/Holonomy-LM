@@ -1,0 +1,31 @@
+{
+  "mode": "sft_eval",
+  "arch": "deltanet_hybrid",
+  "params": 57282552,
+  "ckpt": "runs/sft_small_deltanet_hybrid/sft_latest.pt",
+  "sft_dataset": "gsm8k",
+  "val_ce_loss": 1.6574,
+  "val_ppl": 5.246,
+  "numeric_exact_match_pct": 3.12,
+  "num_gen_evaluated": 64,
+  "samples": [
+    {
+      "q": "Solve step by step:\nJanet’s ducks lay 16 eggs per day. She eats three for breakfast every morning an",
+      "gold": "18",
+      "pred": "64",
+      "text": "Janet’s ducks ate 2*16=<<2*16=32>>32 eggs per day.\nJanet’s ducks ate 2*32=<<2*32=64>>64 eggs per day.\nJanet’s ducks ate a total of 32+32=<<3"
+    },
+    {
+      "q": "Solve step by step:\nA robe takes 2 bolts of blue fiber and half that much white fiber.  How many bol",
+      "gold": "3",
+      "pred": "4",
+      "text": "The total number of bolts of blue fiber is 2 * 2 = <<2*2=4>>4.\nSo, the total number of bolts of blue fiber is 2 * 2 = <<2*2=4>>4.\n#### 4"
+    },
+    {
+      "q": "Solve step by step:\nJosh decides to try flipping a house.  He buys a house for $80,000 and then puts",
+      "gold": "70000",
+      "pred": "20000",
+      "text": "He bought a house for $80,000/100,000=$<<80000/100000=20000>>20000\nHe bought a house for $80,000/100,000=$<<20000/100000=20000>>20000\n#### 2"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "holonomy_full",
+  "params": 57643260,
+  "sft_dataset": "sft_mix",
+  "steps": 1500,
+  "val_ce_loss": 2.9257,
+  "val_ppl": 18.648,
+  "val_wilson_curvature": 0.12452,
+  "train_time_s": 1479.29,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "1. The Earth's climate is a complex and complex ecosystem that is characterized by its diversity and diversity.\n2. The Earth's climate is a complex and complex ecosystem that is characterized by its d"
+}

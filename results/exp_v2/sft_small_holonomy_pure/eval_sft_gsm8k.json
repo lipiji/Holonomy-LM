@@ -1,0 +1,31 @@
+{
+  "mode": "sft_eval",
+  "arch": "holonomy_pure",
+  "params": 59006628,
+  "ckpt": "runs/sft_small_holonomy_pure/sft_latest.pt",
+  "sft_dataset": "gsm8k",
+  "val_ce_loss": 2.0706,
+  "val_ppl": 7.93,
+  "numeric_exact_match_pct": 1.56,
+  "num_gen_evaluated": 64,
+  "samples": [
+    {
+      "q": "Solve step by step:\nJanet’s ducks lay 16 eggs per day. She eats three for breakfast every morning an",
+      "gold": "18",
+      "pred": "2",
+      "text": "She eats 2 x $2 = $<<2*2=4>>4 for the food.\nShe eats 2 x $2 = $<<2*2=4>>4 for the food.\nShe eats 2 x $2 = $<<2*2=4>>4 for the food.\nShe eats"
+    },
+    {
+      "q": "Solve step by step:\nA robe takes 2 bolts of blue fiber and half that much white fiber.  How many bol",
+      "gold": "3",
+      "pred": "36",
+      "text": "The number of calories in the first half of the series is 2*3=<<2*3=6>>6.\nThe number of calories in the first half is 3*4=<<3*4=12>>12.\nThe "
+    },
+    {
+      "q": "Solve step by step:\nJosh decides to try flipping a house.  He buys a house for $80,000 and then puts",
+      "gold": "70000",
+      "pred": "20000",
+      "text": "He bought a total of $200,000 + $50,000 = $<<20000+500000=150000>>150,000\nSo he paid for the house so that's $100,000/2=$<<500000/2=20000>>2"
+    }
+  ]
+}

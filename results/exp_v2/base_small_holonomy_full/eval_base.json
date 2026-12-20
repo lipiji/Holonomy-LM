@@ -1,0 +1,23 @@
+{
+  "mode": "base_eval",
+  "arch": "holonomy_full",
+  "params": 57643260,
+  "ckpt": "runs/base_small_holonomy_full/base_latest.pt",
+  "ood_ppls": {
+    "512": 49.309,
+    "1024": 51.428,
+    "2048": 41.427,
+    "4096": 39.903
+  },
+  "avg_think_steps_used": 1.001,
+  "think_depth_high_curv": 1.001,
+  "think_depth_low_curv": 1.001,
+  "curv_driven_think_gap": -0.0,
+  "wilson_curvature_anomaly": {
+    "clean_mean_curvature": 0.13929,
+    "corrupted_mean_curvature": 0.16575,
+    "delta_curvature": 0.02646,
+    "clean_think_depth": 1.0006,
+    "corrupted_think_depth": 1.0006
+  }
+}

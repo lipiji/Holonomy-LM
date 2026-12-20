@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "holonomy_pure",
+  "params": 59006628,
+  "sft_dataset": "sft_mix",
+  "steps": 1500,
+  "val_ce_loss": 3.1846,
+  "val_ppl": 24.158,
+  "val_wilson_curvature": 0.15782,
+  "train_time_s": 1695.71,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "Here is a simple and easy-to-use guide to the topic of the Amazon rainforest:\n\n1. Preheat the beach: The beach is a beautiful and beautiful forest, with a deep, lush green forest.\n2. The park is a bea"
+}

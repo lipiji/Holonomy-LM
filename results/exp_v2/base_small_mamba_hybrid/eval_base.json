@@ -1,0 +1,17 @@
+{
+  "mode": "base_eval",
+  "arch": "mamba_hybrid",
+  "params": 58032048,
+  "ckpt": "runs/base_small_mamba_hybrid/base_latest.pt",
+  "ood_ppls": {
+    "512": 47.903,
+    "1024": 49.926,
+    "2048": 40.516,
+    "4096": 39.17
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {}
+}
