@@ -264,7 +264,7 @@ def main() -> None:
     p.add_argument("--preset", type=str, default="small", choices=["nano", "tiny", "small", "base"])
     p.add_argument("--steps", type=int, default=2000)
     p.add_argument("--batch-size", type=int, default=64)
-    p.add_argument("--lr", type=float, default=1.5e-3)
+    p.add_argument("--lr", type=float, default=8e-4)
     p.add_argument("--wilson-weight", type=float, default=0.01)
     p.add_argument("--ponder-weight", type=float, default=0.05)
     p.add_argument("--eval-batches", type=int, default=8)
@@ -290,7 +290,20 @@ def main() -> None:
             torch.manual_seed(args.seed)
             rng = random.Random(args.seed)
             model = build_model(arch, preset=args.preset, vocab_size=task.vocab_size).to(device)
-            opt = torch.optim.AdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.05)
+            decay_p, no_decay_p = [], []
+            for pname, pval in model.named_parameters():
+                if not pval.requires_grad:
+                    continue
+                if pval.ndim < 2 or "norm" in pname or "bias" in pname or "log_" in pname or "step_scale" in pname or "fb_weight" in pname or "curv_weight" in pname or "anchor_scale" in pname:
+                    no_decay_p.append(pval)
+                else:
+                    decay_p.append(pval)
+            opt = torch.optim.AdamW(
+                [{"params": decay_p, "weight_decay": 0.05}, {"params": no_decay_p, "weight_decay": 0.0}],
+                lr=args.lr,
+                betas=(0.9, 0.95),
+                fused=(device.type == "cuda"),
+            )
             warmup = max(5, args.steps // 15)
             sched = torch.optim.lr_scheduler.LambdaLR(
                 opt,
@@ -302,12 +315,13 @@ def main() -> None:
             for st in range(1, args.steps + 1):
                 inp, tgt = task.sample_batch(args.batch_size, train_len, rng, device)
                 with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
-                    out = model(inp, wilson_weight=args.wilson_weight)
+                    eff_wilson = args.wilson_weight if inp.shape[1] >= 24 else 0.0
+                    out = model(inp, wilson_weight=eff_wilson)
                     logits = out["logits"]
                     ce = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), tgt.reshape(-1), ignore_index=-100)
                     loss = ce
-                    if model.cfg.use_wilson_curvature:
-                        loss = loss + args.wilson_weight * out["wilson_loss"]
+                    if model.cfg.use_wilson_curvature and eff_wilson > 0.0:
+                        loss = loss + eff_wilson * out["wilson_loss"]
                     if model.eq_block is not None:
                         loss = loss + args.ponder_weight * out["ponder_loss"]
                 opt.zero_grad(set_to_none=True)

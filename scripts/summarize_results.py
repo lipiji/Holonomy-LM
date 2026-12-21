@@ -26,11 +26,11 @@ def main() -> None:
         gsm = json.loads(gsm_p.read_text(encoding="utf-8")) if gsm_p.exists() else {}
         sft_rows.append((p.parent.name, d, gsm))
 
-    lines = ["# Holonomy-LM V3 Experimental Comparison Summary\n"]
+    lines = ["# Holonomy-LM V3.5 Experimental Comparison Summary\n"]
 
     if base_rows:
         lines.append("## 1. Base Pretraining Results\n")
-        lines.append("| Run | Arch | Params | tok/s | VRAM (MB) | Wilson (Δ%) | Think (Hi/Lo) | TT-Scale (K=1→6) | OOD PPLs |")
+        lines.append("| Run | Arch | Params | tok/s | VRAM (MB) | Wilson (Δ%) | Think (Hi/Lo) | TT-Scale (K=1→Max) | OOD PPLs |")
         lines.append("| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |")
         for name, d, ev in base_rows:
             ppls = ", ".join(f"L={k}:{v}" for k, v in d.get("val_ppls", {}).items())
@@ -48,8 +48,10 @@ def main() -> None:
                 w_str = f"{w_val:.4f}"
 
             tts = ev.get("test_time_scaling_ppl", {})
-            if tts and "1" in tts and "6" in tts:
-                tt_str = f"{tts['1']['ppl']:.2f}→{tts['6']['ppl']:.2f}"
+            if tts and "1" in tts:
+                k_max = max(tts.keys(), key=lambda z: int(z))
+                k_best = min(tts.keys(), key=lambda z: tts[z]["ppl"])
+                tt_str = f"K1:{tts['1']['ppl']:.2f}→K{k_best}:{tts[k_best]['ppl']:.2f} (K{k_max}:{tts[k_max]['ppl']:.2f})"
             else:
                 tt_str = "—"
 

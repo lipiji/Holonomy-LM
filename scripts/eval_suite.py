@@ -107,7 +107,7 @@ def run_base_eval(args, device: torch.device) -> dict:
         if len(ds_tt) >= 1:
             tt_loader = DataLoader(ds_tt, batch_size=min(args.batch_size, len(ds_tt)), shuffle=False)
             tt_batches = [(x.to(device), y.to(device)) for idx, (x, y) in enumerate(tt_loader) if idx < args.eval_batches]
-            for K_test in (1, 2, 3, 4, 6):
+            for K_test in (1, 2, 3, 4, 6, 8):
                 k_losses, k_steps = [], []
                 for bx, by in tt_batches:
                     with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):

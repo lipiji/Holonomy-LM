@@ -446,18 +446,28 @@ class HolonomyLM(nn.Module):
         top_p: float = 0.9,
         eos_token_id: int | None = None,
         think_steps_override: int | None = None,
+        repetition_penalty: float = 1.0,
     ) -> torch.Tensor:
         self.eval()
         out = self.forward(prompt_ids, return_aux=True, think_steps_override=think_steps_override)
         caches = out["caches"]
         next_logits = out["logits"][:, -1, :]
         generated = [prompt_ids]
+        recent_tokens = prompt_ids.clone()
 
         for _ in range(max_new_tokens):
+            logits_step = next_logits.float().clone()
+            if repetition_penalty > 1.0 + 1e-6:
+                window = recent_tokens[:, -64:]
+                for b in range(logits_step.shape[0]):
+                    uniq = window[b].unique()
+                    vals = logits_step[b, uniq]
+                    logits_step[b, uniq] = torch.where(vals > 0, vals / repetition_penalty, vals * repetition_penalty)
+
             if temperature <= 1e-5:
-                next_tok = next_logits.argmax(dim=-1, keepdim=True)
+                next_tok = logits_step.argmax(dim=-1, keepdim=True)
             else:
-                probs = F.softmax(next_logits / temperature, dim=-1)
+                probs = F.softmax(logits_step / temperature, dim=-1)
                 sorted_p, sorted_idx = torch.sort(probs, descending=True)
                 cum_p = torch.cumsum(sorted_p, dim=-1)
                 mask = cum_p - sorted_p > top_p
@@ -467,6 +477,7 @@ class HolonomyLM(nn.Module):
                 next_tok = sorted_idx.gather(-1, sampled)
 
             generated.append(next_tok)
+            recent_tokens = torch.cat([recent_tokens, next_tok], dim=1)
             if eos_token_id is not None and (next_tok == eos_token_id).all():
                 break
 

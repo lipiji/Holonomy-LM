@@ -171,11 +171,12 @@ class NonAbelianGaugeMixer(nn.Module):
     def _init_alpha_bias(self) -> None:
         with torch.no_grad():
             if self.m_stat > 0 and self.m_hol > 0:
-                b_stat = torch.linspace(1.5, 6.0, self.m_stat)
-                b_hol = torch.linspace(1.5, 6.0, self.m_hol)
+                b_stat = torch.linspace(1.5, 6.5, self.m_stat)
+                # Top holonomy head reaches bias=7.5 (alpha=0.99945, half-life >1250 toks) for non-dissipative group state!
+                b_hol = torch.linspace(1.5, 7.5, self.m_hol)
                 self.alpha_proj.bias.copy_(torch.cat([b_stat, b_hol], dim=0))
             else:
-                self.alpha_proj.bias.copy_(torch.linspace(1.5, 6.0, self.n_heads))
+                self.alpha_proj.bias.copy_(torch.linspace(1.5, 6.5, self.n_heads))
 
     def _init_gauge_weights(self) -> None:
         if self.gauge_proj is not None:
@@ -183,7 +184,12 @@ class NonAbelianGaugeMixer(nn.Module):
             nn.init.zeros_(self.gauge_proj.bias)
         if self.rot_gate_proj is not None:
             nn.init.normal_(self.rot_gate_proj.weight, std=0.02)
-            nn.init.constant_(self.rot_gate_proj.bias, -2.0)  # sigmoid(-2) ~ 0.12: sparse operator gate!
+            # Spectrum from ultra-sparse (-2.5, eta=0.076) to agile algebraic head (-0.5, eta=0.38)!
+            with torch.no_grad():
+                if self.m_hol > 1:
+                    self.rot_gate_proj.bias.copy_(torch.linspace(-2.5, -0.5, self.m_hol))
+                else:
+                    self.rot_gate_proj.bias.fill_(-1.5)
 
     def _init_macro_weights(self) -> None:
         if self.macro_down is not None:
@@ -435,6 +441,7 @@ class CurvatureGuidedEquilibriumBlock(nn.Module):
         self.register_buffer("kappa_ema_mean", torch.tensor(-3.0, dtype=torch.float32))
         self.register_buffer("kappa_ema_std", torch.tensor(0.5, dtype=torch.float32))
         self.register_buffer("kappa_ema_steps", torch.tensor(0, dtype=torch.long))
+        self.register_buffer("train_call_cnt", torch.tensor(0, dtype=torch.long), persistent=False)
 
     def _one_relax_step(
         self,
@@ -460,7 +467,17 @@ class CurvatureGuidedEquilibriumBlock(nn.Module):
         n_steps_override: int | None = None,
     ) -> tuple[torch.Tensor, dict]:
         B, T, D = x.shape
-        K = max(1, int(n_steps_override if n_steps_override is not None else self.n_think_steps))
+        if n_steps_override is not None:
+            K = max(1, int(n_steps_override))
+        elif self.training and self.n_think_steps >= 2:
+            # Deterministic DDP-lockstep depth schedule: 75% K=n_think_steps (3), 25% K=n_think_steps+2 (5)
+            # Exposes deeper relaxation steps during training so test-time K=4..8 scales smoothly!
+            cnt = int(self.train_call_cnt.item())
+            K = self.n_think_steps + 2 if (cnt % 4 == 3) else self.n_think_steps
+            with torch.no_grad():
+                self.train_call_cnt.add_(1)
+        else:
+            K = max(1, int(self.n_think_steps))
         fn = ffn_fn if ffn_fn is not None else self.fallback_ffn
         assert fn is not None, "CurvatureGuidedEquilibriumBlock requires ffn_fn when use_external_ffn=True"
 
@@ -504,9 +521,13 @@ class CurvatureGuidedEquilibriumBlock(nn.Module):
         out_acc = torch.zeros_like(x, dtype=torch.float32)
         expected_steps = x.new_zeros(B, T, dtype=torch.float32)
 
+        last_step_delta = x.new_zeros((), dtype=torch.float32)
         for s in range(K):
             delta = self._one_relax_step(x_cur, x_anchor, fn)
-            x_cur = x_cur + scale * delta
+            step_upd = scale * delta
+            x_cur = x_cur + step_upd
+            if s == K - 1:
+                last_step_delta = step_upd.float().pow(2).mean()
 
             if s < K - 1:
                 h_gate = self.norm_cur(x_cur)
@@ -521,9 +542,11 @@ class CurvatureGuidedEquilibriumBlock(nn.Module):
             out_acc = out_acc + p_s.unsqueeze(-1) * x_cur.float()
             expected_steps = expected_steps + (s + 1) * p_s
 
-        # Non-collapsing Target-Budget Quadratic Loss! (Global min at target_s, penalizes 1.0 collapse!)
+        # Non-collapsing Target-Budget Quadratic Loss + Banach Fixed-Point Contraction Penalty!
         target_s = min(self.target_think_steps, float(K))
-        ponder_loss = (expected_steps.mean() - target_s).pow(2)
+        anchor_energy = x_anchor.detach().float().pow(2).mean().clamp_min(1e-4)
+        contract_loss = last_step_delta / anchor_energy
+        ponder_loss = (expected_steps.mean() - target_s).pow(2) + 0.05 * contract_loss
 
         with torch.no_grad():
             mean_depth = float(expected_steps.mean().item())
