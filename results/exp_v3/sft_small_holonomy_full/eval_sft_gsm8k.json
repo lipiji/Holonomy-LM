@@ -1,0 +1,53 @@
+{
+  "mode": "sft_eval",
+  "arch": "holonomy_full",
+  "params": 57506560,
+  "ckpt": "runs/sft_small_holonomy_full/sft_latest.pt",
+  "sft_dataset": "gsm8k",
+  "val_ce_loss": 1.6596,
+  "val_ppl": 5.257,
+  "numeric_exact_match_pct": 1.56,
+  "num_gen_evaluated": 64,
+  "test_time_scaling_ppl": {
+    "1": {
+      "ppl": 5.278,
+      "avg_steps": 1.0
+    },
+    "2": {
+      "ppl": 5.264,
+      "avg_steps": 1.53
+    },
+    "3": {
+      "ppl": 5.257,
+      "avg_steps": 1.905
+    },
+    "4": {
+      "ppl": 5.258,
+      "avg_steps": 2.2
+    },
+    "6": {
+      "ppl": 5.265,
+      "avg_steps": 2.652
+    }
+  },
+  "samples": [
+    {
+      "q": "Solve step by step:\nJanet’s ducks lay 16 eggs per day. She eats three for breakfast every morning an",
+      "gold": "18",
+      "pred": "2",
+      "text": "Janet’s ducks lay 16 eggs per day * 2 = <<16*2=32>>32 eggs per day.\nShe eats 2 eggs per day * 2 = <<2*2=4>>4 eggs per day.\nShe eats 2 eggs p"
+    },
+    {
+      "q": "Solve step by step:\nA robe takes 2 bolts of blue fiber and half that much white fiber.  How many bol",
+      "gold": "3",
+      "pred": "8",
+      "text": "The total number of sides of the two sides is 2 * 2 = <<2*2=4>>4.\nSo, it takes 2 + 4 = <<2+4=8>>8.\n#### 8"
+    },
+    {
+      "q": "Solve step by step:\nJosh decides to try flipping a house.  He buys a house for $80,000 and then puts",
+      "gold": "70000",
+      "pred": "80000",
+      "text": "He bought a house for $80,000 and then sold it for $80,000 so he made $80,000 for $80,000 = $<<80000000=200000>>200,000\nHe made $200,000 for"
+    }
+  ]
+}

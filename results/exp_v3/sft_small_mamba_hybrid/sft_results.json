@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "mamba_hybrid",
+  "params": 57245616,
+  "sft_dataset": "sft_mix",
+  "steps": 1500,
+  "val_ce_loss": 2.912,
+  "val_ppl": 18.394,
+  "val_wilson_curvature": 0.0,
+  "train_time_s": 629.23,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "Here is a crossword puzzle using the following steps:\n\n1. **A list of the most important species of the Amazon Rainforest:** The first step in creating a crossword puzzle is to create a crossword puzz"
+}

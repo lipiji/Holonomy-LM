@@ -1,0 +1,53 @@
+{
+  "mode": "sft_eval",
+  "arch": "holonomy_pure",
+  "params": 57928532,
+  "ckpt": "runs/sft_small_holonomy_pure/sft_latest.pt",
+  "sft_dataset": "gsm8k",
+  "val_ce_loss": 1.9583,
+  "val_ppl": 7.087,
+  "numeric_exact_match_pct": 1.56,
+  "num_gen_evaluated": 64,
+  "test_time_scaling_ppl": {
+    "1": {
+      "ppl": 7.1,
+      "avg_steps": 1.0
+    },
+    "2": {
+      "ppl": 7.088,
+      "avg_steps": 1.494
+    },
+    "3": {
+      "ppl": 7.087,
+      "avg_steps": 1.884
+    },
+    "4": {
+      "ppl": 7.09,
+      "avg_steps": 2.226
+    },
+    "6": {
+      "ppl": 7.109,
+      "avg_steps": 2.828
+    }
+  },
+  "samples": [
+    {
+      "q": "Solve step by step:\nJanet’s ducks lay 16 eggs per day. She eats three for breakfast every morning an",
+      "gold": "18",
+      "pred": "70",
+      "text": "She sells the chickens for a total of 2*12 = <<2*12=24>>24 eggs\nShe sells the eggs for a total of 24*2 = <<24*2=48>>48 eggs\nShe sells the eg"
+    },
+    {
+      "q": "Solve step by step:\nA robe takes 2 bolts of blue fiber and half that much white fiber.  How many bol",
+      "gold": "3",
+      "pred": "24",
+      "text": "The total number of electrons in the two sets of electrons is 2*3=<<2*3=6>>6\nThe total number of electrons in the two sets of electrons is 6"
+    },
+    {
+      "q": "Solve step by step:\nJosh decides to try flipping a house.  He buys a house for $80,000 and then puts",
+      "gold": "70000",
+      "pred": "1250",
+      "text": "He bought a house for $80,000 so he made a profit of 200,000*.2=$<<20000*.2=2000>>2000\nSo he made a profit of 2000-2000=$<<2000-2000=1250>>1"
+    }
+  ]
+}

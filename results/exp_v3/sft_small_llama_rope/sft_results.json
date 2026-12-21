@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "llama_rope",
+  "params": 57745920,
+  "sft_dataset": "sft_mix",
+  "steps": 1500,
+  "val_ce_loss": 2.9436,
+  "val_ppl": 18.983,
+  "val_wilson_curvature": 0.0,
+  "train_time_s": 508.19,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "The Amazon rainforest is a complex and complex ecosystem that is a complex ecosystem that is essential for the survival of our planet. Here are some of the key features of the Amazon rainforest:\n\n1. *"
+}

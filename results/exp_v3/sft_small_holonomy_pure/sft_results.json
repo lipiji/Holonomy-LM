@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "holonomy_pure",
+  "params": 57928532,
+  "sft_dataset": "sft_mix",
+  "steps": 1500,
+  "val_ce_loss": 3.0973,
+  "val_ppl": 22.137,
+  "val_wilson_curvature": 0.03397,
+  "train_time_s": 1943.14,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "The forest in the Amazon rainforest is a beautiful forest that is rich in natural habitats and natural habitats. It is a beautiful forest with a rich history and a vibrant landscape. The forest is a b"
+}

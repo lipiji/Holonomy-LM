@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "holonomy_full",
+  "params": 57506560,
+  "sft_dataset": "sft_mix",
+  "steps": 1500,
+  "val_ce_loss": 2.8996,
+  "val_ppl": 18.166,
+  "val_wilson_curvature": 0.05311,
+  "train_time_s": 1708.94,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "Here is a crossword puzzle that can be used to create a crossword puzzle using the following steps:\n\n1. Create a crossword puzzle using the following steps:\n\n1. Create a crossword puzzle using the fol"
+}

@@ -1,0 +1,18 @@
+{
+  "mode": "base_eval",
+  "arch": "deltanet_hybrid",
+  "params": 57282552,
+  "ckpt": "runs/base_small_deltanet_hybrid/base_latest.pt",
+  "ood_ppls": {
+    "512": 48.38,
+    "1024": 50.188,
+    "2048": 40.903,
+    "4096": 39.296
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {}
+}
