@@ -1,0 +1,1034 @@
+{
+  "device": "cuda",
+  "max_new_tokens": 140,
+  "rep_penalty": 1.15,
+  "models": {
+    "sft_small_deltanet_hybrid": {
+      "arch": "deltanet_hybrid",
+      "stage": "sft",
+      "params": 57282552,
+      "d_ff": 1856,
+      "overall_kw_hits": "4/25",
+      "overall_kw_pct": 16.0,
+      "long_ctx_kw_hits": "0/4",
+      "mean_ref_ppl": 60.885
+    },
+    "sft_small_holonomy_full": {
+      "arch": "holonomy_full",
+      "stage": "sft",
+      "params": 57506560,
+      "d_ff": 1792,
+      "overall_kw_hits": "4/25",
+      "overall_kw_pct": 16.0,
+      "long_ctx_kw_hits": "0/4",
+      "mean_ref_ppl": 51.801
+    },
+    "sft_small_holonomy_pure": {
+      "arch": "holonomy_pure",
+      "stage": "sft",
+      "params": 57928532,
+      "d_ff": 1792,
+      "overall_kw_hits": "5/25",
+      "overall_kw_pct": 20.0,
+      "long_ctx_kw_hits": "0/4",
+      "mean_ref_ppl": 103.766
+    },
+    "sft_small_llama_rope": {
+      "arch": "llama_rope",
+      "stage": "sft",
+      "params": 57745920,
+      "d_ff": 1920,
+      "overall_kw_hits": "3/25",
+      "overall_kw_pct": 12.0,
+      "long_ctx_kw_hits": "0/4",
+      "mean_ref_ppl": 81.408
+    },
+    "sft_small_mamba_hybrid": {
+      "arch": "mamba_hybrid",
+      "stage": "sft",
+      "params": 57245616,
+      "d_ff": 1856,
+      "overall_kw_hits": "1/25",
+      "overall_kw_pct": 4.0,
+      "long_ctx_kw_hits": "0/4",
+      "mean_ref_ppl": 56.906
+    }
+  },
+  "cases": [
+    {
+      "id": "code_palindrome",
+      "category": "1. Code Generation & Debugging",
+      "title": "Python Function: Palindrome Checker",
+      "instruction": "Write a Python function `is_palindrome(text)` that checks whether a string reads the same forwards and backwards, ignoring spaces and capitalization. Include a short example.",
+      "input_preview": "",
+      "expected_keywords": [
+        "def is_palindrome",
+        "return"
+      ],
+      "reference_answer": "def is_palindrome(text: str) -> bool:\n    cleaned = ''.join(ch.lower() for ch in text if ch.isalnum())\n    return cleaned == cleaned[::-1]",
+      "outputs": {
+        "sft_small_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 41,
+          "response": "def check_string(s):\n    if s == s[::-1]:\n        return True\n    else:\n        return False",
+          "kw_hits": "1/2",
+          "ref_ppl": 4.414,
+          "avg_think_steps": 0.0,
+          "gen_ms": 3701.3
+        },
+        "sft_small_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 41,
+          "response": "def is_palindrome(text):\n    # Create an empty list to store the reversed strings\n    reversed = text[::-1]\n\n    # Check if the reversed string contains any longer characters\n    if text == reversed:\n        return True\n    else:\n        return False",
+          "kw_hits": "2/2",
+          "ref_ppl": 4.564,
+          "avg_think_steps": 1.943,
+          "gen_ms": 4306.3
+        },
+        "sft_small_holonomy_pure": {
+          "arch": "holonomy_pure",
+          "prompt_tokens": 41,
+          "response": "def is_palindrome(s):\n    # Create an empty list to store the characters\n    s = ''.join([i for i in range(0, len(s) + 1))]\n    return s\n\n# Driver code\ns = \"the\"\nprint(is_palindrome(s))",
+          "kw_hits": "2/2",
+          "ref_ppl": 5.907,
+          "avg_think_steps": 1.587,
+          "gen_ms": 3307.0
+        },
+        "sft_small_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 41,
+          "response": "def is_palindrome(text):\n    return text == text[::-1]",
+          "kw_hits": "2/2",
+          "ref_ppl": 4.849,
+          "avg_think_steps": 0.0,
+          "gen_ms": 254.8
+        },
+        "sft_small_mamba_hybrid": {
+          "arch": "mamba_hybrid",
+          "prompt_tokens": 41,
+          "response": "def check_palindrome(text):\n    # Create an empty dictionary to store the characters of each character\n    char_count = {}\n\n    # Iterate through each character in the string\n    for char in text:\n        if char.isalpha():\n            char_count[char] += 1\n        else:\n            char_count[char] = 1\n\n    # Return the list of characters\n    return char_count",
+          "kw_hits": "1/2",
+          "ref_ppl": 5.507,
+          "avg_think_steps": 0.0,
+          "gen_ms": 3318.8
+        }
+      }
+    },
+    {
+      "id": "code_bugfix",
+      "category": "1. Code Generation & Debugging",
+      "title": "Python Debugging: Off-by-One Loop",
+      "instruction": "Find and fix the bug in the following Python function, and explain why it fails.",
+      "input_preview": "def sum_list(nums):\n    total = 0\n    for i in range(1, len(nums)):\n        total += nums[i]\n    return total",
+      "expected_keywords": [
+        "0",
+        "range(len"
+      ],
+      "reference_answer": "The loop starts at index 1 instead of 0, skipping the first element nums[0]. Fix: use `for i in range(len(nums)):` or `for x in nums:`.",
+      "outputs": {
+        "sft_small_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 79,
+          "response": "def sum_list(nums):\n    total = 0\n    for num in nums:\n        total += num\n    return total / len(nums)",
+          "kw_hits": "1/2",
+          "ref_ppl": 57.585,
+          "avg_think_steps": 0.0,
+          "gen_ms": 1113.1
+        },
+        "sft_small_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 79,
+          "response": "def sum_list(nums):\n    total = 0\n    for num in nums:\n        total += num\n    return total",
+          "kw_hits": "1/2",
+          "ref_ppl": 42.168,
+          "avg_think_steps": 1.904,
+          "gen_ms": 1561.9
+        },
+        "sft_small_holonomy_pure": {
+          "arch": "holonomy_pure",
+          "prompt_tokens": 79,
+          "response": "def find_sum_of_list(nums):\n    result = 0\n    for num in nums:\n        result += nums[0] + nums[1]\n    return result",
+          "kw_hits": "1/2",
+          "ref_ppl": 45.102,
+          "avg_think_steps": 1.79,
+          "gen_ms": 2546.4
+        },
+        "sft_small_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 79,
+          "response": "def sum_list(nums):\n    \"\"\"\n    Calculates the sum of all the numbers in the given list.\n\n    Parameters:\n    nums (int i = 0, len(nums) - 1)\n    \n    Returns:\n        total: The sum of all the numbers in the given list.\n    \"\"\"\n    return total",
+          "kw_hits": "1/2",
+          "ref_ppl": 45.735,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2121.4
+        },
+        "sft_small_mamba_hybrid": {
+          "arch": "mamba_hybrid",
+          "prompt_tokens": 79,
+          "response": "def sum_list(nums):\n    \"\"\"\n    Calculates the sum of all numbers in a list.\n    \n    Args:\n        nums (list): The list to be sorted.\n        total += nums[nums])\n\n    return total",
+          "kw_hits": "0/2",
+          "ref_ppl": 36.245,
+          "avg_think_steps": 0.0,
+          "gen_ms": 1973.4
+        }
+      }
+    },
+    {
+      "id": "code_trace",
+      "category": "1. Code Generation & Debugging",
+      "title": "Python Variable State Execution Trace",
+      "instruction": "Trace the following Python code step by step and give the exact final printed values of x and y.",
+      "input_preview": "x = 5\ny = 12\nx, y = y, x + y\nx = x * 2\nprint(x, y)",
+      "expected_keywords": [
+        "24",
+        "17"
+      ],
+      "reference_answer": "After `x, y = y, x + y`, x = 12 and y = 17. After `x = x * 2`, x = 24. Final output: 24 17.",
+      "outputs": {
+        "sft_small_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 60,
+          "response": "def print_for_new_values(x):\n    for i in range(1, x+1):\n        print(i)\n\nprint_for_new_values(5) # Output: [0, 1, 2, 3, 4, 5]",
+          "kw_hits": "0/2",
+          "ref_ppl": 31.97,
+          "avg_think_steps": 0.0,
+          "gen_ms": 1578.8
+        },
+        "sft_small_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 60,
+          "response": "x = 6\ny = 10\n\nprint(x, y)",
+          "kw_hits": "0/2",
+          "ref_ppl": 25.647,
+          "avg_think_steps": 1.829,
+          "gen_ms": 458.0
+        },
+        "sft_small_holonomy_pure": {
+          "arch": "holonomy_pure",
+          "prompt_tokens": 60,
+          "response": "The sum of x and y is: 10.",
+          "kw_hits": "0/2",
+          "ref_ppl": 37.11,
+          "avg_think_steps": 1.632,
+          "gen_ms": 666.7
+        },
+        "sft_small_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 60,
+          "response": "x = 5\nx = 15\ny = 10\n\n# Output\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15\n# x = 15",
+          "kw_hits": "0/2",
+          "ref_ppl": 31.613,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2529.1
+        },
+        "sft_small_mamba_hybrid": {
+          "arch": "mamba_hybrid",
+          "prompt_tokens": 60,
+          "response": "x = 5\ny = 10\nprint(x, y)",
+          "kw_hits": "0/2",
+          "ref_ppl": 27.358,
+          "avg_think_steps": 0.0,
+          "gen_ms": 211.6
+        }
+      }
+    },
+    {
+      "id": "math_bakery",
+      "category": "2. Multi-Step Math & Logic",
+      "title": "Multi-Step Arithmetic Word Problem",
+      "instruction": "Solve step by step:\nA bakery makes 24 croissants per hour. It bakes for 3 hours, sells 50 croissants, and packs the remaining croissants into boxes of 2. How many boxes are filled?",
+      "input_preview": "",
+      "expected_keywords": [
+        "11"
+      ],
+      "reference_answer": "Total baked = 24 * 3 = 72. Remaining = 72 - 50 = 22. Boxes = 22 / 2 = 11.\n#### 11",
+      "outputs": {
+        "sft_small_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 52,
+          "response": "The total number of croissants is 24 x 4 = <<24*4=72>>72\nThere are 48 - 72 = <<48-72=12>>12 boxes left to be filled.\n#### 12",
+          "kw_hits": "0/1",
+          "ref_ppl": 46.822,
+          "avg_think_steps": 0.0,
+          "gen_ms": 1348.3
+        },
+        "sft_small_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 52,
+          "response": "The total number of croissants is 24/2 = <<24/2=12>>12.\nSo in total, it bakes 12+5 = <<12+5=15>>15 hours.\n#### 15",
+          "kw_hits": "0/1",
+          "ref_ppl": 45.185,
+          "avg_think_steps": 1.857,
+          "gen_ms": 1965.0
+        },
+        "sft_small_holonomy_pure": {
+          "arch": "holonomy_pure",
+          "prompt_tokens": 52,
+          "response": "The store stores 1/2*30 = <<1/2*30=5>>5 bags of lollipops.\nSo in total, there are 15+4 = <<15+4=16>>16 boxes of lollipops.\n#### 16",
+          "kw_hits": "0/1",
+          "ref_ppl": 54.839,
+          "avg_think_steps": 1.728,
+          "gen_ms": 2525.5
+        },
+        "sft_small_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 52,
+          "response": "The total number of mariees is 24/2 = <<24/2=12>>12 mariees\nThere are 24-3 = <<24-3=18>>18 mariees\n#### 18",
+          "kw_hits": "0/1",
+          "ref_ppl": 38.863,
+          "avg_think_steps": 0.0,
+          "gen_ms": 1056.3
+        },
+        "sft_small_mamba_hybrid": {
+          "arch": "mamba_hybrid",
+          "prompt_tokens": 52,
+          "response": "The total number of croissants is 4*60 = <<4*60=120>>120\nThe total number of croissants in the table is 120+120 = <<120+120=240>>240\n#### 240",
+          "kw_hits": "0/1",
+          "ref_ppl": 50.41,
+          "avg_think_steps": 0.0,
+          "gen_ms": 1134.2
+        }
+      }
+    },
+    {
+      "id": "logic_order",
+      "category": "2. Multi-Step Math & Logic",
+      "title": "Transitive Relational Deduction",
+      "instruction": "Alice is taller than Bob. Bob is taller than Carol. David is taller than Alice. Who is the shortest and who is the tallest? Show the full ranking from shortest to tallest.",
+      "input_preview": "",
+      "expected_keywords": [
+        "Carol",
+        "David"
+      ],
+      "reference_answer": "Shortest: Carol. Tallest: David. Ranking from shortest to tallest: Carol < Bob < Alice < David.",
+      "outputs": {
+        "sft_small_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 41,
+          "response": "John is smaller than Jack, so he is more than just a single person. He is also known for his strong, boldness and determination to reach the top of the world. The distance between the two is the longest, which is approximately 3 miles (3 miles) long.\n\nJohn is taller than Bob because 2 x 1/2 = 4.\nHe is more than just a single person because 5 - 1 = <<5-1=4>>4.\nHis strong and strong are both tall and powerful because they have a wide range of colors, including blue, green, and blue.\n#### 4",
+          "kw_hits": "0/2",
+          "ref_ppl": 395.67,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2852.9
+        },
+        "sft_small_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 41,
+          "response": "The smallest of John's tallest, Jack is taller than Bob.",
+          "kw_hits": "0/2",
+          "ref_ppl": 270.347,
+          "avg_think_steps": 2.092,
+          "gen_ms": 647.3
+        },
+        "sft_small_holonomy_pure": {
+          "arch": "holonomy_pure",
+          "prompt_tokens": 41,
+          "response": "John is a perfect square, with a height of 2 feet. He is tall and weighs 1/2 as many feet as he is in his right hand. The average length of his triangle is 4 inches long because 3 x 2 = <<3*2=6>>6\nThe longest distance from the first point is 6 feet because 8 - 5 = <<8-5=4>>4\nThe longest distance between him and his friend is 4 feet tall because 4 + 4 + 7 + 4 = <<4+4+4+7=20>>20\nHe has a total of 20 feet because 2 x 10 = <<2*10=20>>20\n#### 20",
+          "kw_hits": "0/2",
+          "ref_ppl": 942.385,
+          "avg_think_steps": 1.941,
+          "gen_ms": 5793.5
+        },
+        "sft_small_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 41,
+          "response": "The longest of John's three is a tall, dark brown, and beautiful brown. The longest is the longest and most famous, with a height of 6 inches. The longest is the longest, with a height of 6 inches. The longest is the longest, with a height of 6 inches.\n\nThe longest is the longest, with a height of 6 inches. The length of the longest is 4 inches. The longest is the longest, with a height of 6 inches. The longest is the longest, with a height of 6 inches. The longest is the longest, with a height of 6 inches.\n\nThe longest is the longest, with a height of 6 inches. The longest is",
+          "kw_hits": "0/2",
+          "ref_ppl": 367.382,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2955.5
+        },
+        "sft_small_mamba_hybrid": {
+          "arch": "mamba_hybrid",
+          "prompt_tokens": 41,
+          "response": "The closest of Bob is the smallest of Bob. I'm a little older than Jack, so I can see how much you have been in the distance.\n\nFirst, let's say you're the shortest of Bob:\n1. Jack is the longest of Bob: 2. Jack is the longest of Bob: 3. Jack is the longest of Bob: 4. Jack is the smallest of Bob: 5. Jack is the longest of Bob: 8. Jack is the longest of Bob: 6. Jack is the longest of Bob: 8. Jack is the longest of Bob: 8. Jack is the longest of Bob: 8. Jack is the longest of Bob: 8. Jack is",
+          "kw_hits": "0/2",
+          "ref_ppl": 338.757,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2221.4
+        }
+      }
+    },
+    {
+      "id": "logic_syllogism",
+      "category": "2. Multi-Step Math & Logic",
+      "title": "Deductive Syllogism",
+      "instruction": "All servers in Cluster B run Linux. Every Linux machine in the lab uses SSH keys for login. Server-9 is in Cluster B. Does Server-9 use SSH keys? Explain concisely.",
+      "input_preview": "",
+      "expected_keywords": [
+        "Yes",
+        "Linux"
+      ],
+      "reference_answer": "Yes. Because Server-9 is in Cluster B, it runs Linux, and since every Linux machine uses SSH keys, Server-9 uses SSH keys.",
+      "outputs": {
+        "sft_small_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 44,
+          "response": "To optimize your database, you can use a combination of SQL and SQL to manage your database. Here are some steps that could be taken:\n\n1. **SQL:** The first step in the database is to store the data in a database. This will help you save the data in a secure manner.\n\n2. **SQL:** The first step in the database is to store the data in a database. This can include the following steps:\n\n1. **SQL:** The first step in the database is to store the data in a database. This will help you save the data in a secure manner.\n\n2. **SQL:** The second step is",
+          "kw_hits": "0/2",
+          "ref_ppl": 19.948,
+          "avg_think_steps": 0.0,
+          "gen_ms": 3682.1
+        },
+        "sft_small_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 44,
+          "response": "The server-9 server-9 uses Siri's password and has a username, password, and password that can be used to connect to your computer. The server-9 uses Microsoft's password and has a password for the user.",
+          "kw_hits": "0/2",
+          "ref_ppl": 21.13,
+          "avg_think_steps": 2.06,
+          "gen_ms": 1754.9
+        },
+        "sft_small_holonomy_pure": {
+          "arch": "holonomy_pure",
+          "prompt_tokens": 44,
+          "response": "One example of a server-side language that can be used to access the network from scratch is the Microsoft Windows operating system. This is a popular operating system for running and maintaining the operating system. It has a large number of operating systems, including Windows 8, Windows 10, and Windows 11. The operating system uses it as an interface for the computer's memory, which can be used to run the system on the same server.\n\nOne of the most common ways to use the internet is in the development process. Here are some steps you could follow:\n\n1. Use a virtual assistant or a virtual assistant to connect with your computer. This includes a password that is easy to navigate,",
+          "kw_hits": "0/2",
+          "ref_ppl": 105.023,
+          "avg_think_steps": 1.696,
+          "gen_ms": 6392.6
+        },
+        "sft_small_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 44,
+          "response": "Here are some steps to follow when you need a password:\n\n1. **Data and Data:** The first step in creating a password is to create a database that stores the data, which is then stored on the server's website. This can be done by using the `data` library of your computer or web browser.\n\n2. **Data and Data:** The second step in creating a password is to use the `data` library of your computer. This will allow you to create a database that stores the data, which is then stored on the server's website.\n\n3. **Data and Data:** The first step in creating a password is to create a",
+          "kw_hits": "0/2",
+          "ref_ppl": 24.009,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2548.6
+        },
+        "sft_small_mamba_hybrid": {
+          "arch": "mamba_hybrid",
+          "prompt_tokens": 44,
+          "response": "Here are some common types of server-based systems that can be used to store and manage files:\n\n1. Networking: This is a type of server-based system that allows users to access the files from anywhere with a single file or network. It is used by the server-based system for data analysis, data analysis, and other applications.\n\n2. Networking: This is a type of server-based system that can be used to store and manage files in a database. It is used by the server-based system for data analysis and data analysis.\n\n3. Networking: This is a type of server-based system that allows users to access and share",
+          "kw_hits": "0/2",
+          "ref_ppl": 22.234,
+          "avg_think_steps": 0.0,
+          "gen_ms": 1674.5
+        }
+      }
+    },
+    {
+      "id": "long_code_state",
+      "category": "3. Long-Context (>2K OOD) State Tracking",
+      "title": "2.4K-Token Python Module Dynamic Variable Tracking",
+      "instruction": "Read the entire Python module carefully. Tracking all swaps and reassignments, what are the final values of PRIMARY_PORT and BACKUP_PORT?",
+      "input_preview": "# Production Telemetry & Routing Service Module\nimport math\nimport time\nfrom typing import Dict, List, Optional\n\nPRIMARY_PORT = 8000\nBACKUP_PORT = 9000\nRETRY_LIMIT = 3\n\ndef compute_moving_average_1(values: List[float], window: int = 3) -> List[float]:\n    \"\"\"Compute sliding movin\n... [total 8585 chars]",
+      "expected_keywords": [
+        "8443",
+        "9443"
+      ],
+      "reference_answer": "After all migration phases, PRIMARY_PORT = 8443 and BACKUP_PORT = 9443.",
+      "outputs": {
+        "sft_small_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 3535,
+          "response": "def compute_moving_average_22(values):\n    \"\"\"Compute the current state of a given list of operations\"\"\"\n    # Initialize the current state of the list\n    current_state = 0\n    current_state = 0\n\n    # Iterate through each element in the current state\n    for val in data:\n        if val > current_state:\n            current_state = current_state[val]\n        else:",
+          "kw_hits": "0/2",
+          "ref_ppl": 105.902,
+          "avg_think_steps": 0.0,
+          "gen_ms": 3645.3
+        },
+        "sft_small_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 3535,
+          "response": "def compute_save_average_22(values):\n    \"\"\"Calculate the sum of all the values in a list\"\"\"\n    for value in values:\n        min = value * value\n    return (min, min)\n\nif __name__ == '__main__':\n    data = [1, 2, 3, 4, 5]\n    print(compute_save_average_22(values))",
+          "kw_hits": "0/2",
+          "ref_ppl": 89.644,
+          "avg_think_steps": 1.707,
+          "gen_ms": 5339.6
+        },
+        "sft_small_holonomy_pure": {
+          "arch": "holonomy_pure",
+          "prompt_tokens": 3535,
+          "response": "def get_median(data):\n    \"\"\"\n    This function takes in a data structure and returns the index of the item from the given list\n    \"\"\"\n\n    if len(data) < 0:\n        return None\n\n    left = []\n    right = [x for x in data[1:] if x > 0]\n    right = [x for x in data if x == pivot]\n    return [x for x in data if x < pivot]",
+          "kw_hits": "0/2",
+          "ref_ppl": 364.824,
+          "avg_think_steps": 1.79,
+          "gen_ms": 5488.8
+        },
+        "sft_small_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 3535,
+          "response": "def get_size = 0.get_list = float(len(minutes=0.pop()[0.pop_value[0.index.val = min_1.set_countsorted_len_1.pop = set_2 = sorted(map = [int: int in the index = 0.append((xlen(get_list)",
+          "kw_hits": "0/2",
+          "ref_ppl": 2393.044,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2562.8
+        },
+        "sft_small_mamba_hybrid": {
+          "arch": "mamba_hybrid",
+          "prompt_tokens": 3535,
+          "response": "def compute_rates_of_prices(values, values):\n    \"\"\"Calculate the mean of all elements in a list\"\"\"\n    for i in range(len(values)):\n        for j in range(len(values[i])):\n            if values[j] > values[j]:\n                return True\n            else:\n                return False",
+          "kw_hits": "0/2",
+          "ref_ppl": 224.36,
+          "avg_think_steps": 0.0,
+          "gen_ms": 3401.9
+        }
+      }
+    },
+    {
+      "id": "long_prose_update",
+      "category": "3. Long-Context (>2K OOD) State Tracking",
+      "title": "2.5K-Token Engineering Log Dynamic Fact Tracking",
+      "instruction": "Based on the full chronological log above, who is the CURRENT Lead Engineer of Project Atlas and what is its CURRENT primary deployment region?",
+      "input_preview": "PROJECT ATLAS — CHRONOLOGICAL ENGINEERING LOG\nWeek 1: Project Atlas launched with Dr. Maya Patel appointed as Lead Engineer. Initial production cluster was provisioned in region us-east with 32 compute nodes.\n\nWeek 2: Conducted security audit of internal RPC certificates and rota\n... [total 9274 chars]",
+      "expected_keywords": [
+        "Kenji Sato",
+        "eu-central"
+      ],
+      "reference_answer": "The current Lead Engineer is Dr. Kenji Sato and the current deployment region is eu-central.",
+      "outputs": {
+        "sft_small_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 1726,
+          "response": "Week 45: Test for implementation of a new system for implementing the network's performance testing to reduce memory copies during training.\n\nWeek 35: Test for implementation of a new system for delivery runbooks, including the use of virtual assistants or virtual assistants, and team members to improve efficiency and effectiveness in the process.",
+          "kw_hits": "0/2",
+          "ref_ppl": 218.907,
+          "avg_think_steps": 0.0,
+          "gen_ms": 1753.3
+        },
+        "sft_small_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 1726,
+          "response": "The number of tasks in the network that were previously completed is $40 to complete.",
+          "kw_hits": "0/2",
+          "ref_ppl": 188.477,
+          "avg_think_steps": 1.924,
+          "gen_ms": 1783.3
+        },
+        "sft_small_holonomy_pure": {
+          "arch": "holonomy_pure",
+          "prompt_tokens": 1726,
+          "response": "21-35: The first step in implementing this strategy is to ensure that all the remaining parts of the network are updated with new data.\n\n22-36: In summary, the final phase of the delivery process is a total of 2*10 = <<2*10=20>>20 steps.\n\nIn summary, the second stage of the development of a single-use dataset for the first time is the first step in implementing this strategy.",
+          "kw_hits": "0/2",
+          "ref_ppl": 484.971,
+          "avg_think_steps": 1.767,
+          "gen_ms": 4005.8
+        },
+        "sft_small_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 1726,
+          "response": "#### 24\n\n\n\n\n\n\n\nThis is a process to date with the development of the system. The first step-up\n\n# -cope testing and the finalization.\n\n# version 2/O usage.\n\nimport time\n\n\n\nfrom datetime.",
+          "kw_hits": "0/2",
+          "ref_ppl": 801.793,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2978.0
+        },
+        "sft_small_mamba_hybrid": {
+          "arch": "mamba_hybrid",
+          "prompt_tokens": 1726,
+          "response": "In summary, the final security audit of internal Unicorn Center, including its main source code, is updated to cover all available data.",
+          "kw_hits": "0/2",
+          "ref_ppl": 295.563,
+          "avg_think_steps": 0.0,
+          "gen_ms": 514.2
+        }
+      }
+    },
+    {
+      "id": "inst_bullets",
+      "category": "4. Instruction Following & Formatting",
+      "title": "3-Bullet Technical Summary",
+      "instruction": "Summarize the following paragraph into exactly 3 short bullet points.",
+      "input_preview": "Modern electric grids must balance power supply and demand every second. Solar and wind generation reduce carbon emissions dramatically, yet their output varies with weather. Grid-scale lithium batteries and pumped hydro storage absorb excess daytime energy and release it during evening peaks.",
+      "expected_keywords": [
+        "-",
+        "grid"
+      ],
+      "reference_answer": "- Electric grids require continuous balance between supply and demand.\n- Solar and wind lower carbon emissions but fluctuate with weather.\n- Batteries and pumped hydro store surplus energy for peak demand.",
+      "outputs": {
+        "sft_small_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 70,
+          "response": "The statement \"very hot and wind generation need to balance the grid-scale battery life of a grid-scale battery life of a grid-scale battery life of a grid-scale battery life of a grid-scale battery life of a grid-scale battery life of a grid-scale battery life of a grid-scale battery life of a grid-scale battery life of a grid-scale battery life of a grid-scale battery life of a grid-scale battery life of a grid-scale battery life of a grid-scale battery life of a grid-scale battery life of a grid-scale battery life of a grid-scale battery life of a grid-scale battery life of a grid-",
+          "kw_hits": "2/2",
+          "ref_ppl": 53.656,
+          "avg_think_steps": 0.0,
+          "gen_ms": 3474.4
+        },
+        "sft_small_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 70,
+          "response": "The main difference between the two is the use of solar and wind power. The main difference between these two is the use of solar and wind power.\n\nIn summary, the main difference between the two is the use of solar and wind power. This means that the use of solar and wind power can reduce the amount of energy needed to meet the needs of the individual electric grid.",
+          "kw_hits": "1/2",
+          "ref_ppl": 46.344,
+          "avg_think_steps": 2.104,
+          "gen_ms": 2337.3
+        },
+        "sft_small_holonomy_pure": {
+          "arch": "holonomy_pure",
+          "prompt_tokens": 70,
+          "response": "The two types of electric vehicles are:\n1. Energy-efficient appliances such as solar or wind power can be used to generate electricity. This means that the battery is stored in a single-use space, which can be converted into electricity by the sun.\n2. Energy-efficient appliances and appliances can also be used to reduce energy consumption.\n3. Energy-efficient appliances and appliances are also being used as fuel sources for energy production.\n4. Energy-efficient appliances such as solar or wind power can be added to the system, making it a more efficient way of reducing energy usage.\n5. Energy-efficient appliances and appliances can be used to reduce energy consumption by reducing energy",
+          "kw_hits": "1/2",
+          "ref_ppl": 81.982,
+          "avg_think_steps": 1.694,
+          "gen_ms": 5487.1
+        },
+        "sft_small_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 70,
+          "response": "The given paragraph is the first step in reducing greenhouse gas emissions. The final sentence is: \"The future of electric cars will be at a higher cost than the current demand for electricity.\" This paragraph is an example of how wind power can be used to reduce greenhouse gas emissions.",
+          "kw_hits": "0/2",
+          "ref_ppl": 61.085,
+          "avg_think_steps": 0.0,
+          "gen_ms": 1227.4
+        },
+        "sft_small_mamba_hybrid": {
+          "arch": "mamba_hybrid",
+          "prompt_tokens": 70,
+          "response": "The main difference between the two sides is that the current system needs to be fully charged for the first time in a week or so. This means that the current system needs to be able to meet the demand for electricity, which can lead to increased energy consumption and increase energy efficiency.",
+          "kw_hits": "0/2",
+          "ref_ppl": 48.264,
+          "avg_think_steps": 0.0,
+          "gen_ms": 1658.7
+        }
+      }
+    },
+    {
+      "id": "inst_json",
+      "category": "4. Instruction Following & Formatting",
+      "title": "Structured JSON Extraction",
+      "instruction": "Extract the person's name, role, and city from the text and output ONLY a valid JSON object with keys `name`, `role`, and `city`.",
+      "input_preview": "Elena Rostova works as a Robotics Engineer based in Zurich.",
+      "expected_keywords": [
+        "Elena Rostova",
+        "Robotics Engineer",
+        "Zurich",
+        "{"
+      ],
+      "reference_answer": "{\"name\": \"Elena Rostova\", \"role\": \"Robotics Engineer\", \"city\": \"Zurich\"}",
+      "outputs": {
+        "sft_small_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 55,
+          "response": "The person's name is \"John\" or \"John\".",
+          "kw_hits": "0/4",
+          "ref_ppl": 36.034,
+          "avg_think_steps": 0.0,
+          "gen_ms": 237.1
+        },
+        "sft_small_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 55,
+          "response": "The person's name is 'Karen' or 'Karen' or 'Karen' is used to store the data, such as the name of the company or the company.",
+          "kw_hits": "0/4",
+          "ref_ppl": 26.813,
+          "avg_think_steps": 1.929,
+          "gen_ms": 1740.9
+        },
+        "sft_small_holonomy_pure": {
+          "arch": "holonomy_pure",
+          "prompt_tokens": 55,
+          "response": "The given URL is an HTTP request. The URL of the given HTML document is: \"https://www.example.com/search\">\n\nThis code uses a BeautifulSoup object to store data from the database, which can be used to create a database for the given data.",
+          "kw_hits": "0/4",
+          "ref_ppl": 43.641,
+          "avg_think_steps": 1.594,
+          "gen_ms": 2535.4
+        },
+        "sft_small_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 55,
+          "response": "The person is responsible for creating an AI assistant.",
+          "kw_hits": "0/4",
+          "ref_ppl": 29.381,
+          "avg_think_steps": 0.0,
+          "gen_ms": 125.2
+        },
+        "sft_small_mamba_hybrid": {
+          "arch": "mamba_hybrid",
+          "prompt_tokens": 55,
+          "response": "The person's name is \"Elena\" and the name of the user is \"Elena\".",
+          "kw_hits": "0/4",
+          "ref_ppl": 17.559,
+          "avg_think_steps": 0.0,
+          "gen_ms": 257.6
+        }
+      }
+    },
+    {
+      "id": "qa_ds",
+      "category": "5. Technical & Scientific Q&A",
+      "title": "Algorithms: Hash Table vs Binary Search Tree",
+      "instruction": "Compare a hash table and a balanced binary search tree in terms of average lookup time complexity and key ordering.",
+      "input_preview": "",
+      "expected_keywords": [
+        "O(1)",
+        "O(log"
+      ],
+      "reference_answer": "A hash table offers O(1) average lookup time but stores keys unordered, whereas a balanced binary search tree has O(log n) lookup time and maintains keys in sorted order.",
+      "outputs": {
+        "sft_small_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 25,
+          "response": "A hash table is an efficient way to store multiple values, while a single string can be used to store multiple values or values. Here are some common ways that a hash table can be used:\n\n1. A hash table is a simple, easy-to-use language that can be used to store multiple values and values. This can be done by using a hash table or a hash table, where the key is the value of the hash table.\n\n2. A hash table is a simple, fast, and easy-to-use language that can be used for various tasks such as data storage, data storage, and more. It can also be used to store multiple values in",
+          "kw_hits": "0/2",
+          "ref_ppl": 62.963,
+          "avg_think_steps": 0.0,
+          "gen_ms": 3611.6
+        },
+        "sft_small_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 25,
+          "response": "A linear search tree is a complex, multi-dimensional array that can be used to create a linear search tree. It's a simple and efficient way to generate a linear search tree by using the following steps:\n\n1. **Create a binary search tree:** The first step in creating a binary search tree is to use the `string` function to find the maximum value of the given array. \n2. **Data type:** The first step in creating a binary search tree is to use the `string` function to find the maximum value of the given array. \n3. **Input the value of the array:** The first step in creating a binary search tree is",
+          "kw_hits": "0/2",
+          "ref_ppl": 61.318,
+          "avg_think_steps": 2.113,
+          "gen_ms": 6798.1
+        },
+        "sft_small_holonomy_pure": {
+          "arch": "holonomy_pure",
+          "prompt_tokens": 25,
+          "response": "The given binary tree is an array of integers that can be used to store the input data. The hash function takes in two variables, `1` and `2`. It then returns a list of values for each value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value of the value",
+          "kw_hits": "0/2",
+          "ref_ppl": 99.357,
+          "avg_think_steps": 1.698,
+          "gen_ms": 6298.5
+        },
+        "sft_small_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 25,
+          "response": "A secure binary search tree is a type of binary search tree that can be used to store the data, such as a list or a list of numbers. It is typically used for storing and maintaining a database with the given values. The tree is also known for its high-level programming language, which means it can use multiple languages to store and retrieve data.",
+          "kw_hits": "0/2",
+          "ref_ppl": 47.115,
+          "avg_think_steps": 0.0,
+          "gen_ms": 1739.8
+        },
+        "sft_small_mamba_hybrid": {
+          "arch": "mamba_hybrid",
+          "prompt_tokens": 25,
+          "response": "A hash table is an array that contains the values for each value in the hash table, while a hash table is a list of all values in the hash table. A hash table is a list of all values in the hash table, with each element being the sum of its elements in the hash table and the value of the hash table. The hash table is an array containing the values for each value in the hash table, while the hash table is an array that contains the values for each value in the hash table.",
+          "kw_hits": "0/2",
+          "ref_ppl": 44.035,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2435.1
+        }
+      }
+    },
+    {
+      "id": "qa_network",
+      "category": "5. Technical & Scientific Q&A",
+      "title": "Systems: TCP Three-Way Handshake",
+      "instruction": "Explain the three steps of the TCP three-way handshake clearly and concisely.",
+      "input_preview": "",
+      "expected_keywords": [
+        "SYN",
+        "ACK"
+      ],
+      "reference_answer": "1. Client sends SYN. 2. Server replies with SYN-ACK. 3. Client sends ACK to establish the connection.",
+      "outputs": {
+        "sft_small_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 21,
+          "response": "The two sides of the route are:\n1. The first step is to determine which one is the most important part of the route, and what it means for each other. This includes the following steps:\n\n2. The first step is to determine which one is the most important part of the route. This involves finding the right way or any other option that may be necessary to complete the task.\n\n3. The second step is to determine which one is the most important part of the route, and how it works. This includes the following steps:\n\n1. The first step is to determine which one is the most important part of the route. This involves finding the right",
+          "kw_hits": "0/2",
+          "ref_ppl": 306.209,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2932.3
+        },
+        "sft_small_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 21,
+          "response": "The two-way message is a key step in the network's communication process, where the two-way message is shared between the two parties, and the message is shared between them. The two-way message is often used to convey the message that it is not shared between the two parties, but instead of being connected with one another or both.",
+          "kw_hits": "0/2",
+          "ref_ppl": 227.612,
+          "avg_think_steps": 1.952,
+          "gen_ms": 2618.2
+        },
+        "sft_small_holonomy_pure": {
+          "arch": "holonomy_pure",
+          "prompt_tokens": 21,
+          "response": "The two main components of the attack are:\n1. The first step in maintaining a secure and secure network is to ensure that all the nodes in the network have access to the network, including the network's data, and the network's security system. This includes the following steps:\n\n2. The next step is to ensure that the network is open-source and accessible to all users. This involves using a combination of various techniques such as the use of the internet, the use of public transportation, and the use of public transportation.\n\n3. Once the network is installed, it's important to take care of the network's security and safety. This can be done by providing an",
+          "kw_hits": "1/2",
+          "ref_ppl": 461.743,
+          "avg_think_steps": 1.692,
+          "gen_ms": 6140.2
+        },
+        "sft_small_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 21,
+          "response": "1. **The first step in the privacy and security of the network is to provide a clear and accurate response to the network's data, which can be used to identify and prevent unauthorized access or unauthorized access.\n2. **The second step in the privacy and security of the network is to ensure that it is secure and secure, as well as to protect against cyber threats such as cyber threats, cyber threats, and other cyber threats.\n3. **The third step in the privacy and security of the network is to provide a clear and accurate response to the network's data and security measures. This can be done by providing an easy-to-use response that can help to prevent unauthorized access",
+          "kw_hits": "0/2",
+          "ref_ppl": 217.282,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2614.1
+        },
+        "sft_small_mamba_hybrid": {
+          "arch": "mamba_hybrid",
+          "prompt_tokens": 21,
+          "response": "The two steps of theIP are:\n1. **Categorization:** The first step is to determine which one is most important, and what one is most important. This involves finding a way to express the message or make it clear that there is no need for a particular message or message.\n2. **Predictive:** The second step is to find the difference between the two steps. For example, if the first step is to determine which one is most important, then the second step will be the first step.\n3. **Categorization:** The third step is to determine how many words or phrases are used in the message or message. This involves finding",
+          "kw_hits": "0/2",
+          "ref_ppl": 224.732,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2899.8
+        }
+      }
+    }
+  ],
+  "paradox_radar": [
+    {
+      "id": "paradox_timeline",
+      "title": "Temporal Contradiction Radar (Natural Language)",
+      "question": "Does the passage contain a logical contradiction? Answer Yes or No and explain briefly.",
+      "results": {
+        "sft_small_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "clean_kappa": 0.0,
+          "paradox_kappa": 0.0,
+          "delta_pct": 0.0,
+          "clean_rot_gate": 0.0,
+          "paradox_rot_gate": 0.0,
+          "clean_think": 0.0,
+          "paradox_think": 0.0,
+          "judgment": "The passage contains a logical parallel that is: \"The trip was just a small fee\" and it appears as if the ticket was not in use for the first time."
+        },
+        "sft_small_holonomy_full": {
+          "arch": "holonomy_full",
+          "clean_kappa": 0.05916,
+          "paradox_kappa": 0.0566,
+          "delta_pct": -4.3,
+          "clean_rot_gate": 0.0771,
+          "paradox_rot_gate": 0.0739,
+          "clean_think": 2.028,
+          "paradox_think": 2.15,
+          "judgment": "The passage is an interesting statement about the passage, which states that there are no significant differences between the two events and how they have changed their course of action. The conclusion is that the passage does not contain any significant difference in the outcome of the trip, but rather it can be interpreted as a logical argument or a logical argument."
+        },
+        "sft_small_holonomy_pure": {
+          "arch": "holonomy_pure",
+          "clean_kappa": 0.04308,
+          "paradox_kappa": 0.03726,
+          "delta_pct": -13.5,
+          "clean_rot_gate": 0.0589,
+          "paradox_rot_gate": 0.0565,
+          "clean_think": 1.915,
+          "paradox_think": 2.027,
+          "judgment": "The sentence \"I'm sorry, I don't think you could have taken an additional step in this direction.\""
+        },
+        "sft_small_llama_rope": {
+          "arch": "llama_rope",
+          "clean_kappa": 0.0,
+          "paradox_kappa": 0.0,
+          "delta_pct": 0.0,
+          "clean_rot_gate": 0.0,
+          "paradox_rot_gate": 0.0,
+          "clean_think": 0.0,
+          "paradox_think": 0.0,
+          "judgment": "The passage contains a logical explanation for why she had been working on the trip and was unable to reach her destination."
+        },
+        "sft_small_mamba_hybrid": {
+          "arch": "mamba_hybrid",
+          "clean_kappa": 0.0,
+          "paradox_kappa": 0.0,
+          "delta_pct": 0.0,
+          "clean_rot_gate": 0.0,
+          "paradox_rot_gate": 0.0,
+          "clean_think": 0.0,
+          "paradox_think": 0.0,
+          "judgment": "The passage is a logical conclusion."
+        }
+      }
+    },
+    {
+      "id": "paradox_code",
+      "title": "Structural Coherence Radar (Python Code)",
+      "question": "Is this Python code syntactically and logically valid? Explain briefly.",
+      "results": {
+        "sft_small_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "clean_kappa": 0.0,
+          "paradox_kappa": 0.0,
+          "delta_pct": 0.0,
+          "clean_rot_gate": 0.0,
+          "paradox_rot_gate": 0.0,
+          "clean_think": 0.0,
+          "paradox_think": 0.0,
+          "judgment": "def compute_factorial(n):\n    if n <= 0:\n        return 0\n    elif n % 2 != 0:\n        result = 1\n    else:\n        result = 1\n        for i in range("
+        },
+        "sft_small_holonomy_full": {
+          "arch": "holonomy_full",
+          "clean_kappa": 0.03849,
+          "paradox_kappa": 0.02914,
+          "delta_pct": -24.3,
+          "clean_rot_gate": 0.0649,
+          "paradox_rot_gate": 0.0643,
+          "clean_think": 1.707,
+          "paradox_think": 1.717,
+          "judgment": "def test_factorial(n):\n    result = 0\n    for i in range(1, n + 1):\n        result += (n * (i - n * (i - n))\n    return result"
+        },
+        "sft_small_holonomy_pure": {
+          "arch": "holonomy_pure",
+          "clean_kappa": 0.03378,
+          "paradox_kappa": 0.03154,
+          "delta_pct": -6.7,
+          "clean_rot_gate": 0.0508,
+          "paradox_rot_gate": 0.0504,
+          "clean_think": 1.739,
+          "paradox_think": 1.753,
+          "judgment": "def factorial(n):\n    if n == 0:\n        return 1\n    else:\n        result = 1\n    for i in range(2, n+1):\n        result *= i\n    return result"
+        },
+        "sft_small_llama_rope": {
+          "arch": "llama_rope",
+          "clean_kappa": 0.0,
+          "paradox_kappa": 0.0,
+          "delta_pct": 0.0,
+          "clean_rot_gate": 0.0,
+          "paradox_rot_gate": 0.0,
+          "clean_think": 0.0,
+          "paradox_think": 0.0,
+          "judgment": "The code snippet is a valid Python code snippet that takes an input and returns the sum of all possible values in the given list. The function returns a list of integers which contains only true numbers."
+        },
+        "sft_small_mamba_hybrid": {
+          "arch": "mamba_hybrid",
+          "clean_kappa": 0.0,
+          "paradox_kappa": 0.0,
+          "delta_pct": 0.0,
+          "clean_rot_gate": 0.0,
+          "paradox_rot_gate": 0.0,
+          "clean_think": 0.0,
+          "paradox_think": 0.0,
+          "judgment": "def compute_factorial(n):\n    if n == 0:\n        return 0\n    else:\n        result = 0\n        for i in range(2, n + 1):\n            result *= i"
+        }
+      }
+    }
+  ],
+  "test_time_scaling": [
+    {
+      "run": "sft_small_holonomy_full",
+      "arch": "holonomy_full",
+      "case_id": "code_trace",
+      "title": "Python Variable State Execution Trace",
+      "depths": {
+        "1": {
+          "ref_ppl": 25.156,
+          "avg_steps": 1.0,
+          "response": "# This program is free software; you can redistribute it and/or modify\n# it under the terms of the GNU General Public License as published by\n# the Free Software Foundation; either version 3 of the License, or\n# (at your option) any later version.\n# (at your option) any later version.\n# (at your option) any later version.\n# (at your option) any later version.\n# (at your option"
+        },
+        "3": {
+          "ref_ppl": 25.647,
+          "avg_steps": 1.829,
+          "response": "x = 6\ny = 10\n\nprint(x, y)"
+        },
+        "6": {
+          "ref_ppl": 26.569,
+          "avg_steps": 2.563,
+          "response": "x = 6\ny = 10\n\nprint(x, y)"
+        }
+      }
+    },
+    {
+      "run": "sft_small_holonomy_full",
+      "arch": "holonomy_full",
+      "case_id": "math_bakery",
+      "title": "Multi-Step Arithmetic Word Problem",
+      "depths": {
+        "1": {
+          "ref_ppl": 47.581,
+          "avg_steps": 1.0,
+          "response": "The total number of croissants is 24/2 = <<24/2=12>>12.\nSo in total, there are 12+5 = <<12+5=20>>20 croissants left.\n#### 20"
+        },
+        "3": {
+          "ref_ppl": 45.185,
+          "avg_steps": 1.857,
+          "response": "The total number of croissants is 24/2 = <<24/2=12>>12.\nSo in total, it bakes 12+5 = <<12+5=15>>15 hours.\n#### 15"
+        },
+        "6": {
+          "ref_ppl": 43.159,
+          "avg_steps": 2.833,
+          "response": "The total number of croissants is 24/2=<<24/2=12>>12.\nSo in total, it bakes 12*3=<<12*3=36>>36 tables.\n#### 36"
+        }
+      }
+    },
+    {
+      "run": "sft_small_holonomy_full",
+      "arch": "holonomy_full",
+      "case_id": "logic_order",
+      "title": "Transitive Relational Deduction",
+      "depths": {
+        "1": {
+          "ref_ppl": 265.074,
+          "avg_steps": 1.0,
+          "response": "The smallest of Bob's tallest is the longest, which is 2*0.5 = <<2*0.5=3>>3 feet.\nThe smallest of Bob's tallest is 3+3 = <<3+3=9>>9 feet.\n#### 9"
+        },
+        "3": {
+          "ref_ppl": 270.347,
+          "avg_steps": 2.092,
+          "response": "The smallest of John's tallest, Jack is taller than Bob."
+        },
+        "6": {
+          "ref_ppl": 277.492,
+          "avg_steps": 3.337,
+          "response": "The smallest of John's tallest, Jack is taller than Bob."
+        }
+      }
+    },
+    {
+      "run": "sft_small_holonomy_pure",
+      "arch": "holonomy_pure",
+      "case_id": "code_trace",
+      "title": "Python Variable State Execution Trace",
+      "depths": {
+        "1": {
+          "ref_ppl": 37.891,
+          "avg_steps": 1.0,
+          "response": "The sum of x and y is: 10."
+        },
+        "3": {
+          "ref_ppl": 37.11,
+          "avg_steps": 1.632,
+          "response": "The sum of x and y is: 10."
+        },
+        "6": {
+          "ref_ppl": 36.499,
+          "avg_steps": 2.204,
+          "response": "The sum of x and y is 10."
+        }
+      }
+    },
+    {
+      "run": "sft_small_holonomy_pure",
+      "arch": "holonomy_pure",
+      "case_id": "math_bakery",
+      "title": "Multi-Step Arithmetic Word Problem",
+      "depths": {
+        "1": {
+          "ref_ppl": 55.221,
+          "avg_steps": 1.0,
+          "response": "The store stores 4 x 20 = <<4*20=80>>80 bags of marbles.\nThe store uses a total of 80 + 60 = <<90+60=120>>120 boxes.\n#### 120"
+        },
+        "3": {
+          "ref_ppl": 54.839,
+          "avg_steps": 1.728,
+          "response": "The store stores 1/2*30 = <<1/2*30=5>>5 bags of lollipops.\nSo in total, there are 15+4 = <<15+4=16>>16 boxes of lollipops.\n#### 16"
+        },
+        "6": {
+          "ref_ppl": 54.93,
+          "avg_steps": 2.466,
+          "response": "The store stores 1/2*30 = <<1/2*30=5>>5 bags of lollipops.\nSo in total, there are 15+4 = <<15+4=16>>16 boxes of lollipops.\n#### 16"
+        }
+      }
+    },
+    {
+      "run": "sft_small_holonomy_pure",
+      "arch": "holonomy_pure",
+      "case_id": "logic_order",
+      "title": "Transitive Relational Deduction",
+      "depths": {
+        "1": {
+          "ref_ppl": 935.473,
+          "avg_steps": 1.0,
+          "response": "John is a perfect person, so he is always on track for his latest work. He is also known as the \"The Great Gatsby\" series."
+        },
+        "3": {
+          "ref_ppl": 942.385,
+          "avg_steps": 1.941,
+          "response": "John is a perfect square, with a height of 2 feet. He is tall and weighs 1/2 as many feet as he is in his right hand. The average length of his triangle is 4 inches long because 3 x 2 = <<3*2=6>>6\nThe longest distance from the first point is 6 feet because 8 - 5 = <<8-5=4>>4\nThe longest distance between him and his friend is 4 feet tall because 4 + 4"
+        },
+        "6": {
+          "ref_ppl": 969.673,
+          "avg_steps": 2.966,
+          "response": "John is a perfect square, with a height of 2 feet. He is tall and weighs 1/2 as many feet as he is in his right hand. The average length of his triangle is 4 inches because 3 times 2 is equal to the total number of feet he is facing.\n\nThe longest distance from John's side is 6 feet long, with a height of 5 feet. It is 8 feet tall and has a height of 7 feet. The maximum height of the"
+        }
+      }
+    }
+  ]
+}
