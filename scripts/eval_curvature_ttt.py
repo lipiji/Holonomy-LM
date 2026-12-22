@@ -353,7 +353,7 @@ def aggregate_doc_results(doc_results: list[dict]) -> dict:
 
 
 def regime_phase_summary(seq_res: dict, meta: dict) -> dict:
-    """Compute exact token-weighted PPL, mean kappa, and mean lr_mult for Phases A (Clean), B (Corrupt), C (Recovery)."""
+    """Compute exact token-weighted PPL, mean kappa, mean lr_mult, shielded count, and C6 immediate recovery."""
     chunks = seq_res["per_chunk"]
 
     def _agg(indices: list[int]) -> dict:
@@ -364,11 +364,15 @@ def regime_phase_summary(seq_res: dict, meta: dict) -> dict:
             "ppl": round(math.exp(min(nll, 20.0)), 3),
             "mean_kappa": round(sum(c["kappa_before"] for c in sel) / max(len(sel), 1), 5),
             "mean_lr_mult": round(sum(c["lr_mult"] for c in sel) / max(len(sel), 1), 3),
+            "shielded_chunks": sum(1 for c in sel if c.get("shielded", False)),
         }
 
+    c6_idx = meta["phase_c_recovery_chunks"][0]
+    c6_ppl = chunks[c6_idx]["ppl"] if c6_idx < len(chunks) else 0.0
     return {
         "phase_a_clean": _agg(meta["phase_a_chunks"]),
         "phase_b_corrupt": _agg(meta["phase_b_corrupt_chunks"]),
+        "phase_c_first_chunk_ppl": round(c6_ppl, 3),
         "phase_c_recovery": _agg(meta["phase_c_recovery_chunks"]),
         "overall_ppl": seq_res["overall_ppl"],
         "gen_rms_retention": seq_res["gen_rms_retention"],
@@ -393,8 +397,12 @@ def modes_for_model(model: HolonomyLM, args) -> list[tuple[str, TTTConfig]]:
         ("causal_lm_mixers", TTTConfig(mode="causal_lm", param_scope="all_mixers", **base_kw)),
     ]
     if model.cfg.use_wilson_curvature:
-        curv_kw = dict(base_kw, inner_steps=args.curv_steps, lr=args.curv_lr)
-        cfgs.append(("curvature_only_zero_label", TTTConfig(mode="curvature_only", param_scope="all_mixers", **curv_kw)))
+        # V4-Phase 1.5: pure zero-label curvature_only restricted strictly to `connection_only`
+        # (gauge_proj + rot_gate_proj, ~1.0% params) to block representation-smoothing degeneracy!
+        curv_kw = dict(base_kw, inner_steps=args.curv_steps, lr=args.curv_lr, norm_preserve_weight=1.0)
+        cfgs.append(
+            ("curvature_only_connection", TTTConfig(mode="curvature_only", param_scope="connection_only", **curv_kw))
+        )
         cfgs.append(("holonomy_joint_mixers", TTTConfig(mode="holonomy_joint", param_scope="all_mixers", **base_kw)))
         cfgs.append(("holonomy_joint_gauge_only", TTTConfig(mode="holonomy_joint", param_scope="gauge_only", **base_kw)))
     return cfgs
@@ -448,7 +456,7 @@ def render_markdown_report(report: dict) -> str:
             hr = hol_runs[0]
             lines.append(f"**Chunk-by-Chunk PPL Trajectory (`{hr}`)**:")
             lines.append("")
-            for m_label in ("frozen", "curvature_only_zero_label", "causal_lm_mixers", "holonomy_joint_mixers", "holonomy_joint_gauge_only"):
+            for m_label in ("frozen", "curvature_only_connection", "causal_lm_mixers", "holonomy_joint_mixers", "holonomy_joint_gauge_only"):
                 if m_label in suite_data[hr]:
                     curve = suite_data[hr][m_label]["chunk_curve_ppl"]
                     stride = max(1, len(curve) // 8)
@@ -462,15 +470,17 @@ def render_markdown_report(report: dict) -> str:
     if report.get("regime_shift"):
         lines.append("## Suite: Non-Stationary Regime Shift (`Clean Prose C0-3 → Corrupt Burst C4-5 → Clean Python Recovery C6-11`)")
         lines.append("")
-        lines.append("| Run | Mode | Phase A Clean PPL (κ / LR×) | Phase B Corrupt PPL (κ / LR×) | Phase C Recovery PPL (κ / LR×) | Gen-Norm Ret. |")
-        lines.append("| :--- | :--- | :---: | :---: | :---: | :---: |")
+        lines.append("| Run | Mode | Phase A Clean PPL (κ / LR×) | Phase B Corrupt PPL (κ / LR× / Shield) | C6 Immediate Recovery | Phase C Mean PPL (κ / LR×) | Gen-Norm Ret. |")
+        lines.append("| :--- | :--- | :---: | :---: | :---: | :---: | :---: |")
         for run_name, run_modes in report["regime_shift"].items():
             for m_label, r in run_modes.items():
                 pa, pb, pc = r["phase_a_clean"], r["phase_b_corrupt"], r["phase_c_recovery"]
+                sh = pb.get("shielded_chunks", 0)
                 lines.append(
                     f"| `{run_name}` | `{m_label}` | "
                     f"{pa['ppl']:.2f} (`{pa['mean_kappa']:.4f}` / `{pa['mean_lr_mult']:.2f}x`) | "
-                    f"{pb['ppl']:.1f} (`{pb['mean_kappa']:.4f}` / `{pb['mean_lr_mult']:.2f}x`) | "
+                    f"{pb['ppl']:.1f} (`{pb['mean_kappa']:.4f}` / `{pb['mean_lr_mult']:.2f}x` / `{sh}/2`) | "
+                    f"**{r.get('phase_c_first_chunk_ppl', 0.0):.2f}** | "
                     f"**{pc['ppl']:.2f}** (`{pc['mean_kappa']:.4f}` / `{pc['mean_lr_mult']:.2f}x`) | "
                     f"{r['gen_rms_retention']:.3f} |"
                 )
@@ -519,7 +529,7 @@ def main() -> None:
     p.add_argument("--norm-preserve-weight", type=float, default=0.5)
     p.add_argument("--anchor-weight", type=float, default=1e-2)
     p.add_argument("--anchor-decay", type=float, default=0.02)
-    p.add_argument("--curv-lr-gain", type=float, default=0.35)
+    p.add_argument("--curv-lr-gain", type=float, default=0.55)
     p.add_argument("--num-val-docs", type=int, default=4)
     p.add_argument("--val-lengths", nargs="+", type=int, default=[4096, 8192])
     p.add_argument("--max-gen-tokens", type=int, default=120)
@@ -613,6 +623,13 @@ def main() -> None:
             "tokenizer": tok.name,
         }
         print(f"    arch={model.cfg.arch} | params={n_params:,} | tokenizer={tok.name}")
+        if model.eq_block is not None and int(model.eq_block.kappa_ema_steps.item()) > 0:
+            mu_k = float(model.eq_block.kappa_ema_mean.item())
+            sd_k = float(model.eq_block.kappa_ema_std.item())
+            print(
+                f"    eq_block pretrained upstream curvature prior: exp(mu)={math.exp(mu_k):.5f} "
+                f"(mu_log={mu_k:.3f}, std_log={sd_k:.3f}, steps={int(model.eq_block.kappa_ema_steps.item())})"
+            )
 
         # Build tokenized OOD streams for this tokenizer
         dsl_ids = torch.tensor(tok.encode(dsl_text), dtype=torch.long)
@@ -651,9 +668,9 @@ def main() -> None:
             report["regime_shift"][run_name][m_label] = ph
             print(
                 f"    [ood_regime_shift       | {m_label:26s}] "
-                f"CleanA={ph['phase_a_clean']['ppl']:6.2f} (κ={ph['phase_a_clean']['mean_kappa']:.4f}) -> "
-                f"CorruptB={ph['phase_b_corrupt']['ppl']:7.1f} (κ={ph['phase_b_corrupt']['mean_kappa']:.4f}, lr×={ph['phase_b_corrupt']['mean_lr_mult']:.2f}) -> "
-                f"RecovC={ph['phase_c_recovery']['ppl']:6.2f}"
+                f"CleanA={ph['phase_a_clean']['ppl']:6.2f} (κ={ph['phase_a_clean']['mean_kappa']:.4f}, lr×={ph['phase_a_clean']['mean_lr_mult']:.2f}) -> "
+                f"CorruptB={ph['phase_b_corrupt']['ppl']:7.1f} (κ={ph['phase_b_corrupt']['mean_kappa']:.4f}, lr×={ph['phase_b_corrupt']['mean_lr_mult']:.2f}, shield={ph['phase_b_corrupt']['shielded_chunks']}/2) -> "
+                f"C6={ph['phase_c_first_chunk_ppl']:5.2f} / RecovC={ph['phase_c_recovery']['ppl']:6.2f}"
             )
 
         # 4. Qualitative Unseen-DSL Before-vs-After Generation

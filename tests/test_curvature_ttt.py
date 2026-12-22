@@ -88,7 +88,15 @@ def test_ttt_strict_zero_future_leakage() -> None:
     for arch, mode, scope in test_cases:
         torch.manual_seed(100)
         model = build_model(arch, preset="nano", vocab_size=320).eval()
-        cfg = TTTConfig(mode=mode, param_scope=scope, window_size=W, inner_steps=2, lr=5e-4, bf16=False)
+        cfg = TTTConfig(
+            mode=mode,
+            param_scope=scope,
+            window_size=W,
+            inner_steps=2,
+            lr=5e-4,
+            corruption_entropy_frac=0.0,  # Random untrained nano has uniform log(V) entropy; disable shield so steps execute!
+            bf16=False,
+        )
         eng = CurvatureTTTEngine(model, cfg)
 
         res_a = eng.evaluate_sequence(x_a)
@@ -167,6 +175,13 @@ def test_curvature_only_reduces_wilson_without_collapse() -> None:
     assert not any("macro_down" in n or "macro_up" in n for n in fast_names), "Macro oracle must stay frozen!"
     assert any("gauge_proj" in n for n in fast_names) and any("rot_gate_proj" in n for n in fast_names)
 
+    # Confirm connection_only selects STRICTLY gauge_proj + rot_gate_proj (zero q/k/v/out_proj!)
+    conn = select_fast_params(model, scope="connection_only", freeze_macro_oracle=True)
+    conn_names = [n for n, _ in conn]
+    assert conn_names and all(("gauge_proj" in n or "rot_gate_proj" in n) for n in conn_names), (
+        f"connection_only leaked non-connection params: {conn_names}"
+    )
+
     # Slightly excite gauge_proj so there is non-trivial initial curvature to relax!
     with torch.no_grad():
         for lyr in model.layers:
@@ -176,7 +191,7 @@ def test_curvature_only_reduces_wilson_without_collapse() -> None:
     seq = torch.randint(0, 320, (1, 128))
     cfg = TTTConfig(
         mode="curvature_only",
-        param_scope="all_mixers",
+        param_scope="connection_only",
         window_size=32,
         inner_steps=3,
         lr=2e-3,
@@ -199,8 +214,49 @@ def test_curvature_only_reduces_wilson_without_collapse() -> None:
         f"Rotation gate collapsed/exploded! retention={res['rot_gate_retention']}"
     )
     print(
-        f"[PASS] Zero-label Curvature-Only TTT: kappa {res['mean_kappa_before']:.5f} -> {res['mean_kappa_after']:.5f} "
-        f"({res['kappa_change_pct']:+.1f}%) | gen_norm_ret={res['gen_rms_retention']:.4f} | rot_gate_ret={res['rot_gate_retention']:.4f}"
+        f"[PASS] Zero-label Curvature-Only (connection_only={res['pct_fast_params']:.1f}% params): "
+        f"kappa {res['mean_kappa_before']:.5f} -> {res['mean_kappa_after']:.5f} ({res['kappa_change_pct']:+.1f}%) | "
+        f"gen_norm_ret={res['gen_rms_retention']:.4f} | rot_gate_ret={res['rot_gate_retention']:.4f}"
+    )
+
+
+def test_bandpass_active_inference_and_corruption_shield() -> None:
+    """Verify V4-Phase 1.5 Friston Band-Pass Gate:
+      1. Familiar ID (|z_up| ~ 0) -> conservative LR (~0.25x)
+      2. Structured OOD (z_up = -2.0 or +2.0, normal NLL) -> boosted LR (>1.0x)
+      3. Corrupt Burst (extreme NLL > 0.60*log(V) + curvature jump) -> precision shield < 0.05 (BLOCKS update!)
+    """
+    torch.manual_seed(66)
+    model = build_model("holonomy_full", preset="nano", vocab_size=320).eval()
+    with torch.no_grad():
+        model.eq_block.kappa_ema_mean.fill_(-3.5)
+        model.eq_block.kappa_ema_std.fill_(0.3)
+        model.eq_block.kappa_ema_steps.fill_(1000)
+
+    eng = CurvatureTTTEngine(model, TTTConfig(mode="holonomy_joint", window_size=32, bf16=False))
+
+    # 1. Familiar In-Distribution (log_k_up == mu, normal NLL = 1.5 << 0.60*log(320)=3.46)
+    z_id, lrm_id, pi_id = eng._compute_curv_lr_mult(log_k_up=-3.5, chunk_nll=1.5, online_log_ks=[-3.5])
+    assert abs(z_id) < 1e-6 and abs(lrm_id - eng.cfg.curv_lr_min) < 5e-3 and pi_id > 0.99
+
+    # 2. Both structured low-kappa OOD (z=-2.0) AND high-kappa domain shift (z=+2.0) boost plasticity!
+    _, lrm_lo, pi_lo = eng._compute_curv_lr_mult(log_k_up=-4.1, chunk_nll=1.8, online_log_ks=[-3.5])
+    _, lrm_hi, pi_hi = eng._compute_curv_lr_mult(log_k_up=-2.9, chunk_nll=2.0, online_log_ks=[-3.5])
+    assert lrm_lo > 1.0 and lrm_hi > 1.0 and pi_lo > 0.95 and pi_hi > 0.95
+
+    # 3. Corrupted burst (NLL = 6.0 >> 3.46 + sudden curvature jump) triggers precision shield!
+    _, lrm_corrupt, pi_corrupt = eng._compute_curv_lr_mult(log_k_up=-2.8, chunk_nll=6.0, online_log_ks=[-3.5])
+    assert pi_corrupt < eng.cfg.corruption_shield_cutoff and lrm_corrupt < 0.05, (
+        f"Corruption shield failed to fire: pi={pi_corrupt}, lrm={lrm_corrupt}"
+    )
+
+    # Verify upstream_kappa_map is emitted by model forward!
+    with torch.no_grad():
+        out = model(torch.randint(0, 320, (1, 64)), return_aux=True)
+    assert "upstream_kappa_map" in out and out["upstream_kappa_map"].shape == out["kappa_map"].shape
+    print(
+        f"[PASS] V4-P1.5 Band-Pass & Shield verified: ID={lrm_id:.2f}x | OOD(-2σ)={lrm_lo:.2f}x | "
+        f"OOD(+2σ)={lrm_hi:.2f}x | CorruptBurst={lrm_corrupt:.4f}x (Pi={pi_corrupt:.4f}, SHIELDED!)"
     )
 
 
@@ -220,11 +276,27 @@ def test_online_ttt_beats_frozen_on_repeating_rule_stream() -> None:
     res_frozen = CurvatureTTTEngine(model, TTTConfig(mode="frozen", window_size=32, bf16=False)).evaluate_sequence(seq)
     res_joint = CurvatureTTTEngine(
         model,
-        TTTConfig(mode="holonomy_joint", param_scope="all_mixers", window_size=32, inner_steps=2, lr=3e-3, bf16=False),
+        TTTConfig(
+            mode="holonomy_joint",
+            param_scope="all_mixers",
+            window_size=32,
+            inner_steps=2,
+            lr=3e-3,
+            corruption_entropy_frac=0.0,  # Untrained random nano starts at uniform entropy log(320)
+            bf16=False,
+        ),
     ).evaluate_sequence(seq)
     res_gauge = CurvatureTTTEngine(
         model,
-        TTTConfig(mode="holonomy_joint", param_scope="gauge_only", window_size=32, inner_steps=2, lr=5e-3, bf16=False),
+        TTTConfig(
+            mode="holonomy_joint",
+            param_scope="gauge_only",
+            window_size=32,
+            inner_steps=2,
+            lr=5e-3,
+            corruption_entropy_frac=0.0,
+            bf16=False,
+        ),
     ).evaluate_sequence(seq)
 
     assert res_joint["first_chunk_ppl"] == res_frozen["first_chunk_ppl"], "Chunk 0 MUST match frozen identically!"
@@ -270,6 +342,7 @@ if __name__ == "__main__":
     test_ttt_strict_zero_future_leakage()
     test_weight_reset_and_buffer_hygiene()
     test_curvature_only_reduces_wilson_without_collapse()
+    test_bandpass_active_inference_and_corruption_shield()
     test_online_ttt_beats_frozen_on_repeating_rule_stream()
     test_eval_script_builders_and_report_smoke()
     print("\nALL HOLONOMY-LM V4-PHASE 1 CURVATURE-TTT TESTS PASSED!")

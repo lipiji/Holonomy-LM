@@ -48,7 +48,7 @@ from .gauge_layers import NonAbelianGaugeMixer
 from .models import HolonomyLM
 
 TTTMode = Literal["frozen", "curvature_only", "causal_lm", "holonomy_joint"]
-FastParamScope = Literal["all_mixers", "gauge_only", "gauge_and_proj"]
+FastParamScope = Literal["all_mixers", "gauge_only", "gauge_and_proj", "connection_only"]
 
 
 @dataclass
@@ -62,9 +62,11 @@ class TTTConfig:
     norm_preserve_weight: float = 0.5    # Anti-collapse conservation on Lie-algebra generator RMS & rot_gate density
     anchor_weight: float = 1e-2          # Harmonic elastic anchor lambda * ||theta - theta_0||^2 (normalized per param)
     anchor_decay: float = 0.02           # Post-chunk exponential relaxation toward theta_0 (Dynamic-Eval stability)
-    curv_lr_gain: float = 0.35           # Active-Inference curvature sensitivity gamma_z
-    curv_lr_min: float = 0.5             # Minimum curvature LR multiplier on flat familiar chunks
-    curv_lr_max: float = 2.5             # Maximum curvature LR multiplier on high-curvature OOD/shifted chunks
+    curv_lr_gain: float = 0.55           # Sensitivity of 2-sided geometric-shift gain tanh(gain * |z_up|)
+    curv_lr_min: float = 0.25            # Conservative LR multiplier on familiar in-distribution chunks (|z_up| ~ 0)
+    curv_lr_max: float = 1.60            # Bounded maximum LR multiplier on structured OOD shifts
+    corruption_entropy_frac: float = 0.60  # Information-theoretic corruption ceiling: 0.60 * log(vocab_size)
+    corruption_shield_cutoff: float = 0.05 # Skip Adam step completely when precision shield drops below cutoff
     grad_clip: float = 1.0
     adam_betas: tuple[float, float] = (0.8, 0.95)
     adam_eps: float = 1e-8
@@ -93,6 +95,11 @@ def _detach_caches(caches: list | None) -> list | None:
 
 
 # Parameter name suffixes inside NonAbelianGaugeMixer / CausalAttentionMixer / eq_block
+_CONNECTION_ONLY_KEYS = (
+    ".mixer.gauge_proj.",
+    ".mixer.rot_gate_proj.",
+)
+
 _GAUGE_ONLY_KEYS = (
     ".mixer.gauge_proj.",
     ".mixer.rot_gate_proj.",
@@ -137,6 +144,8 @@ def select_fast_params(
             is_fast = any(k in name for k in _GAUGE_AND_PROJ_KEYS)
         elif scope == "gauge_only":
             is_fast = any(k in name for k in _GAUGE_ONLY_KEYS)
+        elif scope == "connection_only":
+            is_fast = any(k in name for k in _CONNECTION_ONLY_KEYS)
         else:
             raise ValueError(f"Unknown param_scope: {scope}")
         if is_fast:
@@ -295,14 +304,27 @@ class CurvatureTTTEngine:
 
     def _compute_curv_lr_mult(
         self,
-        kappa_val: float,
+        log_k_up: float | None,
+        chunk_nll: float | None,
         online_log_ks: list[float],
-    ) -> tuple[float, float]:
-        """Compute strictly causal curvature Z-score and Active-Inference learning-rate multiplier."""
-        if self.cfg.mode != "holonomy_joint" or kappa_val <= 1e-7:
-            return 0.0, 1.0
+    ) -> tuple[float, float, float]:
+        """Friston Precision-Weighted Band-Pass Active-Inference Curvature Gate (V4-Phase 1.5).
 
-        log_k = math.log(max(kappa_val, 1e-4))
+        Uses exact layer-matched upstream log-curvature (`0..think_idx`, matching `eq_block.kappa_ema_mean`!):
+          1. Two-sided geometric shift distance `d = |z_up|`:
+               - Familiar in-distribution (`|z_up| ~ 0`): conservative step `curv_lr_min` (0.25x -> zero ID drift!)
+               - Structured OOD (`z_up < 0`, e.g. novel DSL/spec) OR turbulent OOD (`z_up > 0`, e.g. WikiText):
+                 smoothly boosts plasticity `curv_lr_min -> curv_lr_max`!
+          2. Information-theoretic Friston Precision Shield against corrupt/noisy bursts:
+               - When chunk surprise exceeds `0.60 * log(vocab_size)` (amplified by sudden curvature jumps),
+                 sensory precision `Pi -> 0` gates OFF weight updates to prevent memory poisoning!
+
+        Returns:
+            (curv_z, lr_mult, precision_shield)
+        """
+        if self.cfg.mode != "holonomy_joint" or log_k_up is None:
+            return 0.0, 1.0, 1.0
+
         if self.prior_mu_log_k is not None:
             mu = self.prior_mu_log_k
             sd = self.prior_std_log_k
@@ -314,12 +336,30 @@ class CurvatureTTTEngine:
             else:
                 sd = 0.35
         else:
-            return 0.0, 1.0
+            return 0.0, 1.0, 1.0
 
-        z = max(-2.0, min(3.0, (log_k - mu) / max(sd, 0.05)))
-        mult = math.exp(self.cfg.curv_lr_gain * z)
-        mult = max(self.cfg.curv_lr_min, min(self.cfg.curv_lr_max, mult))
-        return z, mult
+        z = max(-4.0, min(4.0, (log_k_up - mu) / max(sd, 0.05)))
+        d_shift = abs(z)
+        shift_gain = self.cfg.curv_lr_min + (self.cfg.curv_lr_max - self.cfg.curv_lr_min) * math.tanh(
+            self.cfg.curv_lr_gain * d_shift
+        )
+
+        # Friston sensory-precision shield against corrupted / random noise bursts
+        precision = 1.0
+        if chunk_nll is not None and self.cfg.corruption_entropy_frac > 0.0:
+            log_v = math.log(max(self.model.cfg.vocab_size, 2))
+            s_thresh = self.cfg.corruption_entropy_frac * log_v
+            local_jump = 0.0
+            if online_log_ks:
+                local_mu = sum(online_log_ks) / len(online_log_ks)
+                local_jump = max(0.0, log_k_up - local_mu)
+            # Only let curvature jump accelerate the shield when surprise is already elevated (> 0.48 * log(V))
+            jump_boost = 1.5 * max(0.0, local_jump - 0.15) if (chunk_nll > 0.48 * log_v) else 0.0
+            logit_corrupt = 2.5 * (chunk_nll - s_thresh + jump_boost)
+            logit_corrupt = max(-30.0, min(30.0, logit_corrupt))
+            precision = 1.0 / (1.0 + math.exp(logit_corrupt))
+
+        return z, shift_gain * precision, precision
 
     def _sync_if_cuda(self) -> None:
         if self.device.type == "cuda":
@@ -533,19 +573,32 @@ class CurvatureTTTEngine:
 
                 kmap = out_ev.get("kappa_map", None)
                 kappa_before = float(kmap.mean().item()) if (kmap is not None and kmap.numel() > 0) else 0.0
+                up_kmap = out_ev.get("upstream_kappa_map", kmap)
+                log_k_up = (
+                    float(torch.log(up_kmap.float().clamp_min(1e-4)).mean().item())
+                    if (up_kmap is not None and up_kmap.numel() > 0)
+                    else None
+                )
                 rot_gate_before = float(out_ev.get("mean_rot_gate", 0.0))
                 think_depth = float(out_ev.get("think_steps", 0.0))
                 gen_rms_before = monitor.mean_gen_rms_float()
                 ref_gen_rms, ref_eta_mean = monitor.snapshot_refs()
 
-                curv_z, lr_mult = self._compute_curv_lr_mult(kappa_before, online_log_ks)
-                if kappa_before > 1e-7:
-                    online_log_ks.append(math.log(max(kappa_before, 1e-4)))
+                curv_z, lr_mult, precision_shield = self._compute_curv_lr_mult(
+                    log_k_up=log_k_up,
+                    chunk_nll=chunk_nll,
+                    online_log_ks=online_log_ks,
+                )
+                # Only update clean local baseline when sensory precision is intact (don't pollute baseline with noise!)
+                if log_k_up is not None and precision_shield >= 0.5:
+                    online_log_ks.append(log_k_up)
 
                 # --- STEP 2: STRICTLY CAUSAL ONLINE ADAPTATION ON ALREADY-SEEN CHUNK c ---
+                shielded = (cfg.mode == "holonomy_joint") and (precision_shield < cfg.corruption_shield_cutoff)
                 should_adapt = (
                     cfg.mode != "frozen"
                     and opt is not None
+                    and (not shielded)
                     and (c_idx < n_chunks - 1 or adapt_last_chunk)
                     and w_c >= 2
                 )
@@ -618,6 +671,8 @@ class CurvatureTTTEngine:
                         "kappa_after": round(kappa_after, 6),
                         "curv_z": round(curv_z, 3),
                         "lr_mult": round(lr_mult, 3),
+                        "precision_shield": round(precision_shield, 4),
+                        "shielded": shielded,
                         "gen_rms_before": round(gen_rms_before, 5),
                         "gen_rms_after": round(gen_rms_after, 5),
                         "rot_gate_before": round(rot_gate_before, 5),
@@ -742,13 +797,30 @@ class CurvatureTTTEngine:
                 kmap = out_ev.get("kappa_map", None)
                 kb = float(kmap.mean().item()) if (kmap is not None and kmap.numel() > 0) else 0.0
                 kappas_before.append(kb)
+                up_kmap = out_ev.get("upstream_kappa_map", kmap)
+                log_k_up = (
+                    float(torch.log(up_kmap.float().clamp_min(1e-4)).mean().item())
+                    if (up_kmap is not None and up_kmap.numel() > 0)
+                    else None
+                )
+                chunk_nll_p = None
+                if (t1 - t0) >= 2:
+                    lg_p = out_ev["logits"][:, :-1, :].float()
+                    chunk_nll_p = float(
+                        F.cross_entropy(lg_p.reshape(-1, lg_p.size(-1)), chunk[:, 1:].reshape(-1)).item()
+                    )
                 ref_gen_rms, ref_eta_mean = monitor.snapshot_refs()
 
-                _, lr_mult = self._compute_curv_lr_mult(kb, online_log_ks)
-                if kb > 1e-7:
-                    online_log_ks.append(math.log(max(kb, 1e-4)))
+                _, lr_mult, precision_shield = self._compute_curv_lr_mult(
+                    log_k_up=log_k_up,
+                    chunk_nll=chunk_nll_p,
+                    online_log_ks=online_log_ks,
+                )
+                if log_k_up is not None and precision_shield >= 0.5:
+                    online_log_ks.append(log_k_up)
 
-                if cfg.mode != "frozen" and opt is not None and (t1 - t0) >= 2:
+                shielded = (cfg.mode == "holonomy_joint") and (precision_shield < cfg.corruption_shield_cutoff)
+                if cfg.mode != "frozen" and opt is not None and (not shielded) and (t1 - t0) >= 2:
                     ad_info = self._adapt_on_chunk(
                         chunk_ids=chunk,
                         caches_before=caches_before,

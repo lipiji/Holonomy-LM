@@ -336,6 +336,7 @@ class HolonomyLM(nn.Module):
         new_caches = []
         wilson_losses = []
         kappa_maps = []
+        upstream_kappa_maps = []
         upstream_curv_fields = []
         rot_gates = []
         ponder_loss = x.new_tensor(0.0, dtype=torch.float32)
@@ -365,6 +366,8 @@ class HolonomyLM(nn.Module):
                             upstream_curv_fields.append(aux["kappa_tokens"])
                         if return_aux and "kappa_map" in aux:
                             kappa_maps.append(aux["kappa_map"])
+                            if idx <= self.think_idx:
+                                upstream_kappa_maps.append(aux["kappa_map"])
 
             # Closed-Loop Zero-Tax Weight-Tied Curvature-Guided System-2 Thinking at midpoint!
             if self.eq_block is not None and idx == self.think_idx:
@@ -405,6 +408,8 @@ class HolonomyLM(nn.Module):
             out["caches"] = new_caches
         if return_aux and kappa_maps:
             out["kappa_map"] = torch.stack(kappa_maps, dim=0).mean(dim=0)
+        if return_aux and upstream_kappa_maps:
+            out["upstream_kappa_map"] = torch.stack(upstream_kappa_maps, dim=0).mean(dim=0)
 
         if labels is not None:
             shift_logits = logits[:, :-1, :].contiguous()
