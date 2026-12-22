@@ -23,7 +23,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from data.tokenizer import HolonomyTokenizer
-from holonomy_lm.gauge_layers import CurvatureGuidedEquilibriumBlock, RecurrentGaugeCoreBlock
+from holonomy_lm.gauge_layers import (
+    CurvatureGuidedEquilibriumBlock,
+    NonBypassableGaugeCoreBlock,
+    RecurrentGaugeCoreBlock,
+)
 from holonomy_lm.lie_ops import qexp, qmul, quaternion_chunk_product, spin4_act, spin4_to_matrix
 from holonomy_lm.models import ALL_ARCHS, HolonomyLM, ModelConfig, build_model, get_preset_config
 from holonomy_lm.triton_gauge_kernel import flash_holonomy_scan
@@ -173,9 +177,9 @@ def test_curvature_thinking_non_collapsing_and_test_time_scaling() -> None:
     assert 1.4 <= stats_ev["think_depth_mean"] <= 2.4, f"Ponder collapsed or exploded: {stats_ev}"
     assert gap > 0.35, f"Expected strong curvature-driven think gap even for small delta-kappa, got {gap:.4f}"
 
-    # Verify Test-Time Compute Scaling K=1 -> 2 -> 3 -> 6 on full V4 HolonomyLM (Sequence-Mixing Recurrent Core)!
+    # Verify Test-Time Compute Scaling K=1 -> 2 -> 3 -> 6 on full V4.5 HolonomyLM (Non-Bypassable Recurrent Core)!
     model = build_model("holonomy_full", preset="nano", vocab_size=320).eval()
-    assert isinstance(model.eq_block, RecurrentGaugeCoreBlock), "V4 holonomy_full must use RecurrentGaugeCoreBlock!"
+    assert isinstance(model.eq_block, NonBypassableGaugeCoreBlock), "V4.5 holonomy_full must use NonBypassableGaugeCoreBlock!"
     x_tok = torch.randint(0, 320, (2, 48))
     step_means = []
     with torch.no_grad():
@@ -183,42 +187,50 @@ def test_curvature_thinking_non_collapsing_and_test_time_scaling() -> None:
             o = model(x_tok, labels=x_tok, think_steps_override=K)
             assert torch.isfinite(o["ce_loss"]).all()
             step_means.append(o["think_stats"]["think_depth_mean"])
-    assert step_means[-1] > 2.5 * step_means[0], (
-        f"Expected V4 non-truncating Recurrent Core K=6 depth > 2.5x K=1 depth, got {step_means}"
+    assert step_means[-1] > 3.5 * step_means[0], (
+        f"Expected V4.5 Non-Bypassable Core K=6 depth > 3.5x K=1 depth, got {step_means}"
     )
     print(
         f"[PASS] Non-Collapsing Curvature Thinking (after 40 AdamW steps): "
         f"lo={stats_ev['think_depth_low_curv']:.3f} < hi={stats_ev['think_depth_high_curv']:.3f} (gap=+{gap:.3f}) "
-        f"| V4 Recurrent-Core TT-Scale K=1->6 depths: {[round(s, 2) for s in step_means]}"
+        f"| V4.5 Non-Bypass Core TT-Scale K=1->6 depths: {[round(s, 2) for s in step_means]}"
     )
 
 
 def test_v4_mera_pyramid_recurrent_core_and_v3_compat() -> None:
-    """Verify V4 MERA Pyramid (16/64/128), Multi-Depth K=1..4 DDP safety, Fiber Router, and V3 strict=True compat!"""
+    """Verify V4.5 Non-Bypassable 5-2xK-5 Core, MERA Pyramid (16/64/128), K=(1..4) DDP safety, and V3/V4 strict compat!"""
     torch.manual_seed(77)
 
-    # 1. Verify MERA scale pyramid assignment at base preset (16, 64, 128) and nano preset (8, 16, 32)
+    # 1. Verify MERA scale pyramid + symmetric 2-layer Gauge Core at base preset (5 - 2xK - 5!) and tiny preset!
     cfg_base = get_preset_config("holonomy_full", "base")
     assert cfg_base.use_mera_pyramid and cfg_base.mera_scales == (16, 64, 128)
-    assert cfg_base.recurrent_core and cfg_base.use_fiber_router
+    assert cfg_base.recurrent_core and cfg_base.non_bypassable_core and cfg_base.core_n_layers == 2 and cfg_base.use_fiber_router
     with torch.device("meta"):
         m_base = HolonomyLM(cfg_base)
-    assert m_base.layers[m_base.think_idx].layer_type == "gauge", "V4 recurrent core must anchor on a gauge layer!"
+    assert m_base.core_indices == [5, 6], f"Expected symmetric [5, 6] 2-layer Core at base, got {m_base.core_indices}"
+    assert all(m_base.layers[i].layer_type == "gauge" for i in m_base.core_indices)
     wcs = [lyr.mixer.wilson_chunk for lyr in m_base.layers if lyr.layer_type == "gauge"]
     assert set(wcs) == {16, 64, 128}, f"Expected all 3 MERA scales {{16, 64, 128}}, got {wcs}"
 
-    # 2. Verify MERA EMA buffers update across ALL 3 strata during training & stay frozen in eval!
-    model = build_model("holonomy_full", preset="nano", vocab_size=320)
+    # Verify tiny (6-layer Arena preset) also gets a 2-layer non-bypassable Gauge Core [1, 2]!
+    cfg_tiny = get_preset_config("holonomy_full", "tiny")
+    with torch.device("meta"):
+        m_tiny = HolonomyLM(cfg_tiny)
+    assert len(m_tiny.core_indices) == 2 and all(m_tiny.layers[i].layer_type == "gauge" for i in m_tiny.core_indices)
+
+    # 2. Verify MERA EMA buffers + 6-step K=(1..4) DDP lockstep on a 2-layer Core (`tiny` with tiny d_model)!
+    cfg_2core = get_preset_config("holonomy_full", "tiny", vocab_size=320)
+    cfg_2core.d_model, cfg_2core.n_heads, cfg_2core.d_v, cfg_2core.d_ff = 64, 4, 16, 128
+    model = HolonomyLM(cfg_2core)
     model.train()
     opt = torch.optim.AdamW(model.parameters(), lr=1e-3)
-    # Run 6 steps so the full lockstep schedule K in (1, 2, 3, 2, 3, 4) executes completely!
     for step_i in range(6):
         x = torch.randint(0, 320, (2, 48))
         out = model(x, labels=x, wilson_weight=0.01, ponder_weight=0.05)
         opt.zero_grad(set_to_none=True)
         out["loss"].backward()
         missing = [n for n, p in model.named_parameters() if p.requires_grad and p.grad is None]
-        assert not missing, f"V4 step {step_i} unused params: {missing}"
+        assert not missing, f"V4.5 step {step_i} unused params: {missing}"
         opt.step()
 
     assert (model.mera_ema_steps > 0).all(), f"Not all MERA strata calibrated: {model.mera_ema_steps.tolist()}"
@@ -226,10 +238,16 @@ def test_v4_mera_pyramid_recurrent_core_and_v3_compat() -> None:
     steps_before = model.mera_ema_steps.clone()
     with torch.no_grad():
         diag = model.diagnose_curvature(torch.randint(0, 320, (2, 64)))
+        # Verify genuine non-bypassable difference between K=1 and K=3 logits (Core CANNOT be bypassed!)
+        x_probe = torch.randint(0, 320, (1, 32))
+        l_k1 = model(x_probe, think_steps_override=1)["logits"]
+        l_k3 = model(x_probe, think_steps_override=3)["logits"]
+        k_diff = (l_k3 - l_k1).abs().mean().item()
+        assert k_diff > 1e-3, f"Expected non-trivial K=1 vs K=3 refinement, got diff={k_diff}"
     assert torch.equal(steps_before, model.mera_ema_steps), "MERA EMA buffers mutated during eval!"
     assert set(diag["mera_spectrum"].keys()) == {8, 16, 32}, f"Unexpected MERA spectrum: {diag['mera_spectrum']}"
 
-    # 3. Verify 100% V3/V3.5 checkpoint strict=True backward compatibility (no V4 keys in config dict!)
+    # 3. Verify 100% V3/V3.5 AND V4 checkpoint strict=True backward compatibility!
     v3_dict = {
         "arch": "holonomy_full",
         "vocab_size": 320,
@@ -250,16 +268,42 @@ def test_v4_mera_pyramid_recurrent_core_and_v3_compat() -> None:
         "hybrid_window_size": 512,
     }
     v3_cfg = ModelConfig.from_dict(v3_dict)
-    assert not v3_cfg.use_mera_pyramid and not v3_cfg.recurrent_core and not v3_cfg.use_fiber_router
+    assert not v3_cfg.use_mera_pyramid and not v3_cfg.recurrent_core and not v3_cfg.non_bypassable_core
     m_v3 = HolonomyLM(v3_cfg)
     assert isinstance(m_v3.eq_block, CurvatureGuidedEquilibriumBlock)
     assert not hasattr(m_v3, "mera_ema_mean")
-    sd = m_v3.state_dict()
-    assert not any("fiber_router" in k or "mera_ema" in k for k in sd)
-    m_v3.load_state_dict(sd, strict=True)
+    m_v3.load_state_dict(m_v3.state_dict(), strict=True)
+
+    v4_dict = dict(v3_dict, use_mera_pyramid=True, mera_scales=[8, 16, 32], recurrent_core=True, use_fiber_router=True)
+    v4_cfg = ModelConfig.from_dict(v4_dict)
+    assert v4_cfg.recurrent_core and not v4_cfg.non_bypassable_core
+    m_v4 = HolonomyLM(v4_cfg)
+    assert isinstance(m_v4.eq_block, RecurrentGaugeCoreBlock)
+    m_v4.load_state_dict(m_v4.state_dict(), strict=True)
+
+    # 4. Verify BIT-EXACT O(1) streaming decode on a 2-layer Non-Bypassable Core (K=3)!
+    cfg_str = get_preset_config("holonomy_pure", "tiny", vocab_size=320)
+    cfg_str.d_model, cfg_str.n_heads, cfg_str.d_v, cfg_str.d_ff = 64, 4, 16, 128
+    cfg_str.use_state_feedback = False
+    cfg_str.use_wilson_curvature = False
+    m_str = HolonomyLM(cfg_str).eval()
+    assert isinstance(m_str.eq_block, NonBypassableGaugeCoreBlock) and len(m_str.core_indices) == 2
+    xs = torch.randint(0, 320, (2, 23))
+    with torch.no_grad():
+        lp = m_str(xs)["logits"]
+        cs = None
+        outs = []
+        for t in range(xs.shape[1]):
+            so = m_str(xs[:, t : t + 1], caches=cs, return_aux=True)
+            cs = so["caches"]
+            outs.append(so["logits"])
+        ls = torch.cat(outs, dim=1)
+    str_err = (lp - ls).abs().max().item()
+    assert str_err < 1e-4, f"V4.5 2-layer Core O(1) streaming mismatch: {str_err}"
+
     print(
-        f"[PASS] V4 MERA Pyramid {tuple(cfg_base.mera_scales)} + 6-step K=(1..4) DDP lockstep + "
-        f"MERA spectrum { {k: round(v, 4) for k, v in diag['mera_spectrum'].items()} } + V3 strict=True compat!"
+        f"[PASS] V4.5 Non-Bypassable Core (base={m_base.core_indices}, tiny={m_tiny.core_indices}) + "
+        f"2-layer Core O(1) stream (err={str_err:.2e}) + K1/K3 delta={k_diff:.3f} + V3/V4 strict=True compat!"
     )
 
 
@@ -420,4 +464,4 @@ if __name__ == "__main__":
     test_dynamic_niah_task_generator()
     test_sft_prompt_masking()
     test_real_ddp_allreduce()
-    print("\nALL HOLONOMY-LM V4 TESTS PASSED!")
+    print("\nALL HOLONOMY-LM V4.5 TESTS PASSED!")

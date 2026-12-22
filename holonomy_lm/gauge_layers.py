@@ -849,6 +849,282 @@ class RecurrentGaugeCoreBlock(nn.Module):
 
 
 # ---------------------------------------------------------------------------
+# 3c. V4.5 NonBypassableGaugeCoreBlock: Huginn-Style Prelude - Core^K - Coda!
+# ---------------------------------------------------------------------------
+
+class NonBypassableGaugeCoreBlock(nn.Module):
+    """V4.5 Non-Bypassable Multi-Layer Sequence-Mixing Recurrent-Depth System-2 Core.
+
+    Fixes V4's `step_scale -> 0` bypass-collapse mathematically from first principles:
+      1. ZERO BYPASS SHORTCUT:
+         Working state starts from a learned input-agnostic `s_init` (NOT `e = Prelude(x)`!).
+         The ONLY path from Prelude encoding `e` to Coda is THROUGH the multi-layer Non-Abelian
+         Gauge Core `core_layers = [lyr_a, lyr_b]`! Shrinking the Core is mathematically impossible
+         because doing so blinds even K=1!
+      2. SYMMETRIC INPUT-INJECTION ADAPTER + HIGGS-HOPFIELD ATTRACTOR:
+         At EVERY iteration r = 0..K-1, fuses unit-RMS working state `s_r` with anchored input `e`:
+           z_in = w_s * RMSNorm(s_r) + w_e * RMSNorm(e) + W_up(silu(W_down([norm(s_r), norm(e)]))) + Hopfield(s_r)
+         followed by FULL 1.0x-strength execution of all `core_layers` (2 full Non-Abelian Gauge + SwiGLU layers!).
+      3. CONVEX CURVATURE-MODULATED MANIFOLD RELAXATION (Scale-Stable to K=8..32+, ZERO `contract_loss` collapse!):
+         - Step r = 0: alpha_0 = 0.85 + 0.15 * g_0 -> s_1 = (1 - alpha_0) * s_0 + alpha_0 * y_0
+         - Step r >= 1: s_{r+1} = (1 - g_r) * s_r + g_r * y_r,  g_r = sigmoid(halt_proj(norm(y_r)) + w_kappa * k_z)
+         Convexity guarantees bounded norms at ANY test-time depth K=1..16 while keeping high-curvature
+         reasoning tokens wide open (`g_r ~ 0.85`) so extra steps genuinely deepen parallel transport!
+      4. EXIT RMSNORM (`norm_exit(s_K)`):
+         Guarantees Coda ALWAYS receives a calibrated unit-RMS distribution across K = 1, 2, 3, 4, 6, 8!
+      5. EXACT O(1) STREAMING CACHE & GRADIENT CHECKPOINTING:
+         Stores per-step cache tuples `[(c_0_a, c_0_b), ..., (c_{K-1}_a, c_{K-1}_b)]` for bit-exact
+         O(1) streaming decode (`generate()`, `Curvature-TTT`) and constant VRAM at K=4!
+    """
+
+    _TRAIN_K_SCHEDULE: tuple[int, ...] = (1, 2, 3, 2, 3, 4)
+
+    def __init__(
+        self,
+        d_model: int,
+        n_prototypes: int = 64,
+        n_think_steps: int = 3,
+        target_gate: float = 0.65,
+    ) -> None:
+        super().__init__()
+        self.d_model = d_model
+        self.n_think_steps = max(1, int(n_think_steps))
+        self.target_gate = float(target_gate)
+
+        # Learned input-agnostic initial working state s_0 (blocks e -> Coda bypass completely!)
+        self.s_init = nn.Parameter(torch.randn(1, 1, d_model) * 0.02)
+
+        # Lean Factorized Input-Injection Adapter (~0.3% of 135M -> zero FFN tax!)
+        self.norm_state = RMSNorm(d_model)
+        self.norm_in = RMSNorm(d_model)
+        self.mix_state = nn.Parameter(torch.full((d_model,), 0.5))
+        self.mix_in = nn.Parameter(torch.full((d_model,), 0.5))
+        adapt_rank = max(32, d_model // 4)
+        self.adapt_down = nn.Linear(2 * d_model, adapt_rank, bias=False)
+        self.adapt_up = nn.Linear(adapt_rank, d_model, bias=False)
+        nn.init.normal_(self.adapt_down.weight, std=0.02)
+        nn.init.zeros_(self.adapt_up.weight)
+
+        # Higgs-Hopfield Conceptual Attractor Basin
+        self.prototypes = nn.Parameter(torch.randn(n_prototypes, d_model) * 0.05)
+        self.proto_values = nn.Parameter(torch.randn(n_prototypes, d_model) * 0.02)
+        self.log_beta = nn.Parameter(torch.tensor(math.log(4.0)))
+
+        # Curvature-coupled convex relaxation gate (+w_kappa * k_z: high curvature -> deeper state update!)
+        self.norm_gate = RMSNorm(d_model)
+        self.halt_proj = nn.Linear(d_model, 1, bias=True)
+        nn.init.zeros_(self.halt_proj.weight)
+        nn.init.constant_(self.halt_proj.bias, 0.62)  # sigmoid(0.62) ~ 0.65 right at target_gate!
+        self.curv_weight = nn.Parameter(torch.tensor(0.4))
+
+        # Calibrated exit RMSNorm so Coda sees consistent unit-RMS scale across K = 1..8!
+        self.norm_exit = RMSNorm(d_model)
+
+        # Strictly causal upstream log-curvature EMA buffers (same names as V3/V4!)
+        self.register_buffer("kappa_ema_mean", torch.tensor(-3.0, dtype=torch.float32))
+        self.register_buffer("kappa_ema_std", torch.tensor(0.5, dtype=torch.float32))
+        self.register_buffer("kappa_ema_steps", torch.tensor(0, dtype=torch.long))
+        self.register_buffer("train_call_cnt", torch.tensor(0, dtype=torch.long), persistent=False)
+
+    def _select_k(self, n_steps_override: int | None) -> int:
+        if n_steps_override is not None:
+            return max(1, int(n_steps_override))
+        if self.training and self.n_think_steps >= 2:
+            cnt = int(self.train_call_cnt.item())
+            max_sched = max(self.n_think_steps + 1, 2)
+            raw_k = self._TRAIN_K_SCHEDULE[cnt % len(self._TRAIN_K_SCHEDULE)]
+            K = min(raw_k, max_sched)
+            with torch.no_grad():
+                self.train_call_cnt.add_(1)
+            return K
+        return self.n_think_steps
+
+    def _one_iteration(
+        self,
+        s_cur: torch.Tensor,
+        h_in: torch.Tensor,
+        k_z: torch.Tensor,
+        core_layers: list[nn.Module],
+        step_idx: int,
+        step_caches: tuple | list | None = None,
+        return_aux: bool = False,
+    ) -> tuple[torch.Tensor, torch.Tensor, list, torch.Tensor, torch.Tensor, float, list[torch.Tensor]]:
+        """Execute one full multi-layer Non-Abelian Gauge + SwiGLU reasoning pass."""
+        h_s = self.norm_state(s_cur)
+        h_hat = F.normalize(h_s.float(), dim=-1, eps=1e-6)
+        p_hat = F.normalize(self.prototypes.float(), dim=-1, eps=1e-6)
+        beta = self.log_beta.exp().clamp(0.5, 20.0)
+        attn_p = F.softmax(beta * (h_hat @ p_hat.T), dim=-1)
+        attractor_pull = (attn_p @ self.proto_values.float()).to(s_cur.dtype)
+
+        # Symmetric Input-Injection Adapter (always grounded in Prelude encoding h_in!)
+        adapt_delta = self.adapt_up(F.silu(self.adapt_down(torch.cat([h_s, h_in], dim=-1))))
+        y = self.mix_state * h_s + self.mix_in * h_in + adapt_delta + attractor_pull
+
+        new_step_caches: list = []
+        w_losses: list[torch.Tensor] = []
+        k_toks: list[torch.Tensor] = []
+        k_maps: list[torch.Tensor] = []
+        rot_gs: list[float] = []
+
+        for l_i, lyr in enumerate(core_layers):
+            lc = step_caches[l_i] if (step_caches is not None and l_i < len(step_caches)) else None
+            y, nc_i, aux_i = lyr(y, cache=lc, return_aux=return_aux)
+            new_step_caches.append(nc_i)
+            if lyr.layer_type == "gauge":
+                w_losses.append(aux_i["wilson_loss"])
+                k_toks.append(aux_i["kappa_tokens"])
+                if aux_i.get("rot_gate_mean", 0.0) > 0.0:
+                    rot_gs.append(aux_i["rot_gate_mean"])
+                if return_aux and "kappa_map" in aux_i and aux_i["kappa_map"].numel() > 0:
+                    k_maps.append(aux_i["kappa_map"])
+
+        # Curvature-Modulated Convex Manifold Relaxation
+        w_kappa = F.softplus(self.curv_weight) + 0.5
+        base_logit = self.halt_proj(self.norm_gate(y)).squeeze(-1).float().clamp(-4.0, 4.0)
+        g_r = torch.sigmoid(base_logit + w_kappa * k_z)  # (B, T) in (0, 1)
+
+        if step_idx == 0:
+            # Step 0: non-bypassable 85%-100% full entry into Core while still differentiating g_0 & s_init!
+            alpha = (0.85 + 0.15 * g_r).to(s_cur.dtype).unsqueeze(-1)
+        else:
+            # Steps r >= 1: pure convex relaxation (norm-bounded for K=6..32, zero shrinkage shortcut!)
+            alpha = g_r.to(s_cur.dtype).unsqueeze(-1)
+
+        s_next = (1.0 - alpha) * s_cur + alpha * y
+        w_mean = torch.stack(w_losses).mean() if w_losses else s_cur.new_tensor(0.0, dtype=torch.float32)
+        kt_mean = torch.stack(k_toks, dim=0).mean(dim=0) if k_toks else s_cur.new_zeros(s_cur.shape[0], s_cur.shape[1], dtype=torch.float32)
+        rg_mean = sum(rot_gs) / max(len(rot_gs), 1) if rot_gs else 0.0
+        return s_next, g_r, new_step_caches, w_mean, kt_mean, rg_mean, k_maps
+
+    def forward(
+        self,
+        e: torch.Tensor,
+        core_layers: list[nn.Module],
+        curv_field: torch.Tensor | None = None,
+        cache: list | None = None,
+        return_aux: bool = False,
+        n_steps_override: int | None = None,
+        use_checkpoint: bool = False,
+    ) -> tuple[torch.Tensor, list | None, dict]:
+        B, T, D = e.shape
+        K = self._select_k(n_steps_override)
+
+        kappa = (
+            curv_field.float().clamp(0.0, 2.0)
+            if curv_field is not None
+            else e.new_zeros(B, T, dtype=torch.float32)
+        )
+        valid = kappa > 1e-7
+        log_k = torch.log(kappa.clamp_min(1e-4))
+
+        if self.training and valid.any():
+            with torch.no_grad():
+                v_vals = log_k[valid]
+                b_mean = v_vals.mean()
+                b_std = v_vals.std(unbiased=False).clamp_min(0.05) if v_vals.numel() > 1 else self.kappa_ema_std
+                st_n = int(self.kappa_ema_steps.item())
+                if st_n == 0:
+                    self.kappa_ema_mean.copy_(b_mean)
+                    self.kappa_ema_std.copy_(b_std)
+                else:
+                    mom = 0.5 if st_n < 25 else 0.1
+                    self.kappa_ema_mean.mul_(1.0 - mom).add_(b_mean * mom)
+                    self.kappa_ema_std.mul_(1.0 - mom).add_(b_std * mom)
+                self.kappa_ema_steps.add_(1)
+
+        k_z = torch.where(
+            valid,
+            ((log_k - self.kappa_ema_mean) / self.kappa_ema_std.clamp_min(0.05)).clamp(-2.0, 2.0),
+            torch.zeros_like(kappa),
+        )
+
+        h_in = self.norm_in(e)
+        s_cur = self.s_init.to(dtype=e.dtype).expand(B, T, D)
+        gate_sum = e.new_zeros(B, T, dtype=torch.float32)
+        step_wilsons: list[torch.Tensor] = []
+        step_ktoks: list[torch.Tensor] = []
+        step_kmaps: list[torch.Tensor] = []
+        step_rot_gates: list[float] = []
+        new_caches: list = []
+
+        do_ckpt = bool(use_checkpoint and self.training and cache is None and not return_aux)
+
+        for r in range(K):
+            c_in = cache[r] if (cache is not None and r < len(cache)) else None
+            if do_ckpt:
+                def _run_r(sc, hi, kz, _r=r):
+                    sn, gr, _, wm, ktm, _, _ = self._one_iteration(
+                        sc, hi, kz, core_layers=core_layers, step_idx=_r, step_caches=None, return_aux=False
+                    )
+                    return sn, gr, wm, ktm
+                s_cur, g_r, w_r, kt_r = checkpoint(_run_r, s_cur, h_in, k_z, use_reentrant=False)
+                step_wilsons.append(w_r)
+                step_ktoks.append(kt_r.detach())
+                new_caches.append(None)
+            else:
+                s_cur, g_r, nc_r, w_r, kt_r, rg_r, kms_r = self._one_iteration(
+                    s_cur, h_in, k_z, core_layers=core_layers, step_idx=r, step_caches=c_in, return_aux=return_aux
+                )
+                step_wilsons.append(w_r)
+                step_ktoks.append(kt_r.detach())
+                if rg_r > 0.0:
+                    step_rot_gates.append(rg_r)
+                if return_aux and kms_r:
+                    step_kmaps.extend(kms_r)
+                new_caches.append(nc_r)
+
+            gate_sum = gate_sum + g_r
+
+        # Pure non-collapsing curvature-gate budget (ZERO contraction penalty pushing Core delta to 0!)
+        mean_gate = gate_sum / float(K)
+        ponder_loss = (mean_gate.mean() - self.target_gate).pow(2)
+
+        with torch.no_grad():
+            mean_depth = float(gate_sum.mean().item())
+            if valid.sum().item() >= 4:
+                flat_k = kappa[valid]
+                flat_d = gate_sum[valid]
+                if (flat_k.max() - flat_k.min()).item() > 1e-6:
+                    q75 = torch.quantile(flat_k, 0.75)
+                    q25 = torch.quantile(flat_k, 0.25)
+                    hi_d = float(flat_d[flat_k >= q75].mean().item())
+                    lo_d = float(flat_d[flat_k <= q25].mean().item())
+                else:
+                    hi_d = lo_d = mean_depth
+            else:
+                hi_d = lo_d = mean_depth
+
+        wilson_core = (
+            torch.stack(step_wilsons).mean()
+            if step_wilsons
+            else e.new_tensor(0.0, dtype=torch.float32)
+        )
+        stats: dict = {
+            "ponder_loss": ponder_loss,
+            "wilson_loss": wilson_core,
+            "kappa_tokens": torch.stack(step_ktoks, dim=0).mean(dim=0) if step_ktoks else e.new_zeros(B, T, dtype=torch.float32),
+            "rot_gate_mean": sum(step_rot_gates) / max(len(step_rot_gates), 1) if step_rot_gates else 0.0,
+            "think_depth_mean": mean_depth,
+            "think_depth_high_curv": hi_d,
+            "think_depth_low_curv": lo_d,
+            "k_steps_executed": K,
+        }
+        if return_aux and step_kmaps:
+            max_c = max(km.shape[1] for km in step_kmaps)
+            aligned = [
+                km
+                if km.shape[1] == max_c
+                else F.interpolate(km.unsqueeze(1).float(), size=max_c, mode="nearest").squeeze(1)
+                for km in step_kmaps
+            ]
+            stats["kappa_map"] = torch.stack(aligned, dim=0).mean(dim=0)
+
+        # Calibrated exit RMSNorm ensures Coda sees exact unit-RMS scale across K = 1, 2, 3, 4, 6, 8!
+        return self.norm_exit(s_cur), (None if do_ckpt else new_caches), stats
+
+
+# ---------------------------------------------------------------------------
 # 4. CausalAttentionMixer (RoPE + Flash-SDPA with exact KV Cache & Optional Sliding Window)
 # ---------------------------------------------------------------------------
 

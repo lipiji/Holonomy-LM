@@ -294,7 +294,19 @@ def main() -> None:
             for pname, pval in model.named_parameters():
                 if not pval.requires_grad:
                     continue
-                if pval.ndim < 2 or "norm" in pname or "bias" in pname or "log_" in pname or "step_scale" in pname or "fb_weight" in pname or "curv_weight" in pname or "anchor_scale" in pname:
+                if (
+                    pval.ndim < 2
+                    or "norm" in pname
+                    or "bias" in pname
+                    or "log_" in pname
+                    or "step_scale" in pname
+                    or "fb_weight" in pname
+                    or "curv_weight" in pname
+                    or "anchor_scale" in pname
+                    or "s_init" in pname
+                    or "mix_state" in pname
+                    or "mix_in" in pname
+                ):
                     no_decay_p.append(pval)
                 else:
                     decay_p.append(pval)
@@ -349,10 +361,34 @@ def main() -> None:
                         tot += int(m.sum().item())
                     eval_accs[L] = round(100.0 * corr / max(tot, 1), 2)
             print("    [OOD EVAL] " + " | ".join(f"L={L}: {eval_accs[L]:5.1f}%" for L in eval_lengths))
+            tt_scaling = {}
+            if model.eq_block is not None:
+                # Evaluate Zero-CoT Test-Time Compute Scaling K = 1, 2, 3, 4, 6, 8 at train_len & max OOD length!
+                probe_lens = [train_len] if train_len == eval_lengths[-1] else [train_len, eval_lengths[-1]]
+                for pL in probe_lens:
+                    tt_l = {}
+                    for K_test in (1, 2, 3, 4, 6, 8):
+                        erng = random.Random(args.seed + 20000 + pL)
+                        corr = tot = 0
+                        with torch.no_grad():
+                            for _ in range(args.eval_batches):
+                                inp, tgt = task.sample_batch(args.batch_size, pL, erng, device)
+                                with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+                                    logits = model(inp, think_steps_override=K_test)["logits"]
+                                m = tgt != -100
+                                corr += int((logits.argmax(-1)[m] == tgt[m]).sum().item())
+                                tot += int(m.sum().item())
+                        tt_l[str(K_test)] = round(100.0 * corr / max(tot, 1), 2)
+                    tt_scaling[str(pL)] = tt_l
+                    print(
+                        f"    [TT-SCALE L={pL:4d}] "
+                        + " | ".join(f"K={k}: {v:5.1f}%" for k, v in tt_l.items())
+                    )
             t_res["archs"][arch] = {
                 "params": model.num_parameters(),
                 "train_time_s": round(time.perf_counter() - t0, 2),
                 "eval_acc_pct": eval_accs,
+                "tt_scaling_acc_pct": tt_scaling,
             }
         summary["tasks"][tname] = t_res
 

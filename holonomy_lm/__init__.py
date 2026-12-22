@@ -26,6 +26,7 @@ from .gauge_layers import (
     NonAbelianGaugeMixer,
     CurvatureGuidedEquilibriumBlock,
     RecurrentGaugeCoreBlock,
+    NonBypassableGaugeCoreBlock,
     EquilibriumGaugeBlock,
     CausalAttentionMixer,
 )
@@ -67,6 +68,7 @@ __all__ = [
     "NonAbelianGaugeMixer",
     "CurvatureGuidedEquilibriumBlock",
     "RecurrentGaugeCoreBlock",
+    "NonBypassableGaugeCoreBlock",
     "EquilibriumGaugeBlock",
     "CausalAttentionMixer",
     "ALL_ARCHS",

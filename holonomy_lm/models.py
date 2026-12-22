@@ -41,6 +41,7 @@ from .gauge_layers import (
     CurvatureGuidedEquilibriumBlock,
     MixerMode,
     NonAbelianGaugeMixer,
+    NonBypassableGaugeCoreBlock,
     RMSNorm,
     RecurrentGaugeCoreBlock,
     SwiGLUFFN,
@@ -77,10 +78,12 @@ class ModelConfig:
     hybrid_attn_every: int = 4
     hybrid_window_size: int | None = 512
     use_checkpoint: bool = False
-    # V4 Architectural Breakthroughs (default False for 100% strict=True V3/V3.5 checkpoint compatibility!)
+    # V4 / V4.5 Architectural Breakthroughs (default False for 100% strict=True V3/V3.5/V4 checkpoint compat!)
     use_mera_pyramid: bool = False              # Multi-scale MERA-Holonomy Renormalization Pyramid (16 -> 64 -> 128)
     mera_scales: tuple[int, ...] = (16, 64, 128)
     recurrent_core: bool = False                # Weight-tied Sequence-Mixing Recurrent Gauge+FFN System-2 Core
+    non_bypassable_core: bool = False           # V4.5 Huginn-style non-bypassable Prelude - Core^K - Coda!
+    core_n_layers: int = 1                      # Number of consecutive Gauge layers inside the recurrent Core (2 in V4.5!)
     use_fiber_router: bool = False              # Content-adaptive Dual-Fiber output router + persistent static head
 
     def to_dict(self) -> dict:
@@ -127,6 +130,7 @@ def get_preset_config(
     def _make(a: str, d_ff_val: int) -> ModelConfig:
         d = dict(dims, d_ff=d_ff_val)
         m_scales = (8, 16, 32) if preset in ("nano", "tiny") else (16, 64, 128)
+        c_layers = 2 if dims["n_layers"] >= 6 else 1
         if a == "holonomy_full":
             return ModelConfig(
                 arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
@@ -135,7 +139,8 @@ def get_preset_config(
                 target_think_steps=1.85,
                 hybrid_attn_every=4, hybrid_window_size=512,
                 use_mera_pyramid=True, mera_scales=m_scales,
-                recurrent_core=True, use_fiber_router=True, **d,
+                recurrent_core=True, non_bypassable_core=True, core_n_layers=c_layers,
+                use_fiber_router=True, **d,
             )
         if a == "holonomy_pure":
             return ModelConfig(
@@ -145,7 +150,8 @@ def get_preset_config(
                 target_think_steps=1.85,
                 hybrid_attn_every=0, hybrid_window_size=None,
                 use_mera_pyramid=True, mera_scales=m_scales,
-                recurrent_core=True, use_fiber_router=True, **d,
+                recurrent_core=True, non_bypassable_core=True, core_n_layers=c_layers,
+                use_fiber_router=True, **d,
             )
         if a == "deltanet_hybrid":
             return ModelConfig(
@@ -313,19 +319,51 @@ class HolonomyLM(nn.Module):
             self.register_buffer("mera_ema_std", torch.full((n_scales,), 0.5, dtype=torch.float32))
             self.register_buffer("mera_ema_steps", torch.zeros(n_scales, dtype=torch.long))
 
-        think_idx = cfg.n_layers // 2 - 1
-        if cfg.recurrent_core and self.layers[think_idx].layer_type != "gauge":
-            # Ensure V4 Sequence-Mixing Recurrent Core is ALWAYS anchored on a Non-Abelian Gauge layer!
-            if think_idx + 1 < cfg.n_layers and self.layers[think_idx + 1].layer_type == "gauge":
-                think_idx = think_idx + 1
-            elif think_idx - 1 >= 0 and self.layers[think_idx - 1].layer_type == "gauge":
-                think_idx = think_idx - 1
-        self.think_idx = think_idx
+        # Select contiguous midpoint Gauge layers for the Recurrent Reasoning Core
+        def _select_core_indices(target_len: int) -> list[int]:
+            n_l = len(self.layers)
+            mid = 0.5 * (n_l - 1)
+            for want in (max(1, target_len), 1):
+                cands = []
+                for start in range(1, max(2, n_l - want)):
+                    span = list(range(start, start + want))
+                    if span[-1] < n_l - 1 and all(self.layers[i].layer_type == "gauge" for i in span):
+                        center = 0.5 * (span[0] + span[-1])
+                        cands.append((abs(center - mid), span))
+                if cands:
+                    cands.sort(key=lambda t: t[0])
+                    return cands[0][1]
+            # Fallback for tiny configs
+            for i in range(n_l):
+                if self.layers[i].layer_type == "gauge":
+                    return [i]
+            return [n_l // 2 - 1]
+
+        if cfg.recurrent_core and cfg.non_bypassable_core:
+            self.core_indices: list[int] = _select_core_indices(cfg.core_n_layers)
+            self.think_idx = self.core_indices[0]
+        else:
+            think_idx = cfg.n_layers // 2 - 1
+            if cfg.recurrent_core and self.layers[think_idx].layer_type != "gauge":
+                if think_idx + 1 < cfg.n_layers and self.layers[think_idx + 1].layer_type == "gauge":
+                    think_idx = think_idx + 1
+                elif think_idx - 1 >= 0 and self.layers[think_idx - 1].layer_type == "gauge":
+                    think_idx = think_idx - 1
+            self.think_idx = think_idx
+            self.core_indices = [think_idx]
 
         if cfg.n_think_steps > 0:
             n_proto = min(64, max(16, cfg.d_model // 8))
-            if cfg.recurrent_core and self.layers[self.think_idx].layer_type == "gauge":
-                # V4 Zero-Tax Weight-Tied Sequence-Mixing Recurrent-Depth System-2 Core!
+            if cfg.recurrent_core and cfg.non_bypassable_core and self.layers[self.think_idx].layer_type == "gauge":
+                # V4.5 Non-Bypassable Huginn-Style Multi-Layer Recurrent Gauge Core!
+                self.eq_block = NonBypassableGaugeCoreBlock(
+                    d_model=cfg.d_model,
+                    n_prototypes=n_proto,
+                    n_think_steps=cfg.n_think_steps,
+                    target_gate=0.65,
+                )
+            elif cfg.recurrent_core and self.layers[self.think_idx].layer_type == "gauge":
+                # V4 1-Layer Sequence-Mixing Recurrent Core (V4 checkpoint compat!)
                 self.eq_block = RecurrentGaugeCoreBlock(
                     d_model=cfg.d_model,
                     n_prototypes=n_proto,
@@ -367,8 +405,13 @@ class HolonomyLM(nn.Module):
 
         if self.eq_block is not None:
             nn.init.zeros_(self.eq_block.halt_proj.weight)
-            init_b = 0.45 if isinstance(self.eq_block, RecurrentGaugeCoreBlock) else -0.35
-            nn.init.constant_(self.eq_block.halt_proj.bias, init_b)
+            if isinstance(self.eq_block, NonBypassableGaugeCoreBlock):
+                nn.init.constant_(self.eq_block.halt_proj.bias, 0.62)
+                nn.init.zeros_(self.eq_block.adapt_up.weight)
+            elif isinstance(self.eq_block, RecurrentGaugeCoreBlock):
+                nn.init.constant_(self.eq_block.halt_proj.bias, 0.45)
+            else:
+                nn.init.constant_(self.eq_block.halt_proj.bias, -0.35)
 
     def _init_weights(self, module: nn.Module) -> None:
         if isinstance(module, nn.Linear):
@@ -401,13 +444,60 @@ class HolonomyLM(nn.Module):
         rot_gates = []
         ponder_loss = x.new_tensor(0.0, dtype=torch.float32)
         think_stats = {"think_depth_mean": 0.0, "think_depth_high_curv": 0.0, "think_depth_low_curv": 0.0}
+        is_v45_core = isinstance(self.eq_block, NonBypassableGaugeCoreBlock)
         is_v4_core = isinstance(self.eq_block, RecurrentGaugeCoreBlock)
+        core_skip_set = set(self.core_indices[1:]) if is_v45_core else set()
 
         for idx, lyr in enumerate(self.layers):
+            if idx in core_skip_set:
+                # Already executed inside NonBypassableGaugeCoreBlock at idx == self.core_indices[0]; keep cache aligned!
+                new_caches.append(None)
+                continue
+
             layer_cache = caches[idx] if caches is not None else None
             stratum = self.layer_mera_stratum[idx]
 
-            # V4 Sequence-Mixing Recurrent-Depth System-2 Core replaces single pass of layer[think_idx]!
+            # V4.5 Non-Bypassable Multi-Layer Prelude - Core^K - Coda System-2 Reasoning Core!
+            if is_v45_core and idx == self.think_idx:
+                curv_field = (
+                    torch.stack(upstream_curv_fields, dim=0).mean(dim=0)
+                    if upstream_curv_fields
+                    else None
+                )
+                core_lyrs = [self.layers[ci] for ci in self.core_indices]
+                x, nc, eq_stats = self.eq_block(
+                    x,
+                    core_layers=core_lyrs,
+                    curv_field=curv_field,
+                    cache=layer_cache,
+                    return_aux=return_aux,
+                    n_steps_override=think_steps_override,
+                    use_checkpoint=self.cfg.use_checkpoint,
+                )
+                new_caches.append(nc)
+                ponder_loss = eq_stats["ponder_loss"]
+                think_stats = {
+                    "think_depth_mean": eq_stats["think_depth_mean"],
+                    "think_depth_high_curv": eq_stats["think_depth_high_curv"],
+                    "think_depth_low_curv": eq_stats["think_depth_low_curv"],
+                }
+                if eq_stats.get("rot_gate_mean", 0.0) > 0.0:
+                    rot_gates.append(eq_stats["rot_gate_mean"])
+                if self.cfg.use_wilson_curvature:
+                    wilson_losses.append(eq_stats["wilson_loss"])
+                    core_strata = {self.layer_mera_stratum[ci] for ci in self.core_indices}
+                    if "kappa_tokens" in eq_stats:
+                        for cs in core_strata:
+                            mera_stratum_tokens[cs].append(eq_stats["kappa_tokens"])
+                    if return_aux and "kappa_map" in eq_stats and eq_stats["kappa_map"].numel() > 0:
+                        km = eq_stats["kappa_map"]
+                        kappa_maps.append(km)
+                        upstream_kappa_maps.append(km)
+                        for cs in core_strata:
+                            mera_stratum_maps[cs].append(km)
+                continue
+
+            # V4 1-Layer Sequence-Mixing Recurrent-Depth System-2 Core (V4 checkpoint compat!)
             if is_v4_core and idx == self.think_idx:
                 curv_field = (
                     torch.stack(upstream_curv_fields, dim=0).mean(dim=0)
@@ -473,7 +563,7 @@ class HolonomyLM(nn.Module):
                                 upstream_kappa_maps.append(km)
 
             # V3 Closed-Loop Weight-Tied FFN Equilibrium Block (for V3/V3.5 checkpoint compatibility!)
-            if (not is_v4_core) and self.eq_block is not None and idx == self.think_idx:
+            if (not is_v4_core) and (not is_v45_core) and self.eq_block is not None and idx == self.think_idx:
                 curv_field = (
                     torch.stack(upstream_curv_fields, dim=0).mean(dim=0)
                     if upstream_curv_fields
