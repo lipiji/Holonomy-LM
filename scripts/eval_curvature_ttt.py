@@ -517,9 +517,9 @@ def main() -> None:
     p.add_argument("--device", type=str, default="auto", choices=["auto", "cuda", "cpu"])
     args = p.parse_args()
 
-    device = torch.device("cuda" if (args.device == "auto" and torch.cuda.is_available()) or args.device == "cuda" else "cpu")
+    device = torch.device("cuda:0" if (args.device == "auto" and torch.cuda.is_available()) or args.device == "cuda" else "cpu")
     if device.type == "cuda":
-        torch.cuda.set_device(device)
+        torch.cuda.set_device(device.index if device.index is not None else 0)
 
     # Resolve checkpoints
     ckpt_entries: list[tuple[str, Path]] = []
