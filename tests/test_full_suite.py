@@ -23,9 +23,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from data.tokenizer import HolonomyTokenizer
-from holonomy_lm.gauge_layers import CurvatureGuidedEquilibriumBlock
+from holonomy_lm.gauge_layers import CurvatureGuidedEquilibriumBlock, RecurrentGaugeCoreBlock
 from holonomy_lm.lie_ops import qexp, qmul, quaternion_chunk_product, spin4_act, spin4_to_matrix
-from holonomy_lm.models import ALL_ARCHS, HolonomyLM, build_model, get_preset_config
+from holonomy_lm.models import ALL_ARCHS, HolonomyLM, ModelConfig, build_model, get_preset_config
 from holonomy_lm.triton_gauge_kernel import flash_holonomy_scan
 
 
@@ -173,8 +173,9 @@ def test_curvature_thinking_non_collapsing_and_test_time_scaling() -> None:
     assert 1.4 <= stats_ev["think_depth_mean"] <= 2.4, f"Ponder collapsed or exploded: {stats_ev}"
     assert gap > 0.35, f"Expected strong curvature-driven think gap even for small delta-kappa, got {gap:.4f}"
 
-    # Verify Test-Time Compute Scaling K=1 -> 2 -> 3 -> 6 on full HolonomyLM model!
+    # Verify Test-Time Compute Scaling K=1 -> 2 -> 3 -> 6 on full V4 HolonomyLM (Sequence-Mixing Recurrent Core)!
     model = build_model("holonomy_full", preset="nano", vocab_size=320).eval()
+    assert isinstance(model.eq_block, RecurrentGaugeCoreBlock), "V4 holonomy_full must use RecurrentGaugeCoreBlock!"
     x_tok = torch.randint(0, 320, (2, 48))
     step_means = []
     with torch.no_grad():
@@ -182,11 +183,83 @@ def test_curvature_thinking_non_collapsing_and_test_time_scaling() -> None:
             o = model(x_tok, labels=x_tok, think_steps_override=K)
             assert torch.isfinite(o["ce_loss"]).all()
             step_means.append(o["think_stats"]["think_depth_mean"])
-    assert step_means[-1] > step_means[0], f"Expected K=6 avg steps > K=1 avg steps, got {step_means}"
+    assert step_means[-1] > 2.5 * step_means[0], (
+        f"Expected V4 non-truncating Recurrent Core K=6 depth > 2.5x K=1 depth, got {step_means}"
+    )
     print(
         f"[PASS] Non-Collapsing Curvature Thinking (after 40 AdamW steps): "
         f"lo={stats_ev['think_depth_low_curv']:.3f} < hi={stats_ev['think_depth_high_curv']:.3f} (gap=+{gap:.3f}) "
-        f"| TT-Scale K=1->6 steps: {[round(s, 2) for s in step_means]}"
+        f"| V4 Recurrent-Core TT-Scale K=1->6 depths: {[round(s, 2) for s in step_means]}"
+    )
+
+
+def test_v4_mera_pyramid_recurrent_core_and_v3_compat() -> None:
+    """Verify V4 MERA Pyramid (16/64/128), Multi-Depth K=1..4 DDP safety, Fiber Router, and V3 strict=True compat!"""
+    torch.manual_seed(77)
+
+    # 1. Verify MERA scale pyramid assignment at base preset (16, 64, 128) and nano preset (8, 16, 32)
+    cfg_base = get_preset_config("holonomy_full", "base")
+    assert cfg_base.use_mera_pyramid and cfg_base.mera_scales == (16, 64, 128)
+    assert cfg_base.recurrent_core and cfg_base.use_fiber_router
+    with torch.device("meta"):
+        m_base = HolonomyLM(cfg_base)
+    assert m_base.layers[m_base.think_idx].layer_type == "gauge", "V4 recurrent core must anchor on a gauge layer!"
+    wcs = [lyr.mixer.wilson_chunk for lyr in m_base.layers if lyr.layer_type == "gauge"]
+    assert set(wcs) == {16, 64, 128}, f"Expected all 3 MERA scales {{16, 64, 128}}, got {wcs}"
+
+    # 2. Verify MERA EMA buffers update across ALL 3 strata during training & stay frozen in eval!
+    model = build_model("holonomy_full", preset="nano", vocab_size=320)
+    model.train()
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    # Run 6 steps so the full lockstep schedule K in (1, 2, 3, 2, 3, 4) executes completely!
+    for step_i in range(6):
+        x = torch.randint(0, 320, (2, 48))
+        out = model(x, labels=x, wilson_weight=0.01, ponder_weight=0.05)
+        opt.zero_grad(set_to_none=True)
+        out["loss"].backward()
+        missing = [n for n, p in model.named_parameters() if p.requires_grad and p.grad is None]
+        assert not missing, f"V4 step {step_i} unused params: {missing}"
+        opt.step()
+
+    assert (model.mera_ema_steps > 0).all(), f"Not all MERA strata calibrated: {model.mera_ema_steps.tolist()}"
+    model.eval()
+    steps_before = model.mera_ema_steps.clone()
+    with torch.no_grad():
+        diag = model.diagnose_curvature(torch.randint(0, 320, (2, 64)))
+    assert torch.equal(steps_before, model.mera_ema_steps), "MERA EMA buffers mutated during eval!"
+    assert set(diag["mera_spectrum"].keys()) == {8, 16, 32}, f"Unexpected MERA spectrum: {diag['mera_spectrum']}"
+
+    # 3. Verify 100% V3/V3.5 checkpoint strict=True backward compatibility (no V4 keys in config dict!)
+    v3_dict = {
+        "arch": "holonomy_full",
+        "vocab_size": 320,
+        "d_model": 128,
+        "n_layers": 4,
+        "n_heads": 4,
+        "d_k": 16,
+        "d_v": 32,
+        "d_ff": 384,
+        "chunk_size": 16,
+        "wilson_chunk": 16,
+        "dual_fiber": True,
+        "use_wilson_curvature": True,
+        "use_state_feedback": True,
+        "n_think_steps": 3,
+        "target_think_steps": 1.85,
+        "hybrid_attn_every": 4,
+        "hybrid_window_size": 512,
+    }
+    v3_cfg = ModelConfig.from_dict(v3_dict)
+    assert not v3_cfg.use_mera_pyramid and not v3_cfg.recurrent_core and not v3_cfg.use_fiber_router
+    m_v3 = HolonomyLM(v3_cfg)
+    assert isinstance(m_v3.eq_block, CurvatureGuidedEquilibriumBlock)
+    assert not hasattr(m_v3, "mera_ema_mean")
+    sd = m_v3.state_dict()
+    assert not any("fiber_router" in k or "mera_ema" in k for k in sd)
+    m_v3.load_state_dict(sd, strict=True)
+    print(
+        f"[PASS] V4 MERA Pyramid {tuple(cfg_base.mera_scales)} + 6-step K=(1..4) DDP lockstep + "
+        f"MERA spectrum { {k: round(v, 4) for k, v in diag['mera_spectrum'].items()} } + V3 strict=True compat!"
     )
 
 
@@ -339,6 +412,7 @@ if __name__ == "__main__":
     test_lie_and_quaternion_chunk_product()
     test_flash_holonomy_v3_dual_fiber_exact_adjoint_gradcheck()
     test_curvature_thinking_non_collapsing_and_test_time_scaling()
+    test_v4_mera_pyramid_recurrent_core_and_v3_compat()
     test_parameter_parity_and_ffn_reclamation()
     test_ddp_unused_param_safety_all_7_archs()
     test_strict_causality_all_7_archs()
@@ -346,4 +420,4 @@ if __name__ == "__main__":
     test_dynamic_niah_task_generator()
     test_sft_prompt_masking()
     test_real_ddp_allreduce()
-    print("\nALL HOLONOMY-LM V3 TESTS PASSED!")
+    print("\nALL HOLONOMY-LM V4 TESTS PASSED!")

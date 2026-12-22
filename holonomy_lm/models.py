@@ -42,6 +42,7 @@ from .gauge_layers import (
     MixerMode,
     NonAbelianGaugeMixer,
     RMSNorm,
+    RecurrentGaugeCoreBlock,
     SwiGLUFFN,
 )
 
@@ -76,13 +77,22 @@ class ModelConfig:
     hybrid_attn_every: int = 4
     hybrid_window_size: int | None = 512
     use_checkpoint: bool = False
+    # V4 Architectural Breakthroughs (default False for 100% strict=True V3/V3.5 checkpoint compatibility!)
+    use_mera_pyramid: bool = False              # Multi-scale MERA-Holonomy Renormalization Pyramid (16 -> 64 -> 128)
+    mera_scales: tuple[int, ...] = (16, 64, 128)
+    recurrent_core: bool = False                # Weight-tied Sequence-Mixing Recurrent Gauge+FFN System-2 Core
+    use_fiber_router: bool = False              # Content-adaptive Dual-Fiber output router + persistent static head
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        d = asdict(self)
+        d["mera_scales"] = list(self.mera_scales)
+        return d
 
     @classmethod
     def from_dict(cls, d: dict) -> "ModelConfig":
         valid = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
+        if "mera_scales" in valid and isinstance(valid["mera_scales"], list):
+            valid["mera_scales"] = tuple(int(x) for x in valid["mera_scales"])
         return cls(**valid)
 
 
@@ -116,13 +126,16 @@ def get_preset_config(
 
     def _make(a: str, d_ff_val: int) -> ModelConfig:
         d = dict(dims, d_ff=d_ff_val)
+        m_scales = (8, 16, 32) if preset in ("nano", "tiny") else (16, 64, 128)
         if a == "holonomy_full":
             return ModelConfig(
                 arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
                 dual_fiber=True, use_wilson_curvature=True, use_state_feedback=True,
                 n_think_steps=n_think_steps if n_think_steps is not None else 3,
                 target_think_steps=1.85,
-                hybrid_attn_every=4, hybrid_window_size=512, **d,
+                hybrid_attn_every=4, hybrid_window_size=512,
+                use_mera_pyramid=True, mera_scales=m_scales,
+                recurrent_core=True, use_fiber_router=True, **d,
             )
         if a == "holonomy_pure":
             return ModelConfig(
@@ -130,7 +143,9 @@ def get_preset_config(
                 dual_fiber=True, use_wilson_curvature=True, use_state_feedback=True,
                 n_think_steps=n_think_steps if n_think_steps is not None else 3,
                 target_think_steps=1.85,
-                hybrid_attn_every=0, hybrid_window_size=None, **d,
+                hybrid_attn_every=0, hybrid_window_size=None,
+                use_mera_pyramid=True, mera_scales=m_scales,
+                recurrent_core=True, use_fiber_router=True, **d,
             )
         if a == "deltanet_hybrid":
             return ModelConfig(
@@ -192,6 +207,7 @@ class _UnifiedLayer(nn.Module):
         use_wilson: bool = True,
         use_feedback: bool = True,
         dual_fiber: bool = True,
+        use_fiber_router: bool = False,
         window_size: int | None = None,
     ) -> None:
         super().__init__()
@@ -214,6 +230,7 @@ class _UnifiedLayer(nn.Module):
                 wilson_chunk=wilson_chunk,
                 use_state_feedback=use_feedback,
                 dual_fiber=dual_fiber,
+                use_fiber_router=use_fiber_router,
             )
         self.norm2 = RMSNorm(d_model)
         self.ffn = SwiGLUFFN(d_model, d_ff)
@@ -253,10 +270,23 @@ class HolonomyLM(nn.Module):
         m_mode = mixer_mode_map[cfg.arch]
 
         layers = []
+        self.layer_mera_stratum: list[int] = []
+        n_scales = max(len(cfg.mera_scales), 1)
+        is_attn_flags = [
+            (cfg.arch == "llama_rope") or (cfg.hybrid_attn_every > 0 and ((i + 1) % cfg.hybrid_attn_every == 0))
+            for i in range(cfg.n_layers)
+        ]
+        n_gauge_layers = max(sum(1 for f in is_attn_flags if not f), 1)
+        gauge_rank = 0
         for idx in range(cfg.n_layers):
-            is_attn = (cfg.arch == "llama_rope") or (
-                cfg.hybrid_attn_every > 0 and ((idx + 1) % cfg.hybrid_attn_every == 0)
-            )
+            is_attn = is_attn_flags[idx]
+            if is_attn:
+                stratum = min(n_scales - 1, (idx * n_scales) // max(cfg.n_layers, 1))
+            else:
+                stratum = min(n_scales - 1, (gauge_rank * n_scales) // n_gauge_layers)
+                gauge_rank += 1
+            self.layer_mera_stratum.append(stratum)
+            layer_wc = int(cfg.mera_scales[stratum]) if (cfg.use_mera_pyramid and cfg.use_wilson_curvature) else cfg.wilson_chunk
             layers.append(
                 _UnifiedLayer(
                     layer_type="attn" if is_attn else "gauge",
@@ -267,26 +297,51 @@ class HolonomyLM(nn.Module):
                     d_v=cfg.d_v,
                     mixer_mode=m_mode,
                     chunk_size=cfg.chunk_size,
-                    wilson_chunk=cfg.wilson_chunk,
+                    wilson_chunk=layer_wc,
                     use_wilson=cfg.use_wilson_curvature,
                     use_feedback=cfg.use_state_feedback,
                     dual_fiber=cfg.dual_fiber,
+                    use_fiber_router=cfg.use_fiber_router,
                     window_size=None if cfg.arch == "llama_rope" else cfg.hybrid_window_size,
                 )
             )
         self.layers = nn.ModuleList(layers)
 
-        self.think_idx = cfg.n_layers // 2 - 1
+        # V4 Multi-Scale MERA Curvature Spectrum EMA Buffers (only registered when use_mera_pyramid=True!)
+        if cfg.use_mera_pyramid and cfg.use_wilson_curvature:
+            self.register_buffer("mera_ema_mean", torch.full((n_scales,), -3.0, dtype=torch.float32))
+            self.register_buffer("mera_ema_std", torch.full((n_scales,), 0.5, dtype=torch.float32))
+            self.register_buffer("mera_ema_steps", torch.zeros(n_scales, dtype=torch.long))
+
+        think_idx = cfg.n_layers // 2 - 1
+        if cfg.recurrent_core and self.layers[think_idx].layer_type != "gauge":
+            # Ensure V4 Sequence-Mixing Recurrent Core is ALWAYS anchored on a Non-Abelian Gauge layer!
+            if think_idx + 1 < cfg.n_layers and self.layers[think_idx + 1].layer_type == "gauge":
+                think_idx = think_idx + 1
+            elif think_idx - 1 >= 0 and self.layers[think_idx - 1].layer_type == "gauge":
+                think_idx = think_idx - 1
+        self.think_idx = think_idx
+
         if cfg.n_think_steps > 0:
-            # Zero-Tax Weight-Tied Equilibrium Block: shares self.layers[self.think_idx].ffn at call time!
-            self.eq_block = CurvatureGuidedEquilibriumBlock(
-                d_model=cfg.d_model,
-                d_ff=0,
-                n_prototypes=min(64, max(16, cfg.d_model // 8)),
-                n_think_steps=cfg.n_think_steps,
-                target_think_steps=cfg.target_think_steps,
-                use_external_ffn=True,
-            )
+            n_proto = min(64, max(16, cfg.d_model // 8))
+            if cfg.recurrent_core and self.layers[self.think_idx].layer_type == "gauge":
+                # V4 Zero-Tax Weight-Tied Sequence-Mixing Recurrent-Depth System-2 Core!
+                self.eq_block = RecurrentGaugeCoreBlock(
+                    d_model=cfg.d_model,
+                    n_prototypes=n_proto,
+                    n_think_steps=cfg.n_think_steps,
+                    target_gate=0.62,
+                )
+            else:
+                # V3 Zero-Tax Weight-Tied FFN Equilibrium Block (100% V3/V3.5 checkpoint compat!)
+                self.eq_block = CurvatureGuidedEquilibriumBlock(
+                    d_model=cfg.d_model,
+                    d_ff=0,
+                    n_prototypes=n_proto,
+                    n_think_steps=cfg.n_think_steps,
+                    target_think_steps=cfg.target_think_steps,
+                    use_external_ffn=True,
+                )
         else:
             self.eq_block = None
 
@@ -294,7 +349,7 @@ class HolonomyLM(nn.Module):
         self.lm_head = nn.Linear(cfg.d_model, cfg.vocab_size, bias=False)
         self.lm_head.weight = self.tok_emb.weight
 
-        # Standard residual init followed by exact restoration of near-identity gauge/macro/gate inits!
+        # Standard residual init followed by exact restoration of near-identity gauge/macro/gate/router inits!
         self.apply(self._init_weights)
         res_std = 0.02 / math.sqrt(2.0 * max(cfg.n_layers, 1))
         for lyr in self.layers:
@@ -305,13 +360,15 @@ class HolonomyLM(nn.Module):
                 lyr.mixer._init_alpha_bias()
                 lyr.mixer._init_gauge_weights()
                 lyr.mixer._init_macro_weights()
+                lyr.mixer._init_fiber_router()
                 if lyr.mixer.fb_weight is not None:
                     nn.init.zeros_(lyr.mixer.fb_weight)
             nn.init.normal_(lyr.ffn.w3.weight, mean=0.0, std=res_std)
 
         if self.eq_block is not None:
             nn.init.zeros_(self.eq_block.halt_proj.weight)
-            nn.init.constant_(self.eq_block.halt_proj.bias, -0.35)
+            init_b = 0.45 if isinstance(self.eq_block, RecurrentGaugeCoreBlock) else -0.35
+            nn.init.constant_(self.eq_block.halt_proj.bias, init_b)
 
     def _init_weights(self, module: nn.Module) -> None:
         if isinstance(module, nn.Linear):
@@ -338,12 +395,54 @@ class HolonomyLM(nn.Module):
         kappa_maps = []
         upstream_kappa_maps = []
         upstream_curv_fields = []
+        n_scales = max(len(self.cfg.mera_scales), 1)
+        mera_stratum_maps: list[list[torch.Tensor]] = [[] for _ in range(n_scales)]
+        mera_stratum_tokens: list[list[torch.Tensor]] = [[] for _ in range(n_scales)]
         rot_gates = []
         ponder_loss = x.new_tensor(0.0, dtype=torch.float32)
         think_stats = {"think_depth_mean": 0.0, "think_depth_high_curv": 0.0, "think_depth_low_curv": 0.0}
+        is_v4_core = isinstance(self.eq_block, RecurrentGaugeCoreBlock)
 
         for idx, lyr in enumerate(self.layers):
             layer_cache = caches[idx] if caches is not None else None
+            stratum = self.layer_mera_stratum[idx]
+
+            # V4 Sequence-Mixing Recurrent-Depth System-2 Core replaces single pass of layer[think_idx]!
+            if is_v4_core and idx == self.think_idx:
+                curv_field = (
+                    torch.stack(upstream_curv_fields, dim=0).mean(dim=0)
+                    if upstream_curv_fields
+                    else None
+                )
+                x, nc, eq_stats = self.eq_block(
+                    x,
+                    core_layer=lyr,
+                    curv_field=curv_field,
+                    cache=layer_cache,
+                    return_aux=return_aux,
+                    n_steps_override=think_steps_override,
+                    use_checkpoint=self.cfg.use_checkpoint,
+                )
+                new_caches.append(nc)
+                ponder_loss = eq_stats["ponder_loss"]
+                think_stats = {
+                    "think_depth_mean": eq_stats["think_depth_mean"],
+                    "think_depth_high_curv": eq_stats["think_depth_high_curv"],
+                    "think_depth_low_curv": eq_stats["think_depth_low_curv"],
+                }
+                if eq_stats.get("rot_gate_mean", 0.0) > 0.0:
+                    rot_gates.append(eq_stats["rot_gate_mean"])
+                if self.cfg.use_wilson_curvature:
+                    wilson_losses.append(eq_stats["wilson_loss"])
+                    if "kappa_tokens" in eq_stats:
+                        mera_stratum_tokens[stratum].append(eq_stats["kappa_tokens"])
+                    if return_aux and "kappa_map" in eq_stats and eq_stats["kappa_map"].numel() > 0:
+                        km = eq_stats["kappa_map"]
+                        kappa_maps.append(km)
+                        upstream_kappa_maps.append(km)
+                        mera_stratum_maps[stratum].append(km)
+                continue
+
             if self.cfg.use_checkpoint and self.training and layer_cache is None and not return_aux:
                 def _run_lyr(inp, _l=lyr):
                     out, _, aux_d = _l(inp, cache=None, return_aux=False)
@@ -352,6 +451,7 @@ class HolonomyLM(nn.Module):
                 new_caches.append(None)
                 if lyr.layer_type == "gauge" and self.cfg.use_wilson_curvature:
                     wilson_losses.append(w_l)
+                    mera_stratum_tokens[stratum].append(k_tok)
                     if idx <= self.think_idx:
                         upstream_curv_fields.append(k_tok)
             else:
@@ -362,15 +462,18 @@ class HolonomyLM(nn.Module):
                         rot_gates.append(aux["rot_gate_mean"])
                     if self.cfg.use_wilson_curvature:
                         wilson_losses.append(aux["wilson_loss"])
+                        mera_stratum_tokens[stratum].append(aux["kappa_tokens"])
                         if idx <= self.think_idx:
                             upstream_curv_fields.append(aux["kappa_tokens"])
-                        if return_aux and "kappa_map" in aux:
-                            kappa_maps.append(aux["kappa_map"])
+                        if return_aux and "kappa_map" in aux and aux["kappa_map"].numel() > 0:
+                            km = aux["kappa_map"]
+                            kappa_maps.append(km)
+                            mera_stratum_maps[stratum].append(km)
                             if idx <= self.think_idx:
-                                upstream_kappa_maps.append(aux["kappa_map"])
+                                upstream_kappa_maps.append(km)
 
-            # Closed-Loop Zero-Tax Weight-Tied Curvature-Guided System-2 Thinking at midpoint!
-            if self.eq_block is not None and idx == self.think_idx:
+            # V3 Closed-Loop Weight-Tied FFN Equilibrium Block (for V3/V3.5 checkpoint compatibility!)
+            if (not is_v4_core) and self.eq_block is not None and idx == self.think_idx:
                 curv_field = (
                     torch.stack(upstream_curv_fields, dim=0).mean(dim=0)
                     if upstream_curv_fields
@@ -389,6 +492,29 @@ class HolonomyLM(nn.Module):
                     "think_depth_low_curv": eq_stats["think_depth_low_curv"],
                 }
 
+        # Update strictly causal Multi-Scale MERA Curvature EMA buffers during training (frozen in eval!)
+        if self.cfg.use_mera_pyramid and self.cfg.use_wilson_curvature and self.training:
+            with torch.no_grad():
+                for s_idx in range(n_scales):
+                    if not mera_stratum_tokens[s_idx]:
+                        continue
+                    k_s = torch.stack(mera_stratum_tokens[s_idx], dim=0).mean(dim=0).float()
+                    valid_s = k_s > 1e-7
+                    if not valid_s.any():
+                        continue
+                    lk = torch.log(k_s[valid_s].clamp_min(1e-4))
+                    bm = lk.mean()
+                    bs = lk.std(unbiased=False).clamp_min(0.05) if lk.numel() > 1 else self.mera_ema_std[s_idx]
+                    st_n = int(self.mera_ema_steps[s_idx].item())
+                    if st_n == 0:
+                        self.mera_ema_mean[s_idx].copy_(bm)
+                        self.mera_ema_std[s_idx].copy_(bs)
+                    else:
+                        mom = 0.5 if st_n < 25 else 0.1
+                        self.mera_ema_mean[s_idx].mul_(1.0 - mom).add_(bm * mom)
+                        self.mera_ema_std[s_idx].mul_(1.0 - mom).add_(bs * mom)
+                    self.mera_ema_steps[s_idx].add_(1)
+
         logits = self.lm_head(self.norm_f(x))
         wilson_mean = (
             torch.stack(wilson_losses).mean()
@@ -406,10 +532,33 @@ class HolonomyLM(nn.Module):
         }
         if caches is not None or return_aux:
             out["caches"] = new_caches
+
+        def _align_and_mean(maps: list[torch.Tensor]) -> torch.Tensor:
+            max_c = max(m.shape[1] for m in maps)
+            aligned = [
+                m
+                if m.shape[1] == max_c
+                else F.interpolate(m.unsqueeze(1).float(), size=max_c, mode="nearest").squeeze(1)
+                for m in maps
+            ]
+            return torch.stack(aligned, dim=0).mean(dim=0)
+
         if return_aux and kappa_maps:
-            out["kappa_map"] = torch.stack(kappa_maps, dim=0).mean(dim=0)
+            out["kappa_map"] = _align_and_mean(kappa_maps)
         if return_aux and upstream_kappa_maps:
-            out["upstream_kappa_map"] = torch.stack(upstream_kappa_maps, dim=0).mean(dim=0)
+            out["upstream_kappa_map"] = _align_and_mean(upstream_kappa_maps)
+        if return_aux and self.cfg.use_mera_pyramid and self.cfg.use_wilson_curvature:
+            spec: dict[int, float] = {}
+            log_vec: list[float | None] = []
+            for s_idx, sc in enumerate(self.cfg.mera_scales):
+                if mera_stratum_maps[s_idx]:
+                    km_s = _align_and_mean(mera_stratum_maps[s_idx])
+                    spec[int(sc)] = float(km_s.mean().item())
+                    log_vec.append(float(torch.log(km_s.float().clamp_min(1e-4)).mean().item()))
+                else:
+                    log_vec.append(None)
+            out["mera_kappa_spectrum"] = spec
+            out["mera_log_kappa_vec"] = log_vec
 
         if labels is not None:
             shift_logits = logits[:, :-1, :].contiguous()
@@ -438,6 +587,7 @@ class HolonomyLM(nn.Module):
             "chunk_curvature": kmap,
             "mean_curvature": float(kmap.mean().item()) if kmap.numel() > 0 else 0.0,
             "max_curvature": float(kmap.max().item()) if kmap.numel() > 0 else 0.0,
+            "mera_spectrum": out.get("mera_kappa_spectrum", {}),
             "mean_rot_gate": float(out.get("mean_rot_gate", 0.0)),
             "think_stats": out["think_stats"],
         }

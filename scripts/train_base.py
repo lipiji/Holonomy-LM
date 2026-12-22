@@ -209,8 +209,9 @@ def main() -> None:
     triton_active = is_triton_enabled(torch.empty(1, device=ctx.device), raw_cfg.d_k)
     if ctx.is_master:
         print(
-            f"=== BASE PRETRAIN V3 [{args.arch} | {args.preset}] ===\n"
+            f"=== BASE PRETRAIN V4 [{args.arch} | {args.preset}] ===\n"
             f"  params={n_params:,} | d_k={raw_cfg.d_k} | d_v={raw_cfg.d_v} | d_ff={raw_cfg.d_ff} | dual_fiber={raw_cfg.dual_fiber} | triton={triton_active}\n"
+            f"  v4_mera={raw_cfg.use_mera_pyramid}{tuple(raw_cfg.mera_scales) if raw_cfg.use_mera_pyramid else ''} | recurrent_core={raw_cfg.recurrent_core} | fiber_router={raw_cfg.use_fiber_router}\n"
             f"  world_size={ctx.world_size} | device={ctx.device} | bf16={amp_enabled}\n"
             f"  data={data_dir} ({meta['tokenizer']}, train_toks={meta['train_tokens']:,})\n"
             f"  seq_len={args.seq_len} | eff_tokens/step={eff_tokens_per_step:,} | wilson_w={args.wilson_weight} | ponder_w={args.ponder_weight}"

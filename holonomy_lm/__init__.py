@@ -25,6 +25,7 @@ from .gauge_layers import (
     SwiGLUFFN,
     NonAbelianGaugeMixer,
     CurvatureGuidedEquilibriumBlock,
+    RecurrentGaugeCoreBlock,
     EquilibriumGaugeBlock,
     CausalAttentionMixer,
 )
@@ -65,6 +66,7 @@ __all__ = [
     "SwiGLUFFN",
     "NonAbelianGaugeMixer",
     "CurvatureGuidedEquilibriumBlock",
+    "RecurrentGaugeCoreBlock",
     "EquilibriumGaugeBlock",
     "CausalAttentionMixer",
     "ALL_ARCHS",

@@ -78,20 +78,22 @@ class TTTConfig:
         return asdict(self)
 
 
+def _detach_tree(obj):
+    if obj is None:
+        return None
+    if torch.is_tensor(obj):
+        return obj.detach()
+    if isinstance(obj, tuple):
+        return tuple(_detach_tree(x) for x in obj)
+    if isinstance(obj, list):
+        return [_detach_tree(x) for x in obj]
+    return obj
+
+
 def _detach_caches(caches: list | None) -> list | None:
     if caches is None:
         return None
-    out = []
-    for item in caches:
-        if item is None:
-            out.append(None)
-        elif isinstance(item, tuple):
-            out.append(tuple(x.detach() if torch.is_tensor(x) else x for x in item))
-        elif torch.is_tensor(item):
-            out.append(item.detach())
-        else:
-            out.append(item)
-    return out
+    return [_detach_tree(item) for item in caches]
 
 
 # Parameter name suffixes inside NonAbelianGaugeMixer / CausalAttentionMixer / eq_block
@@ -107,6 +109,7 @@ _GAUGE_ONLY_KEYS = (
     ".mixer.beta_proj.",
     ".mixer.gamma_proj.",
     ".mixer.macro_gate_proj.",
+    ".mixer.fiber_router.",
     ".mixer.fb_weight",
     ".mixer.fb_norm.",
     ".mixer.short_conv.",
@@ -249,12 +252,23 @@ class CurvatureTTTEngine:
         self.n_fast_params = sum(p.numel() for _, p in self.fast_params)
         self.pct_fast_params = 100.0 * self.n_fast_params / max(self.total_params, 1)
 
-        # Capture pretrained curvature prior from eq_block buffers (trained across all pretraining tokens!)
+        # Capture pretrained curvature priors:
+        #   - V4 Multi-Scale MERA Pyramid priors (shallow/mid/deep strata -> senses BOTH syntax & semantic OOD!)
+        #   - V3/V3.5 fallback upstream eq_block prior
         self.prior_mu_log_k: float | None = None
         self.prior_std_log_k: float = 0.5
         if model.eq_block is not None and int(model.eq_block.kappa_ema_steps.item()) > 0:
             self.prior_mu_log_k = float(model.eq_block.kappa_ema_mean.item())
             self.prior_std_log_k = max(float(model.eq_block.kappa_ema_std.item()), 0.05)
+
+        self.mera_prior_mu: list[float] | None = None
+        self.mera_prior_std: list[float] | None = None
+        if hasattr(model, "mera_ema_steps") and (model.mera_ema_steps > 0).any():
+            self.mera_prior_mu = [float(v) for v in model.mera_ema_mean.tolist()]
+            self.mera_prior_std = [max(float(v), 0.05) for v in model.mera_ema_std.tolist()]
+            self.mera_prior_valid = [int(v) > 0 for v in model.mera_ema_steps.tolist()]
+        else:
+            self.mera_prior_valid = []
 
     def _snapshot_fast_weights(self) -> tuple[dict[str, torch.Tensor], dict[str, bool], dict[str, float]]:
         orig_req = {n: p.requires_grad for n, p in self.model.named_parameters()}
@@ -307,14 +321,15 @@ class CurvatureTTTEngine:
         log_k_up: float | None,
         chunk_nll: float | None,
         online_log_ks: list[float],
+        mera_log_vec: list[float | None] | None = None,
     ) -> tuple[float, float, float]:
-        """Friston Precision-Weighted Band-Pass Active-Inference Curvature Gate (V4-Phase 1.5).
+        """Friston Precision-Weighted Band-Pass Active-Inference Curvature Gate (V4 Multi-Scale!).
 
-        Uses exact layer-matched upstream log-curvature (`0..think_idx`, matching `eq_block.kappa_ema_mean`!):
-          1. Two-sided geometric shift distance `d = |z_up|`:
-               - Familiar in-distribution (`|z_up| ~ 0`): conservative step `curv_lr_min` (0.25x -> zero ID drift!)
-               - Structured OOD (`z_up < 0`, e.g. novel DSL/spec) OR turbulent OOD (`z_up > 0`, e.g. WikiText):
-                 smoothly boosts plasticity `curv_lr_min -> curv_lr_max`!
+        Uses V4 Multi-Scale MERA Pyramid priors (shallow/mid/deep) when calibrated (catching BOTH shallow
+        syntactic shifts AND deep semantic domain shifts!), or layer-matched upstream prior for V3/V3.5:
+          1. Two-sided geometric shift distance `d = max_scale(|z_s|)`:
+               - Familiar in-distribution (`d ~ 0`): conservative step `curv_lr_min` (0.25x -> zero ID drift!)
+               - Structured OOD OR Deep Semantic OOD (`d >> 0`): boosts plasticity `curv_lr_min -> curv_lr_max`!
           2. Information-theoretic Friston Precision Shield against corrupt/noisy bursts:
                - When chunk surprise exceeds `0.60 * log(vocab_size)` (amplified by sudden curvature jumps),
                  sensory precision `Pi -> 0` gates OFF weight updates to prevent memory poisoning!
@@ -322,23 +337,37 @@ class CurvatureTTTEngine:
         Returns:
             (curv_z, lr_mult, precision_shield)
         """
-        if self.cfg.mode != "holonomy_joint" or log_k_up is None:
+        if self.cfg.mode != "holonomy_joint" or (log_k_up is None and not mera_log_vec):
             return 0.0, 1.0, 1.0
 
-        if self.prior_mu_log_k is not None:
-            mu = self.prior_mu_log_k
-            sd = self.prior_std_log_k
-        elif len(online_log_ks) >= 1:
-            mu = sum(online_log_ks) / len(online_log_ks)
-            if len(online_log_ks) >= 2:
-                var = sum((v - mu) ** 2 for v in online_log_ks) / len(online_log_ks)
-                sd = max(math.sqrt(var), 0.05)
+        # V4 Multi-Scale MERA Spectrum Z-Score (captures shallow syntax + mid structure + deep domain!)
+        z: float | None = None
+        if self.mera_prior_mu is not None and mera_log_vec:
+            scale_zs = []
+            for s_idx, lk in enumerate(mera_log_vec):
+                if lk is not None and s_idx < len(self.mera_prior_valid) and self.mera_prior_valid[s_idx]:
+                    zs = max(-4.0, min(4.0, (lk - self.mera_prior_mu[s_idx]) / self.mera_prior_std[s_idx]))
+                    scale_zs.append(zs)
+            if scale_zs:
+                z = max(scale_zs, key=abs)
+
+        if z is None:
+            if log_k_up is None:
+                return 0.0, 1.0, 1.0
+            if self.prior_mu_log_k is not None:
+                mu = self.prior_mu_log_k
+                sd = self.prior_std_log_k
+            elif len(online_log_ks) >= 1:
+                mu = sum(online_log_ks) / len(online_log_ks)
+                if len(online_log_ks) >= 2:
+                    var = sum((v - mu) ** 2 for v in online_log_ks) / len(online_log_ks)
+                    sd = max(math.sqrt(var), 0.05)
+                else:
+                    sd = 0.35
             else:
-                sd = 0.35
-        else:
-            return 0.0, 1.0, 1.0
+                return 0.0, 1.0, 1.0
+            z = max(-4.0, min(4.0, (log_k_up - mu) / max(sd, 0.05)))
 
-        z = max(-4.0, min(4.0, (log_k_up - mu) / max(sd, 0.05)))
         d_shift = abs(z)
         shift_gain = self.cfg.curv_lr_min + (self.cfg.curv_lr_max - self.cfg.curv_lr_min) * math.tanh(
             self.cfg.curv_lr_gain * d_shift
@@ -350,7 +379,7 @@ class CurvatureTTTEngine:
             log_v = math.log(max(self.model.cfg.vocab_size, 2))
             s_thresh = self.cfg.corruption_entropy_frac * log_v
             local_jump = 0.0
-            if online_log_ks:
+            if online_log_ks and log_k_up is not None:
                 local_mu = sum(online_log_ks) / len(online_log_ks)
                 local_jump = max(0.0, log_k_up - local_mu)
             # Only let curvature jump accelerate the shield when surprise is already elevated (> 0.48 * log(V))
@@ -588,6 +617,7 @@ class CurvatureTTTEngine:
                     log_k_up=log_k_up,
                     chunk_nll=chunk_nll,
                     online_log_ks=online_log_ks,
+                    mera_log_vec=out_ev.get("mera_log_kappa_vec", None),
                 )
                 # Only update clean local baseline when sensory precision is intact (don't pollute baseline with noise!)
                 if log_k_up is not None and precision_shield >= 0.5:
@@ -815,6 +845,7 @@ class CurvatureTTTEngine:
                     log_k_up=log_k_up,
                     chunk_nll=chunk_nll_p,
                     online_log_ks=online_log_ks,
+                    mera_log_vec=out_ev.get("mera_log_kappa_vec", None),
                 )
                 if log_k_up is not None and precision_shield >= 0.5:
                     online_log_ks.append(log_k_up)

@@ -630,6 +630,13 @@ def main() -> None:
                 f"    eq_block pretrained upstream curvature prior: exp(mu)={math.exp(mu_k):.5f} "
                 f"(mu_log={mu_k:.3f}, std_log={sd_k:.3f}, steps={int(model.eq_block.kappa_ema_steps.item())})"
             )
+        if hasattr(model, "mera_ema_steps") and (model.mera_ema_steps > 0).any():
+            m_str = ", ".join(
+                f"Wc={sc}:exp={math.exp(float(model.mera_ema_mean[i])):.5f}(sd={float(model.mera_ema_std[i]):.3f})"
+                for i, sc in enumerate(model.cfg.mera_scales)
+                if int(model.mera_ema_steps[i]) > 0
+            )
+            print(f"    V4 MERA multi-scale curvature priors: {m_str}")
 
         # Build tokenized OOD streams for this tokenizer
         dsl_ids = torch.tensor(tok.encode(dsl_text), dtype=torch.long)

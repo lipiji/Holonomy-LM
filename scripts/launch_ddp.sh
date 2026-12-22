@@ -63,6 +63,7 @@ SFT_TARGET_BS="${SFT_TARGET_BS:-32}"
 # Optional VRAM scaling profile (off by default); Diverse Real-Case Showcase & State Arena run AFTER Base+SFT!
 RUN_SCALING="${RUN_SCALING:-0}"
 RUN_SHOWCASE="${RUN_SHOWCASE:-1}"
+RUN_TTT="${RUN_TTT:-1}"
 RUN_ARENA="${RUN_ARENA:-1}"
 ARENA_PRESET="${ARENA_PRESET:-tiny}"
 ARENA_STEPS="${ARENA_STEPS:-1500}"
@@ -83,8 +84,9 @@ fi
 
 mkdir -p runs
 
-echo ">>> [Stage 0] Running unit tests & Triton GPU kernel self-check..."
+echo ">>> [Stage 0] Running V4 unit tests, Curvature-TTT audit & Triton GPU kernel self-check..."
 python tests/test_full_suite.py
+python tests/test_curvature_ttt.py
 python tests/test_triton_kernel.py
 
 echo ">>> [Stage 1] Checking real BPE pretraining shards: ${DATA_DIR}..."
@@ -154,7 +156,7 @@ for ARCH in "${ARCHS[@]}"; do
     SFT_OUT="runs/sft_${PRESET}_${ARCH}"
 
     echo "========================================================================"
-    echo ">>> [Base Pretrain V3] ${NUM_GPUS}-GPU DDP All-Reduce: ${ARCH} (${PRESET})"
+    echo ">>> [Base Pretrain V4] ${NUM_GPUS}-GPU DDP All-Reduce: ${ARCH} (${PRESET})"
     echo "========================================================================"
     if [ "${NUM_GPUS}" -gt 1 ]; then
         torchrun --nproc_per_node="${NUM_GPUS}" --master_port="${MASTER_PORT}" scripts/train_base.py \
@@ -181,7 +183,7 @@ for ARCH in "${ARCHS[@]}"; do
         --out "${BASE_OUT}/eval_base.json"
 
     echo "========================================================================"
-    echo ">>> [SFT V3] ${NUM_GPUS}-GPU DDP All-Reduce (${SFT_DATASET}): ${ARCH} (${PRESET})"
+    echo ">>> [SFT V4] ${NUM_GPUS}-GPU DDP All-Reduce (${SFT_DATASET}): ${ARCH} (${PRESET})"
     echo "========================================================================"
     if [ "${NUM_GPUS}" -gt 1 ]; then
         torchrun --nproc_per_node="${NUM_GPUS}" --master_port="${MASTER_PORT}" scripts/train_sft.py \
@@ -214,6 +216,19 @@ if [ "${RUN_SHOWCASE}" = "1" ]; then
         --runs-dir runs \
         --max-new-tokens 140 \
         --rep-penalty 1.15 \
+        --bf16 \
+        --device cuda \
+        --out-dir runs
+fi
+
+if [ "${RUN_TTT}" = "1" ]; then
+    echo "========================================================================"
+    echo ">>> [Stage 2.6] Running V4 Multi-Scale Curvature-TTT Benchmark..."
+    echo "========================================================================"
+    python scripts/eval_curvature_ttt.py \
+        --runs-dir runs \
+        --ckpt-prefix "base_${PRESET}_" \
+        --data-dir "${DATA_DIR}" \
         --bf16 \
         --device cuda \
         --out-dir runs

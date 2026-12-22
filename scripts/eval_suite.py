@@ -93,6 +93,8 @@ def run_base_eval(args, device: torch.device) -> dict:
                 "clean_mean_curvature": round(d_clean["mean_curvature"], 5),
                 "corrupted_mean_curvature": round(d_corrupt["mean_curvature"], 5),
                 "delta_curvature": round(d_corrupt["mean_curvature"] - d_clean["mean_curvature"], 5),
+                "clean_mera_spectrum": {str(k): round(v, 5) for k, v in d_clean.get("mera_spectrum", {}).items()},
+                "corrupted_mera_spectrum": {str(k): round(v, 5) for k, v in d_corrupt.get("mera_spectrum", {}).items()},
                 "clean_rot_gate": round(d_clean.get("mean_rot_gate", 0.0), 4),
                 "corrupted_rot_gate": round(d_corrupt.get("mean_rot_gate", 0.0), 4),
                 "clean_think_depth": round(d_clean["think_stats"]["think_depth_mean"], 4),

@@ -250,13 +250,30 @@ def test_bandpass_active_inference_and_corruption_shield() -> None:
         f"Corruption shield failed to fire: pi={pi_corrupt}, lrm={lrm_corrupt}"
     )
 
-    # Verify upstream_kappa_map is emitted by model forward!
+    # Verify V4 Multi-Scale MERA spectrum catches DEEP-layer semantic shift (stratum 2)
+    # EVEN WHEN shallow/mid strata sit at z=0!
+    with torch.no_grad():
+        model.mera_ema_mean.copy_(torch.tensor([-3.5, -3.2, -2.9]))
+        model.mera_ema_std.copy_(torch.tensor([0.3, 0.3, 0.3]))
+        model.mera_ema_steps.copy_(torch.tensor([1000, 1000, 1000]))
+    eng_mera = CurvatureTTTEngine(model, TTTConfig(mode="holonomy_joint", window_size=32, bf16=False))
+    z_m_id, lrm_m_id, _ = eng_mera._compute_curv_lr_mult(
+        log_k_up=-3.5, chunk_nll=1.5, online_log_ks=[-3.5], mera_log_vec=[-3.5, -3.2, -2.9]
+    )
+    z_m_deep, lrm_m_deep, _ = eng_mera._compute_curv_lr_mult(
+        log_k_up=-3.5, chunk_nll=2.0, online_log_ks=[-3.5], mera_log_vec=[-3.5, -3.2, -2.2]
+    )
+    assert abs(z_m_id) < 1e-6 and lrm_m_id < 0.30
+    assert z_m_deep > 2.0 and lrm_m_deep > 1.25, f"MERA missed deep semantic shift: z={z_m_deep}, lrm={lrm_m_deep}"
+
+    # Verify upstream_kappa_map & mera_log_kappa_vec are emitted by V4 model forward!
     with torch.no_grad():
         out = model(torch.randint(0, 320, (1, 64)), return_aux=True)
     assert "upstream_kappa_map" in out and out["upstream_kappa_map"].shape == out["kappa_map"].shape
+    assert "mera_log_kappa_vec" in out and len(out["mera_log_kappa_vec"]) == 3
     print(
-        f"[PASS] V4-P1.5 Band-Pass & Shield verified: ID={lrm_id:.2f}x | OOD(-2σ)={lrm_lo:.2f}x | "
-        f"OOD(+2σ)={lrm_hi:.2f}x | CorruptBurst={lrm_corrupt:.4f}x (Pi={pi_corrupt:.4f}, SHIELDED!)"
+        f"[PASS] V4 Multi-Scale MERA Band-Pass & Shield verified: ID={lrm_id:.2f}x | OOD(-2σ)={lrm_lo:.2f}x | "
+        f"OOD(+2σ)={lrm_hi:.2f}x | DeepMERA(+2.3σ)={lrm_m_deep:.2f}x | CorruptBurst={lrm_corrupt:.4f}x (SHIELDED!)"
     )
 
 
