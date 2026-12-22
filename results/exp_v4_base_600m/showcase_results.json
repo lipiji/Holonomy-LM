@@ -1,0 +1,685 @@
+{
+  "device": "cuda",
+  "max_new_tokens": 140,
+  "rep_penalty": 1.15,
+  "models": {
+    "sft_base_deltanet_hybrid": {
+      "arch": "deltanet_hybrid",
+      "stage": "sft",
+      "params": 134571360,
+      "d_ff": 2496,
+      "overall_kw_hits": "4/25",
+      "overall_kw_pct": 16.0,
+      "long_ctx_kw_hits": "0/4",
+      "mean_ref_ppl": 29.052
+    },
+    "sft_base_holonomy_full": {
+      "arch": "holonomy_full",
+      "stage": "sft",
+      "params": 135312622,
+      "d_ff": 2432,
+      "overall_kw_hits": "6/25",
+      "overall_kw_pct": 24.0,
+      "long_ctx_kw_hits": "0/4",
+      "mean_ref_ppl": 30.562
+    },
+    "sft_base_llama_rope": {
+      "arch": "llama_rope",
+      "stage": "sft",
+      "params": 135973632,
+      "d_ff": 2496,
+      "overall_kw_hits": "5/25",
+      "overall_kw_pct": 20.0,
+      "long_ctx_kw_hits": "0/4",
+      "mean_ref_ppl": 48.909
+    }
+  },
+  "cases": [
+    {
+      "id": "code_palindrome",
+      "category": "1. Code Generation & Debugging",
+      "title": "Python Function: Palindrome Checker",
+      "instruction": "Write a Python function `is_palindrome(text)` that checks whether a string reads the same forwards and backwards, ignoring spaces and capitalization. Include a short example.",
+      "input_preview": "",
+      "expected_keywords": [
+        "def is_palindrome",
+        "return"
+      ],
+      "reference_answer": "def is_palindrome(text: str) -> bool:\n    cleaned = ''.join(ch.lower() for ch in text if ch.isalnum())\n    return cleaned == cleaned[::-1]",
+      "outputs": {
+        "sft_base_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 41,
+          "response": "def is_palindrome(text):\n    return text == text[::-1]",
+          "kw_hits": "2/2",
+          "ref_ppl": 3.153,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2783.4
+        },
+        "sft_base_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 41,
+          "response": "def is_palindrome(text):\n    '''This function checks if a string reads the same backwards or backwards, ignore spaces and capitalization.'''\n    return text == text[::-1]",
+          "kw_hits": "2/2",
+          "ref_ppl": 3.758,
+          "avg_think_steps": 1.717,
+          "gen_ms": 4079.0
+        },
+        "sft_base_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 41,
+          "response": "def is_palindrome(text):\n    return text == text[::-1]",
+          "kw_hits": "2/2",
+          "ref_ppl": 2.97,
+          "avg_think_steps": 0.0,
+          "gen_ms": 529.0
+        }
+      }
+    },
+    {
+      "id": "code_bugfix",
+      "category": "1. Code Generation & Debugging",
+      "title": "Python Debugging: Off-by-One Loop",
+      "instruction": "Find and fix the bug in the following Python function, and explain why it fails.",
+      "input_preview": "def sum_list(nums):\n    total = 0\n    for i in range(1, len(nums)):\n        total += nums[i]\n    return total",
+      "expected_keywords": [
+        "0",
+        "range(len"
+      ],
+      "reference_answer": "The loop starts at index 1 instead of 0, skipping the first element nums[0]. Fix: use `for i in range(len(nums)):` or `for x in nums:`.",
+      "outputs": {
+        "sft_base_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 79,
+          "response": "def sum_list(nums):\n    total = 0\n    for num in nums:\n        total += num\n    return total",
+          "kw_hits": "1/2",
+          "ref_ppl": 40.619,
+          "avg_think_steps": 0.0,
+          "gen_ms": 1706.4
+        },
+        "sft_base_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 79,
+          "response": "def sum_list(nums):\n    total = 0\n    for num in nums:\n        total += num\n    return total",
+          "kw_hits": "1/2",
+          "ref_ppl": 32.293,
+          "avg_think_steps": 1.721,
+          "gen_ms": 3468.4
+        },
+        "sft_base_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 79,
+          "response": "def sum_list(nums):\n    total = 0\n    for num in nums:\n        total += num\n    return total",
+          "kw_hits": "1/2",
+          "ref_ppl": 27.97,
+          "avg_think_steps": 0.0,
+          "gen_ms": 1551.3
+        }
+      }
+    },
+    {
+      "id": "code_trace",
+      "category": "1. Code Generation & Debugging",
+      "title": "Python Variable State Execution Trace",
+      "instruction": "Trace the following Python code step by step and give the exact final printed values of x and y.",
+      "input_preview": "x = 5\ny = 12\nx, y = y, x + y\nx = x * 2\nprint(x, y)",
+      "expected_keywords": [
+        "24",
+        "17"
+      ],
+      "reference_answer": "After `x, y = y, x + y`, x = 12 and y = 17. After `x = x * 2`, x = 24. Final output: 24 17.",
+      "outputs": {
+        "sft_base_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 60,
+          "response": "The given code uses a for loop to iterate over the range of 0-10 and prints the result. The print() function takes in an integer array as input and returns the value of y. If the input is not 0, then the print() function will return the value of y.",
+          "kw_hits": "0/2",
+          "ref_ppl": 28.826,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2048.3
+        },
+        "sft_base_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 60,
+          "response": "x = 5\ny = 12\nprint(x, y)",
+          "kw_hits": "0/2",
+          "ref_ppl": 23.658,
+          "avg_think_steps": 1.561,
+          "gen_ms": 1066.9
+        },
+        "sft_base_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 60,
+          "response": "x = 5\ny = 12\nx = 12\nx = y * 2\nprint(x, y)",
+          "kw_hits": "0/2",
+          "ref_ppl": 20.502,
+          "avg_think_steps": 0.0,
+          "gen_ms": 559.2
+        }
+      }
+    },
+    {
+      "id": "math_bakery",
+      "category": "2. Multi-Step Math & Logic",
+      "title": "Multi-Step Arithmetic Word Problem",
+      "instruction": "Solve step by step:\nA bakery makes 24 croissants per hour. It bakes for 3 hours, sells 50 croissants, and packs the remaining croissants into boxes of 2. How many boxes are filled?",
+      "input_preview": "",
+      "expected_keywords": [
+        "11"
+      ],
+      "reference_answer": "Total baked = 24 * 3 = 72. Remaining = 72 - 50 = 22. Boxes = 22 / 2 = 11.\n#### 11",
+      "outputs": {
+        "sft_base_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 52,
+          "response": "The total number of croissants is 24/3=<<24/3=8>>8.\nSo, there are 8*2=<<8*2=16>>16 croissants in the bakery.\n#### 16",
+          "kw_hits": "0/1",
+          "ref_ppl": 36.289,
+          "avg_think_steps": 0.0,
+          "gen_ms": 1574.9
+        },
+        "sft_base_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 52,
+          "response": "The bakery makes 24/2 = <<24/2=12>>12 croissants per hour.\nSo, it bakes for 12 x 2.5 = <<12*2.5=36>>36 croissants per hour.\nTherefore, it bakes 36 + 36 = <<36+36=72>>72 boxes of croissants.\n#### 72",
+          "kw_hits": "0/1",
+          "ref_ppl": 33.547,
+          "avg_think_steps": 1.492,
+          "gen_ms": 5923.9
+        },
+        "sft_base_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 52,
+          "response": "The bakery makes 24 x 3 = <<24*3=72>>72 croissants per hour.\nSo, 72 / 1.5 = <<72/1.5=36>>36 croissants are stored in boxes.\nTherefore, 36 - 36 = <<36-36=6>>6 boxes are filled.\n#### 6",
+          "kw_hits": "0/1",
+          "ref_ppl": 38.807,
+          "avg_think_steps": 0.0,
+          "gen_ms": 1199.2
+        }
+      }
+    },
+    {
+      "id": "logic_order",
+      "category": "2. Multi-Step Math & Logic",
+      "title": "Transitive Relational Deduction",
+      "instruction": "Alice is taller than Bob. Bob is taller than Carol. David is taller than Alice. Who is the shortest and who is the tallest? Show the full ranking from shortest to tallest.",
+      "input_preview": "",
+      "expected_keywords": [
+        "Carol",
+        "David"
+      ],
+      "reference_answer": "Shortest: Carol. Tallest: David. Ranking from shortest to tallest: Carol < Bob < Alice < David.",
+      "outputs": {
+        "sft_base_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 41,
+          "response": "Bob is taller than Bob, so he is taller than Bob. He is taller than Bob, so he is taller than Bob.",
+          "kw_hits": "0/2",
+          "ref_ppl": 138.184,
+          "avg_think_steps": 0.0,
+          "gen_ms": 907.3
+        },
+        "sft_base_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 41,
+          "response": "Bob is taller than Bob, which means he is taller than Bob. This means that he is taller than Bob.",
+          "kw_hits": "0/2",
+          "ref_ppl": 118.539,
+          "avg_think_steps": 1.653,
+          "gen_ms": 2059.4
+        },
+        "sft_base_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 41,
+          "response": "Bob, a tall, tall, and who is the tallest is a tall, tall, and tall person. He is taller than John. He is taller than John, which means that he is taller than John. David is taller than John, which means that he is taller than John.",
+          "kw_hits": "1/2",
+          "ref_ppl": 210.281,
+          "avg_think_steps": 0.0,
+          "gen_ms": 1513.9
+        }
+      }
+    },
+    {
+      "id": "logic_syllogism",
+      "category": "2. Multi-Step Math & Logic",
+      "title": "Deductive Syllogism",
+      "instruction": "All servers in Cluster B run Linux. Every Linux machine in the lab uses SSH keys for login. Server-9 is in Cluster B. Does Server-9 use SSH keys? Explain concisely.",
+      "input_preview": "",
+      "expected_keywords": [
+        "Yes",
+        "Linux"
+      ],
+      "reference_answer": "Yes. Because Server-9 is in Cluster B, it runs Linux, and since every Linux machine uses SSH keys, Server-9 uses SSH keys.",
+      "outputs": {
+        "sft_base_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 44,
+          "response": "The server-9 server-9 server uses a connection to the server, which is the server's main server. The server-9 server-9 server uses a connection from the server to the server, which is the server's primary server. This server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9 server-9",
+          "kw_hits": "0/2",
+          "ref_ppl": 7.386,
+          "avg_think_steps": 0.0,
+          "gen_ms": 4643.9
+        },
+        "sft_base_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 44,
+          "response": "To run a server-9 server on a Linux server, you need to follow these steps:\n\n1. Open the command line and type \"username\" to open your server.\n2. In the command line, enter your username and password for each server in the cluster.\n3. In the command line, enter your password and password for each server in the cluster.\n4. In the command line, enter your password and password for each server in the cluster.\n5. In the command line, enter your password and password for each server in the cluster.\n6. In the command line, enter your password and password for each server in the cluster.\n7.",
+          "kw_hits": "1/2",
+          "ref_ppl": 8.969,
+          "avg_think_steps": 1.668,
+          "gen_ms": 10684.3
+        },
+        "sft_base_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 44,
+          "response": "Each server in the lab has a specific role to play, and there are many different ways that you can use it. Some of the most common ways include:\n\n1. **User-Agent**: This is the primary server that needs to be used by your server. It uses a combination of public and private keys to access the database, which is usually a local machine.\n\n2. **User-Agent**: This is the primary server that needs to use a private key for login. You can use it to access your account information, such as your username and password, and other data.\n\n3. **User-Agent**: This is the primary server that needs",
+          "kw_hits": "0/2",
+          "ref_ppl": 8.989,
+          "avg_think_steps": 0.0,
+          "gen_ms": 4230.6
+        }
+      }
+    },
+    {
+      "id": "long_code_state",
+      "category": "3. Long-Context (>2K OOD) State Tracking",
+      "title": "2.4K-Token Python Module Dynamic Variable Tracking",
+      "instruction": "Read the entire Python module carefully. Tracking all swaps and reassignments, what are the final values of PRIMARY_PORT and BACKUP_PORT?",
+      "input_preview": "# Production Telemetry & Routing Service Module\nimport math\nimport time\nfrom typing import Dict, List, Optional\n\nPRIMARY_PORT = 8000\nBACKUP_PORT = 9000\nRETRY_LIMIT = 3\n\ndef compute_moving_average_1(values: List[float], window: int = 3) -> List[float]:\n    \"\"\"Compute sliding movin\n... [total 8585 chars]",
+      "expected_keywords": [
+        "8443",
+        "9443"
+      ],
+      "reference_answer": "After all migration phases, PRIMARY_PORT = 8443 and BACKUP_PORT = 9443.",
+      "outputs": {
+        "sft_base_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 3535,
+          "response": "def compute_moving_average_22(values: List[float], window: int = 3):\n    \"\"\"Compute the number of elements in a list\"\"\"\n    def compute_moving_average_22(self, values, window):\n        \"\"\"Computes the number of elements in a list\"\"\"\n        return sum(values) / len(values)",
+          "kw_hits": "0/2",
+          "ref_ppl": 91.318,
+          "avg_think_steps": 0.0,
+          "gen_ms": 3432.6
+        },
+        "sft_base_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 3535,
+          "response": "import os\nimport re\nimport random\n\ndef compute_swap_average_22():\n    \"\"\"Compute the total number of times a given number is equal to the sum of its digits.\"\"\"\n    for _ in range(10):\n        num = random.randint(0, len(n) - 1)\n        if num == num:\n            return True\n        else:\n            return False\n\n    for i in range(",
+          "kw_hits": "0/2",
+          "ref_ppl": 92.171,
+          "avg_think_steps": 1.82,
+          "gen_ms": 10816.1
+        },
+        "sft_base_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 3535,
+          "response": "#",
+          "kw_hits": "0/2",
+          "ref_ppl": 1343.543,
+          "avg_think_steps": 0.0,
+          "gen_ms": 4371.7
+        }
+      }
+    },
+    {
+      "id": "long_prose_update",
+      "category": "3. Long-Context (>2K OOD) State Tracking",
+      "title": "2.5K-Token Engineering Log Dynamic Fact Tracking",
+      "instruction": "Based on the full chronological log above, who is the CURRENT Lead Engineer of Project Atlas and what is its CURRENT primary deployment region?",
+      "input_preview": "PROJECT ATLAS — CHRONOLOGICAL ENGINEERING LOG\nWeek 1: Project Atlas launched with Dr. Maya Patel appointed as Lead Engineer. Initial production cluster was provisioned in region us-east with 32 compute nodes.\n\nWeek 2: Conducted security audit of internal RPC certificates and rota\n... [total 9274 chars]",
+      "expected_keywords": [
+        "Kenji Sato",
+        "eu-central"
+      ],
+      "reference_answer": "The current Lead Engineer is Dr. Kenji Sato and the current deployment region is eu-central.",
+      "outputs": {
+        "sft_base_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 1726,
+          "response": "This is a comprehensive review of the current state of the industry in terms of the technology and the latest advancements in hardware and software development. The review will be updated to include new features and updates that will help us understand the latest trends in hardware, software, and software development. It will also provide an update on the latest developments in hardware and software development, as well as a comprehensive review of the current state of the industry in terms of hardware and software development.",
+          "kw_hits": "0/2",
+          "ref_ppl": 84.002,
+          "avg_think_steps": 0.0,
+          "gen_ms": 3036.4
+        },
+        "sft_base_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 1726,
+          "response": "week 47: Conducted security audit of internal RPC certificates and rotated service tokens. Discussions with the community about the importance of implementing measures to reduce memory copies during the critical periods.\n\nweek 48: Conducted security audit of internal\\\">",
+          "kw_hits": "0/2",
+          "ref_ppl": 131.167,
+          "avg_think_steps": 1.648,
+          "gen_ms": 4011.9
+        },
+        "sft_base_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 1726,
+          "response": "weekdays in: The first-3: Initialize data collection month and maintenance round-6 months of 6 months from 4 weeks to reduce-contamazing check-on-9.\n\nweekendpoints, and test cases. During testing, and beyond the project.\nweekendurance Tested with external validation. In- No changes in- The first- Initialize and test data collection month: The first- Initial test-3DATEGates in-6.\n- Initial test.\n- Initialize test set up to start-4 testing.\n weekdays, and test results, and test. Test 4 weeks.\nmonthlyrics. Test 1.",
+          "kw_hits": "0/2",
+          "ref_ppl": 754.834,
+          "avg_think_steps": 0.0,
+          "gen_ms": 4280.2
+        }
+      }
+    },
+    {
+      "id": "inst_bullets",
+      "category": "4. Instruction Following & Formatting",
+      "title": "3-Bullet Technical Summary",
+      "instruction": "Summarize the following paragraph into exactly 3 short bullet points.",
+      "input_preview": "Modern electric grids must balance power supply and demand every second. Solar and wind generation reduce carbon emissions dramatically, yet their output varies with weather. Grid-scale lithium batteries and pumped hydro storage absorb excess daytime energy and release it during evening peaks.",
+      "expected_keywords": [
+        "-",
+        "grid"
+      ],
+      "reference_answer": "- Electric grids require continuous balance between supply and demand.\n- Solar and wind lower carbon emissions but fluctuate with weather.\n- Batteries and pumped hydro store surplus energy for peak demand.",
+      "outputs": {
+        "sft_base_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 70,
+          "response": "1. The use of solar and wind power reduces the need for electricity to meet the needs of the grid.\n2. The use of renewable energy sources such as solar, wind, and geothermal power reduce the demand for electricity.\n3. The use of renewable energy sources such as solar and wind power reduce the need for electricity to meet the needs of the grid.",
+          "kw_hits": "1/2",
+          "ref_ppl": 22.675,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2636.7
+        },
+        "sft_base_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 70,
+          "response": "1. The modern grid-scale battery is a complex and expensive system that requires significant investment in infrastructure and infrastructure.\n2. The grid-scale battery must be able to handle the high demand for electricity, with the potential for long-term growth and economic growth.\n3. The grid-scale battery must meet the needs of the grid and its users, as well as the needs of the grid.",
+          "kw_hits": "2/2",
+          "ref_ppl": 21.178,
+          "avg_think_steps": 1.717,
+          "gen_ms": 6296.8
+        },
+        "sft_base_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 70,
+          "response": "1. The grid is not in a state of constant growth or decline, so the grid must balance power supply and demand for long term use.\n2. The grid is not in a state of constant growth or decline, so the grid is not in a state of constant growth or decline.\n3. The grid is not in a state of constant growth or decline, so it is not in a state of constant growth or decline.",
+          "kw_hits": "1/2",
+          "ref_ppl": 23.893,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2878.2
+        }
+      }
+    },
+    {
+      "id": "inst_json",
+      "category": "4. Instruction Following & Formatting",
+      "title": "Structured JSON Extraction",
+      "instruction": "Extract the person's name, role, and city from the text and output ONLY a valid JSON object with keys `name`, `role`, and `city`.",
+      "input_preview": "Elena Rostova works as a Robotics Engineer based in Zurich.",
+      "expected_keywords": [
+        "Elena Rostova",
+        "Robotics Engineer",
+        "Zurich",
+        "{"
+      ],
+      "reference_answer": "{\"name\": \"Elena Rostova\", \"role\": \"Robotics Engineer\", \"city\": \"Zurich\"}",
+      "outputs": {
+        "sft_base_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 55,
+          "response": "The data stored in the data is: \n- Elena - (9 years old)\n- 0.5 year old + 1.0 years old\n- 0.5 year old = 0.5 years\n- 0.5 year old = 0.5 years\n- 0.5 year old = 0.5 years\n- 0.5 year old = 0.5 years\n- 0.5 year old = 0.5 years",
+          "kw_hits": "0/4",
+          "ref_ppl": 8.81,
+          "avg_think_steps": 0.0,
+          "gen_ms": 3219.8
+        },
+        "sft_base_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 55,
+          "response": "I'm sorry, but I am an AI language model and do not have the capability to generate human-like text. Can you please provide me with your name and city?",
+          "kw_hits": "0/4",
+          "ref_ppl": 8.698,
+          "avg_think_steps": 1.352,
+          "gen_ms": 2659.3
+        },
+        "sft_base_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 55,
+          "response": "The person is responsible for designing and developing robots that can perform tasks such as building robots, building robots, or performing tasks such as building robots.",
+          "kw_hits": "0/4",
+          "ref_ppl": 11.176,
+          "avg_think_steps": 0.0,
+          "gen_ms": 642.5
+        }
+      }
+    },
+    {
+      "id": "qa_ds",
+      "category": "5. Technical & Scientific Q&A",
+      "title": "Algorithms: Hash Table vs Binary Search Tree",
+      "instruction": "Compare a hash table and a balanced binary search tree in terms of average lookup time complexity and key ordering.",
+      "input_preview": "",
+      "expected_keywords": [
+        "O(1)",
+        "O(log"
+      ],
+      "reference_answer": "A hash table offers O(1) average lookup time but stores keys unordered, whereas a balanced binary search tree has O(log n) lookup time and maintains keys in sorted order.",
+      "outputs": {
+        "sft_base_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 25,
+          "response": "A balanced binary search tree is a type of binary search tree that uses a combination of the above-defined algorithms to find the most relevant elements in a list. The goal of a balanced binary search tree is to find the most relevant elements in a list, while the goal is to find the most relevant elements in a list that are not in the same order as the previous one. This type of search is often used for binary search, where the algorithm takes an input string and returns the index of the element in the list. The key ordering method is used to determine the maximum number of elements in a list based on the input string.",
+          "kw_hits": "0/2",
+          "ref_ppl": 20.62,
+          "avg_think_steps": 0.0,
+          "gen_ms": 4340.4
+        },
+        "sft_base_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 25,
+          "response": "A balanced binary search tree is a type of binary search algorithm that uses the hash function to find the most frequent words in a list or query, while a balanced binary search tree does not use the same algorithm as a balanced binary search tree. The goal of a balanced binary search tree is to provide a high-quality and accurate result for each word in the list or query.",
+          "kw_hits": "0/2",
+          "ref_ppl": 26.875,
+          "avg_think_steps": 1.799,
+          "gen_ms": 6083.1
+        },
+        "sft_base_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 25,
+          "response": "A hash table is a type of data structure that stores the value of an item in a list, while a balanced binary search tree is a type of data structure that stores the value of an item in a list. The hash table is used to store the value of an item in a list, while a balanced binary search tree is used to store the value of an item in a list.\n\nA balanced binary search tree is a type of data structure that stores the value of an item in a list, while a balanced binary search tree is a type of data structure that stores the value of an item in a list. The hash table is used to store the value of an item in a list",
+          "kw_hits": "0/2",
+          "ref_ppl": 28.082,
+          "avg_think_steps": 0.0,
+          "gen_ms": 4279.2
+        }
+      }
+    },
+    {
+      "id": "qa_network",
+      "category": "5. Technical & Scientific Q&A",
+      "title": "Systems: TCP Three-Way Handshake",
+      "instruction": "Explain the three steps of the TCP three-way handshake clearly and concisely.",
+      "input_preview": "",
+      "expected_keywords": [
+        "SYN",
+        "ACK"
+      ],
+      "reference_answer": "1. Client sends SYN. 2. Server replies with SYN-ACK. 3. Client sends ACK to establish the connection.",
+      "outputs": {
+        "sft_base_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "prompt_tokens": 21,
+          "response": "The TCP 3-way handshake is a common way for two parties to communicate with one another, using a single, unifying communication method. The first step involves using the third party's communication method, which involves using the third party's communication method, which involves using the third party's communication method, and then using the fourth party's communication method, which involves using the third party's communication method, which involves using the fourth party's communication method, which involves using the fourth party's communication method, which involves using the fourth party's communication method, which involves using the fourth party's communication method, which involves using the fourth party's communication method, which involves using the fourth party's communication method,",
+          "kw_hits": "0/2",
+          "ref_ppl": 83.672,
+          "avg_think_steps": 0.0,
+          "gen_ms": 4567.9
+        },
+        "sft_base_holonomy_full": {
+          "arch": "holonomy_full",
+          "prompt_tokens": 21,
+          "response": "The TCP 3-way handshake is a common way to communicate with other systems, but it's important to note that this is just one example of how the two protocols work together.\n\n1. The first step in the TCP/IP process is to establish a connection between the two parties. This means that if you want to send messages or messages to another party, you need to have both parties involved in the conversation. This can be done by using a third party, such as a third party, or by using a third party to communicate with the other party.\n\n2. The second step is to establish a connection between the two parties. This means that if one party is sending messages",
+          "kw_hits": "0/2",
+          "ref_ppl": 108.36,
+          "avg_think_steps": 1.453,
+          "gen_ms": 9513.9
+        },
+        "sft_base_llama_rope": {
+          "arch": "llama_rope",
+          "prompt_tokens": 21,
+          "response": "The three-way handshake is a common phrase used to describe the three-way handshake, which means that it is easy for people to make decisions or make decisions without being explicitly stated. The three-way handshake is often used in business and personal life, where it is used as a way of making decisions or making decisions without being explicitly stated.",
+          "kw_hits": "0/2",
+          "ref_ppl": 197.224,
+          "avg_think_steps": 0.0,
+          "gen_ms": 2129.2
+        }
+      }
+    }
+  ],
+  "paradox_radar": [
+    {
+      "id": "paradox_timeline",
+      "title": "Temporal Contradiction Radar (Natural Language)",
+      "question": "Does the passage contain a logical contradiction? Answer Yes or No and explain briefly.",
+      "results": {
+        "sft_base_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "clean_kappa": 0.0,
+          "paradox_kappa": 0.0,
+          "delta_pct": 0.0,
+          "clean_rot_gate": 0.0,
+          "paradox_rot_gate": 0.0,
+          "clean_think": 0.0,
+          "paradox_think": 0.0,
+          "judgment": "The passage contains a logical contradiction because it does not contain a logical contradiction between the two statements. The sentence \"Dr. Lin\" is an example of a logical fallacy in which the speaker uses the word \"not\" to describe the fact that she was already on the flight, and therefore did not have time to return home. This statement is false because it is not a logical fallacy since it does not"
+        },
+        "sft_base_holonomy_full": {
+          "arch": "holonomy_full",
+          "clean_kappa": 0.30049,
+          "paradox_kappa": 0.30539,
+          "delta_pct": 1.6,
+          "clean_rot_gate": 0.0553,
+          "paradox_rot_gate": 0.0517,
+          "clean_think": 2.06,
+          "paradox_think": 2.263,
+          "judgment": "The passage contains a logical contradiction because it is a logical contradiction. The statement \"Dr. Lin'S hotel was not yet ready for the trip\" is an error in the language used to describe the passage, and it does not provide any specific context or information about the flight. It is important to note that this statement cannot be true without additional context or information."
+        },
+        "sft_base_llama_rope": {
+          "arch": "llama_rope",
+          "clean_kappa": 0.0,
+          "paradox_kappa": 0.0,
+          "delta_pct": 0.0,
+          "clean_rot_gate": 0.0,
+          "paradox_rot_gate": 0.0,
+          "clean_think": 0.0,
+          "paradox_think": 0.0,
+          "judgment": "The passage does not contain a logical fallacy. The passage is a logical fallacy because it uses a logical fallacy to make the statement that the speaker was not actually in Tokyo and that they were not in Tokyo at all. In this case, the speaker was not actually in Tokyo but rather in Tokyo, which means that they were not in Tokyo or Tokyo."
+        }
+      }
+    },
+    {
+      "id": "paradox_code",
+      "title": "Structural Coherence Radar (Python Code)",
+      "question": "Is this Python code syntactically and logically valid? Explain briefly.",
+      "results": {
+        "sft_base_deltanet_hybrid": {
+          "arch": "deltanet_hybrid",
+          "clean_kappa": 0.0,
+          "paradox_kappa": 0.0,
+          "delta_pct": 0.0,
+          "clean_rot_gate": 0.0,
+          "paradox_rot_gate": 0.0,
+          "clean_think": 0.0,
+          "paradox_think": 0.0,
+          "judgment": "if (1 < n and (k < 0) <= k: int) -> int:\n    print(\"The given list is not a valid Python function.\")\nelse:\n    print(\"The given list is not a valid Python function.\")"
+        },
+        "sft_base_holonomy_full": {
+          "arch": "holonomy_full",
+          "clean_kappa": 0.10854,
+          "paradox_kappa": 0.11075,
+          "delta_pct": 2.0,
+          "clean_rot_gate": 0.049,
+          "paradox_rot_gate": 0.0491,
+          "clean_think": 1.838,
+          "paradox_think": 1.844,
+          "judgment": "return result"
+        },
+        "sft_base_llama_rope": {
+          "arch": "llama_rope",
+          "clean_kappa": 0.0,
+          "paradox_kappa": 0.0,
+          "delta_pct": 0.0,
+          "clean_rot_gate": 0.0,
+          "paradox_rot_gate": 0.0,
+          "clean_think": 0.0,
+          "paradox_think": 0.0,
+          "judgment": "The code is not valid because it is impossible to compute a function without the input and the output. The function can be written as follows:\n\n```python\nn = int(input('Enter a number: '))\n\ndef compute_factorial(n):\n    result = 1\n    for i in range(1, n + 1):"
+        }
+      }
+    }
+  ],
+  "test_time_scaling": [
+    {
+      "run": "sft_base_holonomy_full",
+      "arch": "holonomy_full",
+      "case_id": "code_trace",
+      "title": "Python Variable State Execution Trace",
+      "depths": {
+        "1": {
+          "ref_ppl": 23.858,
+          "avg_steps": 0.648,
+          "response": "x = 5\ny = 12\nprint(x, y)"
+        },
+        "3": {
+          "ref_ppl": 23.658,
+          "avg_steps": 1.561,
+          "response": "x = 5\ny = 12\nprint(x, y)"
+        },
+        "6": {
+          "ref_ppl": 23.42,
+          "avg_steps": 2.883,
+          "response": "x = 5\ny = 12\nprint(x, y)"
+        }
+      }
+    },
+    {
+      "run": "sft_base_holonomy_full",
+      "arch": "holonomy_full",
+      "case_id": "math_bakery",
+      "title": "Multi-Step Arithmetic Word Problem",
+      "depths": {
+        "1": {
+          "ref_ppl": 33.019,
+          "avg_steps": 0.595,
+          "response": "The bakery makes 24/2 = <<24/2=12>>12 croissants per hour.\nSo, it bakes for 12 x 2.5 = <<12*2.5=36>>36 croissants per hour.\nTherefore, it bakes 36 + 36 = <<36+36=72>>72 boxes of croissants in 24/2 = <<24/2=12>>12 boxes.\n#### 12"
+        },
+        "3": {
+          "ref_ppl": 33.547,
+          "avg_steps": 1.492,
+          "response": "The bakery makes 24/2 = <<24/2=12>>12 croissants per hour.\nSo, it bakes for 12 x 2.5 = <<12*2.5=36>>36 croissants per hour.\nTherefore, it bakes 36 + 36 = <<36+36=72>>72 boxes of croissants.\n#### 72"
+        },
+        "6": {
+          "ref_ppl": 34.294,
+          "avg_steps": 2.804,
+          "response": "The bakery makes 24/2 = <<24/2=12>>12 croissants per hour.\nSo, it bakes for 12 x 2.5 = <<12*2.5=36>>36 croissants per hour.\nThus, the bakery makes 24 + 36 = <<24+36=72>>72 boxes of croissants.\n#### 72"
+        }
+      }
+    },
+    {
+      "run": "sft_base_holonomy_full",
+      "arch": "holonomy_full",
+      "case_id": "logic_order",
+      "title": "Transitive Relational Deduction",
+      "depths": {
+        "1": {
+          "ref_ppl": 116.554,
+          "avg_steps": 0.644,
+          "response": "Bob is taller than Bob, which means he is taller than Bob. This means that he is taller than Bob."
+        },
+        "3": {
+          "ref_ppl": 118.539,
+          "avg_steps": 1.653,
+          "response": "Bob is taller than Bob, which means he is taller than Bob. This means that he is taller than Bob."
+        },
+        "6": {
+          "ref_ppl": 121.364,
+          "avg_steps": 3.13,
+          "response": "Bob is taller than Bob because he is taller than Bob."
+        }
+      }
+    }
+  ]
+}

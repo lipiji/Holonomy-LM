@@ -1,0 +1,53 @@
+{
+  "mode": "sft_eval",
+  "arch": "holonomy_full",
+  "params": 135312622,
+  "ckpt": "runs/sft_base_holonomy_full/sft_latest.pt",
+  "sft_dataset": "gsm8k",
+  "val_ce_loss": 1.2303,
+  "val_ppl": 3.422,
+  "numeric_exact_match_pct": 4.69,
+  "num_gen_evaluated": 64,
+  "test_time_scaling_ppl": {
+    "1": {
+      "ppl": 3.426,
+      "avg_steps": 0.643
+    },
+    "2": {
+      "ppl": 3.423,
+      "avg_steps": 1.238
+    },
+    "3": {
+      "ppl": 3.422,
+      "avg_steps": 1.83
+    },
+    "4": {
+      "ppl": 3.422,
+      "avg_steps": 2.421
+    },
+    "6": {
+      "ppl": 3.424,
+      "avg_steps": 3.597
+    }
+  },
+  "samples": [
+    {
+      "q": "Solve step by step:\nJanet’s ducks lay 16 eggs per day. She eats three for breakfast every morning an",
+      "gold": "18",
+      "pred": "96",
+      "text": "Janet makes 16 x 3 = <<16*3=48>>48 eggs a day.\nShe sells the remaining 3 x $2 = $<<3*2=6>>6 for breakfast every day.\nShe makes $6 x 4 = $<<6"
+    },
+    {
+      "q": "Solve step by step:\nA robe takes 2 bolts of blue fiber and half that much white fiber.  How many bol",
+      "gold": "3",
+      "pred": "8",
+      "text": "The number of bolts in the first two bolts is 2 * 2 = <<2*2=4>>4.\nSo, it takes 4 * 2 = <<4*2=8>>8 bolts to make the first two bolts.\n#### 8"
+    },
+    {
+      "q": "Solve step by step:\nJosh decides to try flipping a house.  He buys a house for $80,000 and then puts",
+      "gold": "70000",
+      "pred": "80000",
+      "text": "He bought a house for $80,000 so he bought a house for $80,000 so he bought a house for $80,000 so he bought a house for $80,000 so he bough"
+    }
+  ]
+}

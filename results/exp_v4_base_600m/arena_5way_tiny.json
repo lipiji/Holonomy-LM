@@ -1,0 +1,215 @@
+{
+  "device": "cuda",
+  "preset": "tiny",
+  "tasks": {
+    "var_exec": {
+      "train_len": 24,
+      "eval_lengths": [
+        24,
+        64,
+        128,
+        256
+      ],
+      "archs": {
+        "holonomy_full": {
+          "params": 5405072,
+          "train_time_s": 372.45,
+          "eval_acc_pct": {
+            "24": 96.92,
+            "64": 91.26,
+            "128": 89.7,
+            "256": 88.1
+          }
+        },
+        "deltanet_hybrid": {
+          "params": 5453592,
+          "train_time_s": 122.05,
+          "eval_acc_pct": {
+            "24": 59.42,
+            "64": 50.64,
+            "128": 48.86,
+            "256": 46.54
+          }
+        },
+        "llama_rope": {
+          "params": 5416192,
+          "train_time_s": 93.86,
+          "eval_acc_pct": {
+            "24": 33.4,
+            "64": 30.45,
+            "128": 30.69,
+            "256": 27.1
+          }
+        }
+      }
+    },
+    "dyck_scope": {
+      "train_len": 48,
+      "eval_lengths": [
+        48,
+        128,
+        256,
+        512
+      ],
+      "archs": {
+        "holonomy_full": {
+          "params": 5403024,
+          "train_time_s": 399.83,
+          "eval_acc_pct": {
+            "48": 100.0,
+            "128": 99.91,
+            "256": 99.44,
+            "512": 99.08
+          }
+        },
+        "deltanet_hybrid": {
+          "params": 5451544,
+          "train_time_s": 157.8,
+          "eval_acc_pct": {
+            "48": 100.0,
+            "128": 99.65,
+            "256": 98.51,
+            "512": 97.3
+          }
+        },
+        "llama_rope": {
+          "params": 5414144,
+          "train_time_s": 121.29,
+          "eval_acc_pct": {
+            "48": 100.0,
+            "128": 95.22,
+            "256": 76.78,
+            "512": 47.61
+          }
+        }
+      }
+    },
+    "s5_lm": {
+      "train_len": 12,
+      "eval_lengths": [
+        12,
+        32,
+        64,
+        128,
+        256
+      ],
+      "archs": {
+        "holonomy_full": {
+          "params": 5433744,
+          "train_time_s": 188.33,
+          "eval_acc_pct": {
+            "12": 76.9,
+            "32": 32.29,
+            "64": 16.45,
+            "128": 8.6,
+            "256": 4.73
+          }
+        },
+        "deltanet_hybrid": {
+          "params": 5482264,
+          "train_time_s": 62.7,
+          "eval_acc_pct": {
+            "12": 67.04,
+            "32": 26.09,
+            "64": 13.4,
+            "128": 7.18,
+            "256": 4.05
+          }
+        },
+        "llama_rope": {
+          "params": 5444864,
+          "train_time_s": 35.49,
+          "eval_acc_pct": {
+            "12": 27.65,
+            "32": 10.49,
+            "64": 5.88,
+            "128": 3.28,
+            "256": 2.05
+          }
+        }
+      }
+    },
+    "mqar_overwrite": {
+      "train_len": 96,
+      "eval_lengths": [
+        96,
+        256,
+        512,
+        1024
+      ],
+      "archs": {
+        "holonomy_full": {
+          "params": 5423504,
+          "train_time_s": 369.19,
+          "eval_acc_pct": {
+            "96": 21.34,
+            "256": 22.1,
+            "512": 21.7,
+            "1024": 21.48
+          }
+        },
+        "deltanet_hybrid": {
+          "params": 5472024,
+          "train_time_s": 159.68,
+          "eval_acc_pct": {
+            "96": 21.12,
+            "256": 22.71,
+            "512": 21.73,
+            "1024": 22.76
+          }
+        },
+        "llama_rope": {
+          "params": 5434624,
+          "train_time_s": 112.81,
+          "eval_acc_pct": {
+            "96": 18.07,
+            "256": 6.62,
+            "512": 3.44,
+            "1024": 1.03
+          }
+        }
+      }
+    },
+    "dynamic_niah": {
+      "train_len": 128,
+      "eval_lengths": [
+        128,
+        512,
+        1024,
+        2048
+      ],
+      "archs": {
+        "holonomy_full": {
+          "params": 5415312,
+          "train_time_s": 419.8,
+          "eval_acc_pct": {
+            "128": 72.66,
+            "512": 46.9,
+            "1024": 47.02,
+            "2048": 45.09
+          }
+        },
+        "deltanet_hybrid": {
+          "params": 5463832,
+          "train_time_s": 198.94,
+          "eval_acc_pct": {
+            "128": 92.46,
+            "512": 58.42,
+            "1024": 57.06,
+            "2048": 56.01
+          }
+        },
+        "llama_rope": {
+          "params": 5426432,
+          "train_time_s": 161.08,
+          "eval_acc_pct": {
+            "128": 20.21,
+            "512": 11.01,
+            "1024": 8.57,
+            "2048": 7.1
+          }
+        }
+      }
+    }
+  }
+}

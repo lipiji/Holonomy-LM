@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "holonomy_full",
+  "params": 135312622,
+  "sft_dataset": "sft_mix",
+  "steps": 1967,
+  "val_ce_loss": 2.3259,
+  "val_ppl": 10.236,
+  "val_wilson_curvature": 0.10859,
+  "train_time_s": 3542.83,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "Here is a crossword puzzle that can be used to solve the puzzle:\n\n1. The Amazon Rainforest: This is a vast, diverse ecosystem that covers an area of about 2.5 million square kilometers.\n\n2. The Amazon"
+}
