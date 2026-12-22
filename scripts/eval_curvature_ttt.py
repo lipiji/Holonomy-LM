@@ -255,10 +255,15 @@ def load_ckpt(ckpt_path: Path, device: torch.device) -> tuple[HolonomyLM, Holono
     return model, tok
 
 
-def sample_val_sequences(val_bin: Path, seq_len: int, n_docs: int) -> list[torch.Tensor]:
+def sample_val_sequences(val_bin: Path, seq_len: int, n_docs: int, max_vocab: int | None = None) -> list[torch.Tensor]:
     if not val_bin.is_file():
         return []
-    arr = np.memmap(val_bin, dtype=np.uint32, mode="r")
+    meta_p = val_bin.parent / "meta.json"
+    dtype_str = "uint16"
+    if meta_p.is_file():
+        dtype_str = json.loads(meta_p.read_text(encoding="utf-8")).get("dtype", "uint16")
+    np_dtype = np.uint16 if dtype_str == "uint16" else np.uint32
+    arr = np.memmap(val_bin, dtype=np_dtype, mode="r")
     total = int(arr.shape[0])
     if total < seq_len:
         return []
@@ -275,7 +280,12 @@ def sample_val_sequences(val_bin: Path, seq_len: int, n_docs: int) -> list[torch
         if st in seen:
             continue
         seen.add(st)
-        seqs.append(torch.from_numpy(np.array(arr[st : st + seq_len], dtype=np.int64)))
+        seq = torch.from_numpy(np.array(arr[st : st + seq_len], dtype=np.int64))
+        if max_vocab is not None and int(seq.max().item()) >= max_vocab:
+            raise ValueError(
+                f"Token ID {int(seq.max().item())} >= vocab_size={max_vocab} in {val_bin} (dtype={dtype_str})!"
+            )
+        seqs.append(seq)
     return seqs
 
 
