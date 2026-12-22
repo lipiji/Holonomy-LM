@@ -407,6 +407,7 @@ class HolonomyLM(nn.Module):
             nn.init.zeros_(self.eq_block.halt_proj.weight)
             if isinstance(self.eq_block, NonBypassableGaugeCoreBlock):
                 nn.init.constant_(self.eq_block.halt_proj.bias, 0.62)
+                self.eq_block._init_adapter()
             elif isinstance(self.eq_block, RecurrentGaugeCoreBlock):
                 nn.init.constant_(self.eq_block.halt_proj.bias, 0.45)
             else:
