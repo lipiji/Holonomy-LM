@@ -621,24 +621,40 @@ class CausalAttentionMixer(nn.Module):
 
         if cache is not None:
             k_prev, v_prev, _ = cache
-            k = torch.cat([k_prev, k], dim=2)
-            v = torch.cat([v_prev, v], dim=2)
-            if self.window_size is not None and k.shape[2] > self.window_size:
-                k = k[:, :, -self.window_size:]
-                v = v[:, :, -self.window_size:]
+            k_all = torch.cat([k_prev, k], dim=2)
+            v_all = torch.cat([v_prev, v], dim=2)
+        else:
+            k_all, v_all = k, v
 
-        new_cache = (k, v, pos_offset + T)
+        if self.window_size is not None and k_all.shape[2] > self.window_size:
+            new_cache = (
+                k_all[:, :, -self.window_size:],
+                v_all[:, :, -self.window_size:],
+                pos_offset + T,
+            )
+        else:
+            new_cache = (k_all, v_all, pos_offset + T)
 
-        if cache is not None and T == 1:
-            attn = F.scaled_dot_product_attention(q, k, v, is_causal=False)
-        elif self.window_size is not None and T > self.window_size:
-            S = k.shape[2]
+        S = k_all.shape[2]
+        if T == 1:
+            if self.window_size is not None and S > self.window_size:
+                k_att = k_all[:, :, -self.window_size:]
+                v_att = v_all[:, :, -self.window_size:]
+            else:
+                k_att, v_att = k_all, v_all
+            attn = F.scaled_dot_product_attention(q, k_att, v_att, is_causal=False)
+        elif cache is None and (self.window_size is None or T <= self.window_size):
+            attn = F.scaled_dot_product_attention(q, k_all, v_all, is_causal=True)
+        else:
+            # Exact bottom-right aligned causal (+ optional sliding window) mask for both:
+            #   (a) full-sequence sliding window (T > window_size), AND
+            #   (b) multi-token chunked streaming prefill with KV cache (T > 1, cache is not None)!
             i_idx = torch.arange(T, device=x.device).unsqueeze(1) + (S - T)
             j_idx = torch.arange(S, device=x.device).unsqueeze(0)
-            allowed = (j_idx <= i_idx) & (j_idx > i_idx - self.window_size)
-            attn = F.scaled_dot_product_attention(q, k, v, attn_mask=allowed)
-        else:
-            attn = F.scaled_dot_product_attention(q, k, v, is_causal=(cache is None))
+            allowed = j_idx <= i_idx
+            if self.window_size is not None:
+                allowed = allowed & (j_idx > i_idx - self.window_size)
+            attn = F.scaled_dot_product_attention(q, k_all, v_all, attn_mask=allowed)
 
         out = self.o_proj(attn.transpose(1, 2).contiguous().view(B, T, D))
         return out, new_cache

@@ -35,6 +35,11 @@ from .models import (
     get_preset_config,
     build_model,
 )
+from .curvature_ttt import (
+    TTTConfig,
+    CurvatureTTTEngine,
+    select_fast_params,
+)
 
 __all__ = [
     "skew_symmetric",
@@ -67,4 +72,7 @@ __all__ = [
     "HolonomyLM",
     "get_preset_config",
     "build_model",
+    "TTTConfig",
+    "CurvatureTTTEngine",
+    "select_fast_params",
 ]
