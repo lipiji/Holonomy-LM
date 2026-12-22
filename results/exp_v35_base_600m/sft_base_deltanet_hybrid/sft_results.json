@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "deltanet_hybrid",
+  "params": 134571360,
+  "sft_dataset": "sft_mix",
+  "steps": 1967,
+  "val_ce_loss": 2.3206,
+  "val_ppl": 10.181,
+  "val_wilson_curvature": 0.0,
+  "train_time_s": 1603.1,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "A crossword puzzle using knowledge of the biodiversity in the Amazon rainforest is \"The Amazon Rainforest\" by J.K. Rowling."
+}

@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "holonomy_full",
+  "params": 135298780,
+  "sft_dataset": "sft_mix",
+  "steps": 1967,
+  "val_ce_loss": 2.3236,
+  "val_ppl": 10.213,
+  "val_wilson_curvature": 0.06343,
+  "train_time_s": 3371.95,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "Here is a crossword puzzle that can be used to create a crossword puzzle using knowledge of the biodiversity in the Amazon rainforest:\n\n1. The Amazon rainforest is home to over 2.5 million species of "
+}
