@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "holonomy_full",
+  "params": 135754989,
+  "sft_dataset": "sft_mix",
+  "steps": 1967,
+  "val_ce_loss": 2.314,
+  "val_ppl": 10.115,
+  "val_wilson_curvature": 0.09459,
+  "train_time_s": 4117.69,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "A crossword puzzle is a puzzle that is arranged in a grid of interconnected nodes. The grid is a grid of interconnected nodes, each with its own unique characteristics. The grid is divided into three "
+}
