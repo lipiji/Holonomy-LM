@@ -1,0 +1,6 @@
+[PASS] Triton V5 Quat-Direct (O(16) Full) exact match vs PyTorch: worst_err=2.09e-06
+[PASS] Triton V5 Quat-Direct (Dual-Fiber) exact match vs PyTorch: worst_err=1.43e-06
+[PASS] Triton V5 Quat-Direct (DeltaNet  ) exact match vs PyTorch: worst_err=1.91e-06
+[PASS] Triton V5 Quat-Direct (Mamba     ) exact match vs PyTorch: worst_err=1.19e-06
+[BENCH small B=4 T=1024 m=12] DeltaNet=4.86ms | V3.5-Matrix(incl. spin4)=11.57ms | V5-QuatDirect=5.72ms (2.02x faster vs V3.5, 1.18x of DeltaNet!)
+[BENCH base  B=4 T=1024 m=16] DeltaNet=4.43ms | V3.5-Matrix(incl. spin4)=12.29ms | V5-QuatDirect=5.82ms (2.11x faster vs V3.5, 1.31x of DeltaNet!)
