@@ -19,7 +19,7 @@ from .lie_ops import (
     wilson_loop_curvature,
     procrustes_so,
 )
-from .triton_gauge_kernel import flash_holonomy_scan, is_triton_enabled
+from .triton_gauge_kernel import flash_holonomy_quat_scan, flash_holonomy_scan, is_triton_enabled
 from .gauge_layers import (
     RMSNorm,
     SwiGLUFFN,
@@ -42,6 +42,13 @@ from .curvature_ttt import (
     CurvatureTTTEngine,
     select_fast_params,
 )
+from .meta_ttt import (
+    MetaTTTConfig,
+    MetaGaugePlasticity,
+    MetaTTTModule,
+    MetaCurvatureTTTEngine,
+    meta_episode_forward,
+)
 
 __all__ = [
     "skew_symmetric",
@@ -62,6 +69,7 @@ __all__ = [
     "wilson_loop_curvature",
     "procrustes_so",
     "flash_holonomy_scan",
+    "flash_holonomy_quat_scan",
     "is_triton_enabled",
     "RMSNorm",
     "SwiGLUFFN",
@@ -79,4 +87,9 @@ __all__ = [
     "TTTConfig",
     "CurvatureTTTEngine",
     "select_fast_params",
+    "MetaTTTConfig",
+    "MetaGaugePlasticity",
+    "MetaTTTModule",
+    "MetaCurvatureTTTEngine",
+    "meta_episode_forward",
 ]

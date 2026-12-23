@@ -28,6 +28,9 @@ _DIRECT_PARQUET_URLS = {
         "datasets/HuggingFaceFW/fineweb-edu/resolve/main/sample/10BT/000_00000.parquet",
         "datasets/HuggingFaceFW/fineweb-edu/resolve/main/sample/10BT/001_00000.parquet",
         "datasets/HuggingFaceFW/fineweb-edu/resolve/main/sample/10BT/002_00000.parquet",
+        "datasets/HuggingFaceFW/fineweb-edu/resolve/main/sample/10BT/003_00000.parquet",
+        "datasets/HuggingFaceFW/fineweb-edu/resolve/main/sample/10BT/004_00000.parquet",
+        "datasets/HuggingFaceFW/fineweb-edu/resolve/main/sample/10BT/005_00000.parquet",
     ],
     "python_code": [
         "datasets/iamtarun/python_code_instructions_18k_alpaca/resolve/main/data/train-00000-of-00001-8b6e212f3e1ece96.parquet",

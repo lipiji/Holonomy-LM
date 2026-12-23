@@ -6,6 +6,7 @@ FFN Reclamation & Param Parity, Strict Causality, Dynamic-NIAH, O(1) Decode, and
 from __future__ import annotations
 
 import importlib.util
+import math
 import os
 import random
 import socket
@@ -30,7 +31,7 @@ from holonomy_lm.gauge_layers import (
 )
 from holonomy_lm.lie_ops import qexp, qmul, quaternion_chunk_product, spin4_act, spin4_to_matrix
 from holonomy_lm.models import ALL_ARCHS, HolonomyLM, ModelConfig, build_model, get_preset_config
-from holonomy_lm.triton_gauge_kernel import flash_holonomy_scan
+from holonomy_lm.triton_gauge_kernel import flash_holonomy_quat_scan, flash_holonomy_scan
 
 
 def _load_dynamic_niah_cls():
@@ -149,6 +150,54 @@ def test_flash_holonomy_v3_dual_fiber_exact_adjoint_gradcheck() -> None:
         assert worst < 1e-4, f"{mode_tag} gradcheck failed: {errs}"
         print(f"[PASS] Flash-Holonomy V3 {mode_tag:10s} exact adjoint (T={T}, dk={dk}, C={C}): worst_err={worst:.2e}")
 
+    # V5 Quaternion-Direct Zero-Matrix exact adjoint gradcheck (Full O(16) + Dual-Fiber vs spin4_to_matrix autograd!)
+    for mode_tag, use_beta, m_rot in (("O(16) Full", True, m), ("Dual-Fiber", True, m // 2)):
+        q0 = F.normalize(torch.randn(B, T, m, dk), dim=-1)
+        k0 = F.normalize(torch.randn(B, T, m, dk), dim=-1)
+        v0 = torch.randn(B, T, m, dv) * 0.4
+        a0 = torch.sigmoid(torch.randn(B, T, m) + 1.5)
+        b0 = 2.0 * torch.sigmoid(torch.randn(B, T, m))
+        g0 = torch.sigmoid(torch.randn(B, T, m))
+        qL0 = qexp(torch.randn(B, T, m_rot, r, 3) * 0.5)
+        qR0 = qexp(torch.randn(B, T, m_rot, r, 3) * 0.5)
+        H0 = torch.randn(B, m, dk, dv) * 0.3
+
+        q1, k1, v1, a1, b1, g1, qL1, qR1, H01 = [
+            t.clone().requires_grad_(True) for t in (q0, k0, v0, a0, b0, g0, qL0, qR0, H0)
+        ]
+        Y1, Hf1, Hp1 = flash_holonomy_quat_scan(
+            q1, k1, v1, a1, b1, g1, qL1, qR1, H_init=H01, chunk_size=C, force_pytorch=True
+        )
+        wY, wHf, wHp = torch.randn_like(Y1), torch.randn_like(Hf1), torch.randn_like(Hp1)
+        ((Y1 * wY).sum() + (Hf1 * wHf).sum() + (Hp1 * wHp).sum()).backward()
+
+        q2, k2, v2, a2, b2, g2, qL2, qR2, H02 = [
+            t.clone().requires_grad_(True) for t in (q0, k0, v0, a0, b0, g0, qL0, qR0, H0)
+        ]
+        R2 = spin4_to_matrix(qL2, qR2)
+        Y2, Hf2, Hp2 = flash_holonomy_scan(
+            q2, k2, v2, a2, b2, g2, R2, H_init=H02, chunk_size=C, force_pytorch=True
+        )
+        ((Y2 * wY).sum() + (Hf2 * wHf).sum() + (Hp2 * wHp).sum()).backward()
+
+        errs_q = {
+            "fwd": (Y1 - Y2).abs().max().item(),
+            "hf": (Hf1 - Hf2).abs().max().item(),
+            "hp": (Hp1 - Hp2).abs().max().item(),
+            "dq": (q1.grad - q2.grad).abs().max().item(),
+            "dk": (k1.grad - k2.grad).abs().max().item(),
+            "dv": (v1.grad - v2.grad).abs().max().item(),
+            "da": (a1.grad - a2.grad).abs().max().item(),
+            "db": (b1.grad - b2.grad).abs().max().item(),
+            "dg": (g1.grad - g2.grad).abs().max().item(),
+            "dqL": (qL1.grad - qL2.grad).abs().max().item(),
+            "dqR": (qR1.grad - qR2.grad).abs().max().item(),
+            "dH0": (H01.grad - H02.grad).abs().max().item(),
+        }
+        worst_q = max(errs_q.values())
+        assert worst_q < 1e-4, f"V5 Quat-Direct {mode_tag} gradcheck failed: {errs_q}"
+        print(f"[PASS] Flash-Holonomy V5 Quat-Direct {mode_tag:10s} exact adjoint (0 R/dR HBM!): worst_err={worst_q:.2e}")
+
 
 def test_curvature_thinking_non_collapsing_and_test_time_scaling() -> None:
     """Prove V3 Curvature-Guided Thinking resists 1.001 collapse under AdamW AND scales at test time K=1..6!"""
@@ -190,10 +239,29 @@ def test_curvature_thinking_non_collapsing_and_test_time_scaling() -> None:
     assert step_means[-1] > 3.5 * step_means[0], (
         f"Expected V4.5 Non-Bypassable Core K=6 depth > 3.5x K=1 depth, got {step_means}"
     )
+    # Verify V5 NonBypassableGaugeCoreBlock curvature coupling guarantee even when halt_proj weights are large!
+    nb_blk = NonBypassableGaugeCoreBlock(d_model=64, n_prototypes=16, n_think_steps=3, target_gate=0.65)
+    with torch.no_grad():
+        nb_blk.halt_proj.weight.fill_(2.0)  # Deliberately extreme content weights (would have drowned V4.7!)
+        nb_blk.kappa_ema_mean.fill_(math.log(0.14))
+        nb_blk.kappa_ema_std.fill_(0.20)
+        nb_blk.kappa_ema_steps.fill_(100)
+    nb_blk.eval()
+    x_nb = torch.randn(4, 32, 64)
+    c_nb = torch.cat([torch.full((4, 16), 0.10), torch.full((4, 16), 0.22)], dim=1)
+    # Build tiny 1-layer gauge list with matching d_model=64
+    cfg_nb = get_preset_config("holonomy_pure", "nano", vocab_size=128)
+    cfg_nb.d_model, cfg_nb.n_heads, cfg_nb.d_v, cfg_nb.d_ff = 64, 4, 16, 128
+    m_nb = HolonomyLM(cfg_nb).eval()
+    with torch.no_grad():
+        _, _, st_nb = nb_blk(x_nb, core_layers=[m_nb.layers[1]], curv_field=c_nb, n_steps_override=3)
+    gap_nb = st_nb["think_depth_high_curv"] - st_nb["think_depth_low_curv"]
+    assert gap_nb > 0.40, f"V5 NonBypassableGaugeCoreBlock curvature gap collapsed under extreme halt_proj: {gap_nb}"
+
     print(
         f"[PASS] Non-Collapsing Curvature Thinking (after 40 AdamW steps): "
         f"lo={stats_ev['think_depth_low_curv']:.3f} < hi={stats_ev['think_depth_high_curv']:.3f} (gap=+{gap:.3f}) "
-        f"| V4.5 Non-Bypass Core TT-Scale K=1->6 depths: {[round(s, 2) for s in step_means]}"
+        f"| V5 Core curv gap=+{gap_nb:.3f} | TT-Scale K=1->6 depths: {[round(s, 2) for s in step_means]}"
     )
 
 
@@ -211,6 +279,13 @@ def test_v4_mera_pyramid_recurrent_core_and_v3_compat() -> None:
     assert all(m_base.layers[i].layer_type == "gauge" for i in m_base.core_indices)
     wcs = [lyr.mixer.wilson_chunk for lyr in m_base.layers if lyr.layer_type == "gauge"]
     assert set(wcs) == {16, 64, 128}, f"Expected all 3 MERA scales {{16, 64, 128}}, got {wcs}"
+
+    # Verify medium (350M V5 Scale-Up preset) gets symmetric [9, 10] 2-layer Gauge Core (9 - 2xK - 9)!
+    cfg_med = get_preset_config("holonomy_full", "medium")
+    with torch.device("meta"):
+        m_med = HolonomyLM(cfg_med)
+    assert m_med.core_indices == [9, 10], f"Expected symmetric [9, 10] 2-layer Core at medium, got {m_med.core_indices}"
+    assert all(m_med.layers[i].layer_type == "gauge" for i in m_med.core_indices)
 
     # Verify tiny (6-layer Arena preset) also gets a 2-layer non-bypassable Gauge Core [1, 2]!
     cfg_tiny = get_preset_config("holonomy_full", "tiny")
@@ -308,8 +383,8 @@ def test_v4_mera_pyramid_recurrent_core_and_v3_compat() -> None:
 
 
 def test_parameter_parity_and_ffn_reclamation() -> None:
-    """Verify V3 reclaims FFN width (within 10% of baselines!) AND keeps strict +-2.5% total param parity!"""
-    for preset in ("small", "base"):
+    """Verify V5 reclaims FFN width (within 10% of baselines!) AND keeps strict +-2.5% total param parity across small/base/medium!"""
+    for preset in ("small", "base", "medium"):
         with torch.device("meta"):
             cfg_ref = get_preset_config("holonomy_full", preset)
             ref = HolonomyLM(cfg_ref).num_parameters()

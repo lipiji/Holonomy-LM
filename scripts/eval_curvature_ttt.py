@@ -47,6 +47,7 @@ if str(ROOT) not in sys.path:
 
 from data.tokenizer import HolonomyTokenizer
 from holonomy_lm.curvature_ttt import CurvatureTTTEngine, TTTConfig
+from holonomy_lm.meta_ttt import MetaCurvatureTTTEngine, MetaGaugePlasticity, MetaTTTConfig
 from holonomy_lm.models import HolonomyLM, ModelConfig
 
 
@@ -255,6 +256,23 @@ def load_ckpt(ckpt_path: Path, device: torch.device) -> tuple[HolonomyLM, Holono
     return model, tok
 
 
+def load_meta_ckpt(
+    meta_ckpt_path: Path, device: torch.device
+) -> tuple[HolonomyLM, MetaGaugePlasticity, MetaTTTConfig, HolonomyTokenizer, dict]:
+    ckpt = torch.load(str(meta_ckpt_path), map_location="cpu", weights_only=False)
+    cfg = ModelConfig.from_dict(ckpt["config"])
+    cfg.use_checkpoint = False
+    model = HolonomyLM(cfg).to(device)
+    model.load_state_dict(ckpt["model"], strict=True)
+    model.eval()
+    meta_cfg = MetaTTTConfig.from_dict(ckpt["meta_config"])
+    plasticity = MetaGaugePlasticity(model, meta_cfg).to(device)
+    plasticity.load_state_dict(ckpt["plasticity"], strict=True)
+    plasticity.eval()
+    tok = HolonomyTokenizer.from_meta(ckpt.get("tokenizer_meta", {"byte_level": False}))
+    return model, plasticity, meta_cfg, tok, ckpt.get("plasticity_summary", plasticity.summarize())
+
+
 def sample_val_sequences(val_bin: Path, seq_len: int, n_docs: int, max_vocab: int | None = None) -> list[torch.Tensor]:
     if not val_bin.is_file():
         return []
@@ -450,13 +468,12 @@ def render_markdown_report(report: dict) -> str:
                 )
         lines.append("")
 
-        # Compact chunk-by-chunk trajectory for the flagship Holonomy run (if present)
+        # Compact chunk-by-chunk trajectory for every Holonomy run (incl. V5 Meta-TTT if evaluated!)
         hol_runs = [rn for rn in suite_data if "holonomy" in report["models"][rn]["arch"]]
-        if hol_runs:
-            hr = hol_runs[0]
+        for hr in hol_runs:
             lines.append(f"**Chunk-by-Chunk PPL Trajectory (`{hr}`)**:")
             lines.append("")
-            for m_label in ("frozen", "curvature_only_connection", "causal_lm_mixers", "holonomy_joint_mixers", "holonomy_joint_gauge_only"):
+            for m_label in ("frozen", "curvature_only_connection", "causal_lm_mixers", "holonomy_joint_mixers", "holonomy_joint_gauge_only", "meta_curvature_ttt"):
                 if m_label in suite_data[hr]:
                     curve = suite_data[hr][m_label]["chunk_curve_ppl"]
                     stride = max(1, len(curve) // 8)
@@ -505,6 +522,20 @@ def render_markdown_report(report: dict) -> str:
                 lines.append("```")
             lines.append("")
 
+    # Section 4: V5 Meta-TTT Learned Plasticity Summary (if evaluated)
+    if report.get("meta_plasticity_summary"):
+        lines.append("## V5 Bi-Level `MetaGaugePlasticity` Learned Controller Summary")
+        lines.append("")
+        for m_name, summ in report["meta_plasticity_summary"].items():
+            lines.append(
+                f"- **`{m_name}`**: `{summ.get('n_meta_params', 0)}` meta-params across `{summ.get('n_groups', 0)}` Layer×Role groups | "
+                f"learned `w_wilson = {summ.get('wilson_w', 0.0):.4f}` | learned `anchor_rho = {summ.get('anchor_retention', 0.0):.4f}`"
+            )
+            lines.append(f"  - ID Role Gates (`|z|=0`): `{summ.get('id_role_gates', {})}`")
+            lines.append(f"  - OOD Role Gates (`|z|=2`): `{summ.get('ood_role_gates', {})}`")
+            lines.append(f"  - Learned Per-Role Step Sizes (`η`): `{summ.get('role_etas', {})}`")
+        lines.append("")
+
     return "\n".join(lines) + "\n"
 
 
@@ -517,6 +548,7 @@ def main() -> None:
     p.add_argument("--runs-dir", type=str, default="runs")
     p.add_argument("--ckpt-prefix", type=str, default="base_base_")
     p.add_argument("--ckpts", nargs="*", default=None, help="Explicit checkpoint paths (overrides --runs-dir discovery)")
+    p.add_argument("--meta-ckpt", type=str, default=None, help="Optional V5 meta_ttt_latest.pt checkpoint for head-to-head Meta-TTT eval")
     p.add_argument("--data-dir", type=str, default=None, help="Pretrain data dir containing val.bin")
     p.add_argument("--wikitext-dir", type=str, default="data_cache/wikitext103_bpe")
     p.add_argument("--out-dir", type=str, default="runs")
@@ -591,6 +623,7 @@ def main() -> None:
         "suites": {},
         "regime_shift": {},
         "qualitative_dsl": {},
+        "meta_plasticity_summary": {},
     }
 
     # Pre-sample binary shards once so every model sees the EXACT same token sequences!
@@ -708,6 +741,90 @@ def main() -> None:
             print(f"    [qual_dsl_gen           | {m_label:26s}] hits={len(matched)}/{len(qual_keywords)} ({matched})")
 
         del model
+        gc.collect()
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+
+    # Optional V5 Bi-Level Meta-Curvature-TTT Checkpoint Evaluation (head-to-head on EXACT same suites!)
+    if args.meta_ckpt and Path(args.meta_ckpt).is_file():
+        m_path = Path(args.meta_ckpt)
+        meta_run_name = f"v5_{m_path.parent.name}"
+        print(f"\n>>> Loading V5 Meta-TTT checkpoint {meta_run_name} from {m_path} ...")
+        m_model, m_plast, m_cfg, m_tok, m_summ = load_meta_ckpt(m_path, device)
+        m_cfg.chunk_size = args.window_size
+        m_cfg.bf16 = bool(args.bf16 and device.type == "cuda")
+        report["models"][meta_run_name] = {
+            "arch": m_model.cfg.arch,
+            "params": m_model.num_parameters(),
+            "ckpt": str(m_path),
+            "tokenizer": m_tok.name,
+        }
+        report["meta_plasticity_summary"][meta_run_name] = m_summ
+        print(
+            f"    arch={m_model.cfg.arch} | params={m_model.num_parameters():,} | "
+            f"meta_params={m_summ['n_meta_params']} | w_W={m_summ['wilson_w']:.4f} | ρ={m_summ['anchor_retention']:.4f}"
+        )
+
+        m_dsl_ids = torch.tensor(m_tok.encode(dsl_text), dtype=torch.long)
+        m_spec_ids = torch.tensor(m_tok.encode(spec_text), dtype=torch.long)
+        m_regime_ids, m_regime_meta = build_regime_shift_stream(m_tok, window_size=args.window_size)
+        m_qual_ids = torch.tensor(m_tok.encode(qual_prompt), dtype=torch.long)
+
+        m_suites: dict[str, list[torch.Tensor]] = dict(shared_val_suites)
+        m_suites["ood_novel_dsl"] = [m_dsl_ids]
+        m_suites["ood_symbolic_spec"] = [m_spec_ids]
+
+        frz_cfg = TTTConfig(mode="frozen", param_scope="all_mixers", window_size=args.window_size, bf16=args.bf16)
+        frz_eng = CurvatureTTTEngine(m_model, frz_cfg)
+        meta_eng = MetaCurvatureTTTEngine(m_model, m_plast, m_cfg)
+
+        for suite_name, seqs in m_suites.items():
+            report["suites"].setdefault(suite_name, {})[meta_run_name] = {}
+            for m_label, eng_obj in (("frozen", frz_eng), ("meta_curvature_ttt", meta_eng)):
+                doc_outs = [eng_obj.evaluate_sequence(s, adapt_last_chunk=False) for s in seqs]
+                agg = aggregate_doc_results(doc_outs)
+                report["suites"][suite_name][meta_run_name][m_label] = agg
+                print(
+                    f"    [{suite_name:22s} | {m_label:26s}] "
+                    f"overall={agg['overall_ppl']:7.2f} | C1..N={agg['later_chunks_ppl']:7.2f} | "
+                    f"last_half={agg['last_half_ppl']:7.2f} | kΔ={agg['kappa_change_pct']:+5.1f}% | "
+                    f"norm_ret={agg['gen_rms_retention']:.3f} | lr×={agg['mean_lr_mult']:.2f} | "
+                    f"ms={agg['eval_ms_per_chunk']:.1f}+{agg['adapt_ms_per_chunk']:.1f}"
+                )
+
+        report["regime_shift"][meta_run_name] = {}
+        for m_label, eng_obj in (("frozen", frz_eng), ("meta_curvature_ttt", meta_eng)):
+            seq_res = eng_obj.evaluate_sequence(m_regime_ids, adapt_last_chunk=False)
+            ph = regime_phase_summary(seq_res, m_regime_meta)
+            report["regime_shift"][meta_run_name][m_label] = ph
+            print(
+                f"    [ood_regime_shift       | {m_label:26s}] "
+                f"CleanA={ph['phase_a_clean']['ppl']:6.2f} (κ={ph['phase_a_clean']['mean_kappa']:.4f}, lr×={ph['phase_a_clean']['mean_lr_mult']:.2f}) -> "
+                f"CorruptB={ph['phase_b_corrupt']['ppl']:7.1f} (κ={ph['phase_b_corrupt']['mean_kappa']:.4f}, lr×={ph['phase_b_corrupt']['mean_lr_mult']:.2f}, shield={ph['phase_b_corrupt']['shielded_chunks']}/2) -> "
+                f"C6={ph['phase_c_first_chunk_ppl']:5.2f} / RecovC={ph['phase_c_recovery']['ppl']:6.2f}"
+            )
+
+        report["qualitative_dsl"][meta_run_name] = {}
+        for m_label, eng_obj in (("frozen", frz_eng), ("meta_curvature_ttt", meta_eng)):
+            gen_ids, ginfo = eng_obj.adapt_prefix_and_generate(
+                m_qual_ids,
+                max_new_tokens=args.max_gen_tokens,
+                temperature=0.0,
+                eos_token_id=m_tok.special.eos_id,
+                repetition_penalty=1.08,
+            )
+            gen_text = m_tok.decode(gen_ids[0, m_qual_ids.shape[0] :].tolist())
+            matched = [kw for kw in qual_keywords if kw in gen_text]
+            report["qualitative_dsl"][meta_run_name][m_label] = {
+                "hits": len(matched),
+                "total_keywords": len(qual_keywords),
+                "matched": matched,
+                "info": ginfo,
+                "generated_text": gen_text,
+            }
+            print(f"    [qual_dsl_gen           | {m_label:26s}] hits={len(matched)}/{len(qual_keywords)} ({matched})")
+
+        del m_model, m_plast
         gc.collect()
         if device.type == "cuda":
             torch.cuda.empty_cache()

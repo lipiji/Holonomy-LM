@@ -1725,3 +1725,1066 @@ def flash_holonomy_scan(
             torch.cat([hp_s, hp_h], dim=2),
         )
     return _FactoredHolonomyTorchFn.apply(q, k, v, alpha, beta, gamma, R, H_init, chunk_size)
+
+
+# ===========================================================================
+# 3. V5 QUATERNION-DIRECT ZERO-MATRIX DUAL-FIBER KERNEL (2x less HBM, 0 R/dR!)
+# ===========================================================================
+# Applies Spin(4) = SU(2)_L x SU(2)_R directly to the 4 register rows of each
+# 4x(d_v) block via p = L(qL) @ (R_bar(qR) @ t) WITHOUT ever constructing or
+# storing the 4x4 SO(4) matrix R (or its backward gradient dR) in GPU HBM!
+# ===========================================================================
+
+def _quat_apply_rows_torch(
+    qL: torch.Tensor, qR: torch.Tensor, Ht: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Exact Spin(4) block action on (B, m_rot, r, 4, dv): returns (p = L(qL)@R_bar(qR)@Ht, m = R_bar(qR)@Ht)."""
+    a, b, c, d = [x.unsqueeze(-1) for x in qL.unbind(-1)]
+    p, q, r, s = [x.unsqueeze(-1) for x in qR.unbind(-1)]
+    t0, t1, t2, t3 = Ht.unbind(-2)
+
+    m0 = p * t0 + q * t1 + r * t2 + s * t3
+    m1 = -q * t0 + p * t1 - s * t2 + r * t3
+    m2 = -r * t0 + s * t1 + p * t2 - q * t3
+    m3 = -s * t0 - r * t1 + q * t2 + p * t3
+
+    p0 = a * m0 - b * m1 - c * m2 - d * m3
+    p1 = b * m0 + a * m1 - d * m2 + c * m3
+    p2 = c * m0 + d * m1 + a * m2 - b * m3
+    p3 = d * m0 - c * m1 + b * m2 + a * m3
+    return torch.stack([p0, p1, p2, p3], dim=-2), torch.stack([m0, m1, m2, m3], dim=-2)
+
+
+def _quat_adjoint_rows_torch(
+    qL: torch.Tensor, qR: torch.Tensor, Ht: torch.Tensor, m_mid: torch.Tensor, dp: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Exact reverse adjoint of _quat_apply_rows_torch -> (dHt, dqL, dqR)."""
+    a, b, c, d = [x.unsqueeze(-1) for x in qL.unbind(-1)]
+    p, q, r, s = [x.unsqueeze(-1) for x in qR.unbind(-1)]
+    t0, t1, t2, t3 = Ht.unbind(-2)
+    m0, m1, m2, m3 = m_mid.unbind(-2)
+    dp0, dp1, dp2, dp3 = dp.unbind(-2)
+
+    # dqL = dL / d(a, b, c, d)
+    da = (dp0 * m0 + dp1 * m1 + dp2 * m2 + dp3 * m3).sum(dim=-1)
+    db = (-dp0 * m1 + dp1 * m0 - dp2 * m3 + dp3 * m2).sum(dim=-1)
+    dc = (-dp0 * m2 + dp1 * m3 + dp2 * m0 - dp3 * m1).sum(dim=-1)
+    dd = (-dp0 * m3 - dp1 * m2 + dp2 * m1 + dp3 * m0).sum(dim=-1)
+    dqL = torch.stack([da, db, dc, dd], dim=-1)
+
+    # dm = L(qL)^T @ dp
+    dm0 = a * dp0 + b * dp1 + c * dp2 + d * dp3
+    dm1 = -b * dp0 + a * dp1 + d * dp2 - c * dp3
+    dm2 = -c * dp0 - d * dp1 + a * dp2 + b * dp3
+    dm3 = -d * dp0 + c * dp1 - b * dp2 + a * dp3
+
+    # dqR = dL / d(p, q, r, s)
+    dp_q = (dm0 * t0 + dm1 * t1 + dm2 * t2 + dm3 * t3).sum(dim=-1)
+    dq_q = (dm0 * t1 - dm1 * t0 - dm2 * t3 + dm3 * t2).sum(dim=-1)
+    dr_q = (dm0 * t2 + dm1 * t3 - dm2 * t0 - dm3 * t1).sum(dim=-1)
+    ds_q = (dm0 * t3 - dm1 * t2 + dm2 * t1 - dm3 * t0).sum(dim=-1)
+    dqR = torch.stack([dp_q, dq_q, dr_q, ds_q], dim=-1)
+
+    # dHt = R_bar(qR)^T @ dm
+    dHt0 = p * dm0 - q * dm1 - r * dm2 - s * dm3
+    dHt1 = q * dm0 + p * dm1 + s * dm2 - r * dm3
+    dHt2 = r * dm0 - s * dm1 + p * dm2 + q * dm3
+    dHt3 = s * dm0 + r * dm1 - q * dm2 + p * dm3
+    dHt = torch.stack([dHt0, dHt1, dHt2, dHt3], dim=-2)
+    return dHt, dqL, dqR
+
+
+class _FactoredHolonomyQuatTorchFn(torch.autograd.Function):
+    """Exact PyTorch Quaternion-Direct Dual-Fiber forward & O(T) chunk-checkpointed adjoint (CPU/fallback)."""
+
+    @staticmethod
+    def forward(ctx, q, k, v, alpha, beta, gamma, qL, qR, H_init, chunk_size: int):
+        B, T, m, dk = q.shape
+        dv = v.shape[-1]
+        r = dk // 4
+        orig_dtype = v.dtype
+        use_beta = beta is not None
+        m_rot = qL.shape[2] if qL is not None else 0
+        m_stat = m - m_rot
+        has_init = H_init is not None
+
+        qf, kf, vf = q.float(), k.float(), v.float()
+        af, gf = alpha.float(), gamma.float()
+        bf = beta.float() if use_beta else None
+        qLf = qL.float() if m_rot > 0 else None
+        qRf = qR.float() if m_rot > 0 else None
+
+        H = (
+            torch.zeros(B, m, dk, dv, device=q.device, dtype=torch.float32)
+            if H_init is None
+            else H_init.float().clone()
+        )
+        n_chunks = (T + chunk_size - 1) // chunk_size
+        H_ckpts = torch.empty(B, n_chunks, m, dk, dv, device=q.device, dtype=torch.float32)
+        Y = torch.empty(B, T, m, dv, device=q.device, dtype=torch.float32)
+
+        for t in range(T):
+            if (t % chunk_size) == 0:
+                H_ckpts[:, t // chunk_size] = H
+            kt, vt, qt = kf[:, t], vf[:, t], qf[:, t]
+            at = af[:, t, :, None, None]
+            gt = gf[:, t, :, None, None]
+            if use_beta:
+                bt = bf[:, t, :, None, None]
+                ut = torch.einsum("bmk,bmkv->bmv", kt, H)
+                Ht = H - bt * (kt.unsqueeze(-1) * ut.unsqueeze(-2))
+            else:
+                Ht = H
+
+            if m_rot > 0:
+                if m_stat > 0:
+                    H_rot_s = at[:, :m_stat] * Ht[:, :m_stat]
+                    p_h, _ = _quat_apply_rows_torch(
+                        qLf[:, t], qRf[:, t], Ht[:, m_stat:].view(B, m_rot, r, 4, dv)
+                    )
+                    H_rot_h = at[:, m_stat:] * p_h.view(B, m_rot, dk, dv)
+                    H_rot = torch.cat([H_rot_s, H_rot_h], dim=1)
+                else:
+                    p_h, _ = _quat_apply_rows_torch(qLf[:, t], qRf[:, t], Ht.view(B, m, r, 4, dv))
+                    H_rot = at * p_h.view(B, m, dk, dv)
+            else:
+                H_rot = at * Ht
+
+            H = H_rot + gt * (kt.unsqueeze(-1) * vt.unsqueeze(-2))
+            Y[:, t] = torch.einsum("bmk,bmkv->bmv", qt, H)
+
+        H_ckpts_s = H_ckpts.to(orig_dtype)
+        ctx.save_for_backward(
+            q, k, v, alpha,
+            beta if use_beta else q.new_empty(0),
+            gamma,
+            qL if m_rot > 0 else q.new_empty(0),
+            qR if m_rot > 0 else q.new_empty(0),
+            H_ckpts_s,
+        )
+        ctx.meta = (chunk_size, use_beta, m_stat, m_rot, has_init, orig_dtype)
+        return Y.to(orig_dtype), H.to(orig_dtype), H_ckpts_s
+
+    @staticmethod
+    def backward(ctx, dY_out, dH_final, dH_prev):
+        q, k, v, alpha, beta, gamma, qL, qR, H_ckpts_s = ctx.saved_tensors
+        chunk_size, use_beta, m_stat, m_rot, has_init, orig_dtype = ctx.meta
+        B, T, m, dk = q.shape
+        dv = v.shape[-1]
+        r = dk // 4
+        n_chunks = H_ckpts_s.shape[1]
+
+        qf, kf, vf = q.float(), k.float(), v.float()
+        af, gf = alpha.float(), gamma.float()
+        bf = beta.float() if use_beta else None
+        qLf = qL.float() if m_rot > 0 else None
+        qRf = qR.float() if m_rot > 0 else None
+        dYf = dY_out.float()
+
+        dq = torch.empty_like(qf)
+        dk_g = torch.empty_like(kf)
+        dv_g = torch.empty_like(vf)
+        da = torch.empty_like(af)
+        dg = torch.empty_like(gf)
+        db = torch.empty_like(af) if use_beta else None
+        dqL = torch.empty_like(qLf) if m_rot > 0 else None
+        dqR = torch.empty_like(qRf) if m_rot > 0 else None
+
+        dH = (
+            torch.zeros(B, m, dk, dv, device=q.device, dtype=torch.float32)
+            if dH_final is None
+            else dH_final.float().clone()
+        )
+
+        for c in range(n_chunks - 1, -1, -1):
+            t0 = c * chunk_size
+            t1 = min(T, t0 + chunk_size)
+            clen = t1 - t0
+            H_cur = H_ckpts_s[:, c].float()
+            H_hist = [None] * clen
+            for lt in range(clen):
+                t = t0 + lt
+                H_hist[lt] = H_cur
+                kt, vt = kf[:, t], vf[:, t]
+                at = af[:, t, :, None, None]
+                gt = gf[:, t, :, None, None]
+                if use_beta:
+                    bt = bf[:, t, :, None, None]
+                    ut = torch.einsum("bmk,bmkv->bmv", kt, H_cur)
+                    Ht = H_cur - bt * (kt.unsqueeze(-1) * ut.unsqueeze(-2))
+                else:
+                    Ht = H_cur
+                if m_rot > 0:
+                    if m_stat > 0:
+                        Hs = at[:, :m_stat] * Ht[:, :m_stat]
+                        ph, _ = _quat_apply_rows_torch(qLf[:, t], qRf[:, t], Ht[:, m_stat:].view(B, m_rot, r, 4, dv))
+                        H_rot = torch.cat([Hs, at[:, m_stat:] * ph.view(B, m_rot, dk, dv)], dim=1)
+                    else:
+                        ph, _ = _quat_apply_rows_torch(qLf[:, t], qRf[:, t], Ht.view(B, m, r, 4, dv))
+                        H_rot = at * ph.view(B, m, dk, dv)
+                else:
+                    H_rot = at * Ht
+                H_cur = H_rot + gt * (kt.unsqueeze(-1) * vt.unsqueeze(-2))
+
+            for lt in range(clen - 1, -1, -1):
+                t = t0 + lt
+                Hp = H_hist[lt]
+                kt, vt, qt, dyt = kf[:, t], vf[:, t], qf[:, t], dYf[:, t]
+                at = af[:, t, :, None, None]
+                gt = gf[:, t, :, None, None]
+
+                if use_beta:
+                    bt = bf[:, t, :, None, None]
+                    ut = torch.einsum("bmk,bmkv->bmv", kt, Hp)
+                    Ht = Hp - bt * (kt.unsqueeze(-1) * ut.unsqueeze(-2))
+                else:
+                    ut = None
+                    Ht = Hp
+
+                if m_rot > 0:
+                    Ht_rot = Ht[:, m_stat:] if m_stat > 0 else Ht
+                    p_h, m_mid = _quat_apply_rows_torch(qLf[:, t], qRf[:, t], Ht_rot.view(B, m_rot, r, 4, dv))
+                    p_full = (
+                        torch.cat([Ht[:, :m_stat], p_h.view(B, m_rot, dk, dv)], dim=1)
+                        if m_stat > 0
+                        else p_h.view(B, m, dk, dv)
+                    )
+                else:
+                    m_mid = None
+                    p_full = Ht
+
+                H_t = at * p_full + gt * (kt.unsqueeze(-1) * vt.unsqueeze(-2))
+                dq[:, t] = torch.einsum("bmkv,bmv->bmk", H_t, dyt)
+                dH = dH + qt.unsqueeze(-1) * dyt.unsqueeze(-2)
+
+                dHv = torch.einsum("bmkv,bmv->bmk", dH, vt)
+                dHk = torch.einsum("bmkv,bmk->bmv", dH, kt)
+                dg[:, t] = (kt * dHv).sum(dim=-1)
+                dv_g[:, t] = gf[:, t].unsqueeze(-1) * dHk
+                dk_t = gf[:, t].unsqueeze(-1) * dHv
+
+                da[:, t] = (dH * p_full).sum(dim=(-1, -2))
+                dp_full = at * dH
+
+                if m_rot > 0:
+                    dp_rot = (dp_full[:, m_stat:] if m_stat > 0 else dp_full).view(B, m_rot, r, 4, dv)
+                    Ht_rot_v = (Ht[:, m_stat:] if m_stat > 0 else Ht).view(B, m_rot, r, 4, dv)
+                    dHt_rot, dqL_t, dqR_t = _quat_adjoint_rows_torch(qLf[:, t], qRf[:, t], Ht_rot_v, m_mid, dp_rot)
+                    dqL[:, t] = dqL_t
+                    dqR[:, t] = dqR_t
+                    dHt = (
+                        torch.cat([dp_full[:, :m_stat], dHt_rot.view(B, m_rot, dk, dv)], dim=1)
+                        if m_stat > 0
+                        else dHt_rot.view(B, m, dk, dv)
+                    )
+                else:
+                    dHt = dp_full
+
+                if use_beta:
+                    zt = torch.einsum("bmkv,bmk->bmv", dHt, kt)
+                    db[:, t] = -(zt * ut).sum(dim=-1)
+                    dk_t = dk_t - bf[:, t].unsqueeze(-1) * (
+                        torch.einsum("bmkv,bmv->bmk", dHt, ut) + torch.einsum("bmkv,bmv->bmk", Hp, zt)
+                    )
+                    dH = dHt - bf[:, t, :, None, None] * (kt.unsqueeze(-1) * zt.unsqueeze(-2))
+                else:
+                    dH = dHt
+                dk_g[:, t] = dk_t
+
+            if dH_prev is not None:
+                dH = dH + dH_prev[:, c].float()
+
+        return (
+            dq.to(orig_dtype),
+            dk_g.to(orig_dtype),
+            dv_g.to(orig_dtype),
+            da.to(orig_dtype),
+            db.to(orig_dtype) if use_beta else None,
+            dg.to(orig_dtype),
+            dqL.to(orig_dtype) if m_rot > 0 else None,
+            dqR.to(orig_dtype) if m_rot > 0 else None,
+            dH.to(orig_dtype) if has_init else None,
+            None,
+        )
+
+
+if _HAS_TRITON:
+
+    @triton.jit
+    def _triton_dualfiber_quat_fwd_kernel(
+        Q_ptr, K_ptr, V_ptr, A_ptr, BETA_ptr, G_ptr, QL_ptr, QR_ptr,
+        H0_ptr, Y_ptr, HF_ptr, HCKPT_ptr,
+        T,
+        M_HEADS: tl.constexpr,
+        M_STAT: tl.constexpr,
+        M_ROT: tl.constexpr,
+        DK: tl.constexpr,
+        R_BLOCKS: tl.constexpr,
+        DV: tl.constexpr,
+        DV_PAD: tl.constexpr,
+        CHUNK: tl.constexpr,
+        N_CHUNKS: tl.constexpr,
+        USE_BETA: tl.constexpr,
+        HAS_INIT: tl.constexpr,
+    ):
+        """V5 Quaternion-Direct Single-Launch Dual-Fiber Forward Kernel:
+        Loads 8 quaternion floats (qL, qR) instead of 16 matrix floats (2x less HBM traffic, ZERO R tensor!).
+        Supports BOTH Dual-Fiber (0 < M_STAT < M_HEADS) AND Full-O(dk) (M_STAT == 0)!
+        """
+        pid = tl.program_id(0)
+        b_idx = pid // M_HEADS
+        h_idx = pid % M_HEADS
+        is_rot = h_idx >= M_STAT
+        r_pid = b_idx * M_ROT + tl.maximum(0, h_idx - M_STAT)
+
+        offs_b = tl.arange(0, R_BLOCKS)
+        offs_v = tl.arange(0, DV_PAD)
+        v_mask = offs_v < DV
+        bv_mask = v_mask[None, :]
+
+        row0_off = (offs_b[:, None] * 4 + 0) * DV + offs_v[None, :]
+        row1_off = (offs_b[:, None] * 4 + 1) * DV + offs_v[None, :]
+        row2_off = (offs_b[:, None] * 4 + 2) * DV + offs_v[None, :]
+        row3_off = (offs_b[:, None] * 4 + 3) * DV + offs_v[None, :]
+
+        if HAS_INIT:
+            hb = H0_ptr + pid * DK * DV
+            H0 = tl.load(hb + row0_off, mask=bv_mask, other=0.0).to(tl.float32)
+            H1 = tl.load(hb + row1_off, mask=bv_mask, other=0.0).to(tl.float32)
+            H2 = tl.load(hb + row2_off, mask=bv_mask, other=0.0).to(tl.float32)
+            H3 = tl.load(hb + row3_off, mask=bv_mask, other=0.0).to(tl.float32)
+        else:
+            H0 = tl.zeros((R_BLOCKS, DV_PAD), dtype=tl.float32)
+            H1 = tl.zeros((R_BLOCKS, DV_PAD), dtype=tl.float32)
+            H2 = tl.zeros((R_BLOCKS, DV_PAD), dtype=tl.float32)
+            H3 = tl.zeros((R_BLOCKS, DV_PAD), dtype=tl.float32)
+
+        qk_base = pid * T * DK
+        v_base = pid * T * DV
+        s_base = pid * T
+        q_base = r_pid * T * R_BLOCKS * 4
+        ckpt_base = pid * N_CHUNKS * DK * DV
+
+        if is_rot:
+            for t in range(T):
+                if (t % CHUNK) == 0:
+                    c_idx = t // CHUNK
+                    cp = HCKPT_ptr + ckpt_base + c_idx * DK * DV
+                    tl.store(cp + row0_off, H0, mask=bv_mask)
+                    tl.store(cp + row1_off, H1, mask=bv_mask)
+                    tl.store(cp + row2_off, H2, mask=bv_mask)
+                    tl.store(cp + row3_off, H3, mask=bv_mask)
+
+                qp = Q_ptr + qk_base + t * DK + offs_b * 4
+                kp = K_ptr + qk_base + t * DK + offs_b * 4
+                q0 = tl.load(qp + 0).to(tl.float32)
+                q1 = tl.load(qp + 1).to(tl.float32)
+                q2 = tl.load(qp + 2).to(tl.float32)
+                q3 = tl.load(qp + 3).to(tl.float32)
+                k0 = tl.load(kp + 0).to(tl.float32)
+                k1 = tl.load(kp + 1).to(tl.float32)
+                k2 = tl.load(kp + 2).to(tl.float32)
+                k3 = tl.load(kp + 3).to(tl.float32)
+                vt = tl.load(V_ptr + v_base + t * DV + offs_v, mask=v_mask, other=0.0).to(tl.float32)
+                at = tl.load(A_ptr + s_base + t).to(tl.float32)
+                gt = tl.load(G_ptr + s_base + t).to(tl.float32)
+
+                if USE_BETA:
+                    bt = tl.load(BETA_ptr + s_base + t).to(tl.float32)
+                    u = tl.sum(H0 * k0[:, None] + H1 * k1[:, None] + H2 * k2[:, None] + H3 * k3[:, None], axis=0)
+                    bu = bt * u[None, :]
+                    t0 = H0 - k0[:, None] * bu
+                    t1 = H1 - k1[:, None] * bu
+                    t2 = H2 - k2[:, None] * bu
+                    t3 = H3 - k3[:, None] * bu
+                else:
+                    t0 = H0
+                    t1 = H1
+                    t2 = H2
+                    t3 = H3
+
+                # Load ONLY 8 quaternion floats (qL = (a,b,c,d), qR = (p,q,r,s))!
+                qlp = QL_ptr + q_base + t * R_BLOCKS * 4 + offs_b * 4
+                qrp = QR_ptr + q_base + t * R_BLOCKS * 4 + offs_b * 4
+                qa = tl.load(qlp + 0).to(tl.float32)[:, None]
+                qb = tl.load(qlp + 1).to(tl.float32)[:, None]
+                qc = tl.load(qlp + 2).to(tl.float32)[:, None]
+                qd = tl.load(qlp + 3).to(tl.float32)[:, None]
+                qp_r = tl.load(qrp + 0).to(tl.float32)[:, None]
+                qq_r = tl.load(qrp + 1).to(tl.float32)[:, None]
+                qr_r = tl.load(qrp + 2).to(tl.float32)[:, None]
+                qs_r = tl.load(qrp + 3).to(tl.float32)[:, None]
+
+                # Step 1: m = R_bar(qR) @ t
+                m0 = qp_r * t0 + qq_r * t1 + qr_r * t2 + qs_r * t3
+                m1 = -qq_r * t0 + qp_r * t1 - qs_r * t2 + qr_r * t3
+                m2 = -qr_r * t0 + qs_r * t1 + qp_r * t2 - qq_r * t3
+                m3 = -qs_r * t0 - qr_r * t1 + qq_r * t2 + qp_r * t3
+
+                # Step 2: p = L(qL) @ m
+                p0 = qa * m0 - qb * m1 - qc * m2 - qd * m3
+                p1 = qb * m0 + qa * m1 - qd * m2 + qc * m3
+                p2 = qc * m0 + qd * m1 + qa * m2 - qb * m3
+                p3 = qd * m0 - qc * m1 + qb * m2 + qa * m3
+
+                gv = gt * vt[None, :]
+                H0 = at * p0 + k0[:, None] * gv
+                H1 = at * p1 + k1[:, None] * gv
+                H2 = at * p2 + k2[:, None] * gv
+                H3 = at * p3 + k3[:, None] * gv
+
+                yt = tl.sum(H0 * q0[:, None] + H1 * q1[:, None] + H2 * q2[:, None] + H3 * q3[:, None], axis=0)
+                tl.store(Y_ptr + v_base + t * DV + offs_v, yt, mask=v_mask)
+        else:
+            for t in range(T):
+                if (t % CHUNK) == 0:
+                    c_idx = t // CHUNK
+                    cp = HCKPT_ptr + ckpt_base + c_idx * DK * DV
+                    tl.store(cp + row0_off, H0, mask=bv_mask)
+                    tl.store(cp + row1_off, H1, mask=bv_mask)
+                    tl.store(cp + row2_off, H2, mask=bv_mask)
+                    tl.store(cp + row3_off, H3, mask=bv_mask)
+
+                qp = Q_ptr + qk_base + t * DK + offs_b * 4
+                kp = K_ptr + qk_base + t * DK + offs_b * 4
+                q0 = tl.load(qp + 0).to(tl.float32)
+                q1 = tl.load(qp + 1).to(tl.float32)
+                q2 = tl.load(qp + 2).to(tl.float32)
+                q3 = tl.load(qp + 3).to(tl.float32)
+                k0 = tl.load(kp + 0).to(tl.float32)
+                k1 = tl.load(kp + 1).to(tl.float32)
+                k2 = tl.load(kp + 2).to(tl.float32)
+                k3 = tl.load(kp + 3).to(tl.float32)
+                vt = tl.load(V_ptr + v_base + t * DV + offs_v, mask=v_mask, other=0.0).to(tl.float32)
+                at = tl.load(A_ptr + s_base + t).to(tl.float32)
+                gt = tl.load(G_ptr + s_base + t).to(tl.float32)
+
+                if USE_BETA:
+                    bt = tl.load(BETA_ptr + s_base + t).to(tl.float32)
+                    u = tl.sum(H0 * k0[:, None] + H1 * k1[:, None] + H2 * k2[:, None] + H3 * k3[:, None], axis=0)
+                    bu = bt * u[None, :]
+                    t0 = H0 - k0[:, None] * bu
+                    t1 = H1 - k1[:, None] * bu
+                    t2 = H2 - k2[:, None] * bu
+                    t3 = H3 - k3[:, None] * bu
+                else:
+                    t0 = H0
+                    t1 = H1
+                    t2 = H2
+                    t3 = H3
+
+                gv = gt * vt[None, :]
+                H0 = at * t0 + k0[:, None] * gv
+                H1 = at * t1 + k1[:, None] * gv
+                H2 = at * t2 + k2[:, None] * gv
+                H3 = at * t3 + k3[:, None] * gv
+
+                yt = tl.sum(H0 * q0[:, None] + H1 * q1[:, None] + H2 * q2[:, None] + H3 * q3[:, None], axis=0)
+                tl.store(Y_ptr + v_base + t * DV + offs_v, yt, mask=v_mask)
+
+        hf = HF_ptr + pid * DK * DV
+        tl.store(hf + row0_off, H0, mask=bv_mask)
+        tl.store(hf + row1_off, H1, mask=bv_mask)
+        tl.store(hf + row2_off, H2, mask=bv_mask)
+        tl.store(hf + row3_off, H3, mask=bv_mask)
+
+    @triton.jit
+    def _triton_dualfiber_quat_bwd_kernel(
+        Q_ptr, K_ptr, V_ptr, A_ptr, BETA_ptr, G_ptr, QL_ptr, QR_ptr,
+        HCKPT_ptr, HBUF_ptr, DY_ptr, DHF_ptr, DHPREV_ptr,
+        DQ_ptr, DK_ptr, DV_ptr, DA_ptr, DBETA_ptr, DG_ptr, DQL_ptr, DQR_ptr, DH0_ptr,
+        T,
+        M_HEADS: tl.constexpr,
+        M_STAT: tl.constexpr,
+        M_ROT: tl.constexpr,
+        DK: tl.constexpr,
+        R_BLOCKS: tl.constexpr,
+        DV: tl.constexpr,
+        DV_PAD: tl.constexpr,
+        CHUNK: tl.constexpr,
+        N_CHUNKS: tl.constexpr,
+        USE_BETA: tl.constexpr,
+        HAS_INIT: tl.constexpr,
+        HAS_DHF: tl.constexpr,
+        HAS_DHPREV: tl.constexpr,
+    ):
+        """V5 Quaternion-Direct Single-Launch Dual-Fiber Exact O(T) Reverse-Adjoint Backward Kernel!"""
+        pid = tl.program_id(0)
+        b_idx = pid // M_HEADS
+        h_idx = pid % M_HEADS
+        is_rot = h_idx >= M_STAT
+        r_pid = b_idx * M_ROT + tl.maximum(0, h_idx - M_STAT)
+
+        offs_b = tl.arange(0, R_BLOCKS)
+        offs_v = tl.arange(0, DV_PAD)
+        v_mask = offs_v < DV
+        bv_mask = v_mask[None, :]
+
+        row0_off = (offs_b[:, None] * 4 + 0) * DV + offs_v[None, :]
+        row1_off = (offs_b[:, None] * 4 + 1) * DV + offs_v[None, :]
+        row2_off = (offs_b[:, None] * 4 + 2) * DV + offs_v[None, :]
+        row3_off = (offs_b[:, None] * 4 + 3) * DV + offs_v[None, :]
+
+        qk_base = pid * T * DK
+        v_base = pid * T * DV
+        s_base = pid * T
+        q_base = r_pid * T * R_BLOCKS * 4
+        ckpt_base = pid * N_CHUNKS * DK * DV
+        buf_base = pid * CHUNK * DK * DV
+
+        if HAS_DHF:
+            dhp = DHF_ptr + pid * DK * DV
+            dH0 = tl.load(dhp + row0_off, mask=bv_mask, other=0.0).to(tl.float32)
+            dH1 = tl.load(dhp + row1_off, mask=bv_mask, other=0.0).to(tl.float32)
+            dH2 = tl.load(dhp + row2_off, mask=bv_mask, other=0.0).to(tl.float32)
+            dH3 = tl.load(dhp + row3_off, mask=bv_mask, other=0.0).to(tl.float32)
+        else:
+            dH0 = tl.zeros((R_BLOCKS, DV_PAD), dtype=tl.float32)
+            dH1 = tl.zeros((R_BLOCKS, DV_PAD), dtype=tl.float32)
+            dH2 = tl.zeros((R_BLOCKS, DV_PAD), dtype=tl.float32)
+            dH3 = tl.zeros((R_BLOCKS, DV_PAD), dtype=tl.float32)
+
+        if is_rot:
+            for rev_c in range(N_CHUNKS):
+                c = N_CHUNKS - 1 - rev_c
+                t0 = c * CHUNK
+                t1 = tl.minimum(T, t0 + CHUNK)
+                clen = t1 - t0
+
+                cp = HCKPT_ptr + ckpt_base + c * DK * DV
+                Hc0 = tl.load(cp + row0_off, mask=bv_mask, other=0.0).to(tl.float32)
+                Hc1 = tl.load(cp + row1_off, mask=bv_mask, other=0.0).to(tl.float32)
+                Hc2 = tl.load(cp + row2_off, mask=bv_mask, other=0.0).to(tl.float32)
+                Hc3 = tl.load(cp + row3_off, mask=bv_mask, other=0.0).to(tl.float32)
+
+                for lt in range(CHUNK):
+                    if lt < clen:
+                        t = t0 + lt
+                        bp = HBUF_ptr + buf_base + lt * DK * DV
+                        tl.store(bp + row0_off, Hc0, mask=bv_mask)
+                        tl.store(bp + row1_off, Hc1, mask=bv_mask)
+                        tl.store(bp + row2_off, Hc2, mask=bv_mask)
+                        tl.store(bp + row3_off, Hc3, mask=bv_mask)
+
+                        kp = K_ptr + qk_base + t * DK + offs_b * 4
+                        k0 = tl.load(kp + 0).to(tl.float32)
+                        k1 = tl.load(kp + 1).to(tl.float32)
+                        k2 = tl.load(kp + 2).to(tl.float32)
+                        k3 = tl.load(kp + 3).to(tl.float32)
+                        vt = tl.load(V_ptr + v_base + t * DV + offs_v, mask=v_mask, other=0.0).to(tl.float32)
+                        at = tl.load(A_ptr + s_base + t).to(tl.float32)
+                        gt = tl.load(G_ptr + s_base + t).to(tl.float32)
+
+                        if USE_BETA:
+                            bt = tl.load(BETA_ptr + s_base + t).to(tl.float32)
+                            u = tl.sum(Hc0 * k0[:, None] + Hc1 * k1[:, None] + Hc2 * k2[:, None] + Hc3 * k3[:, None], axis=0)
+                            bu = bt * u[None, :]
+                            Ht0 = Hc0 - k0[:, None] * bu
+                            Ht1 = Hc1 - k1[:, None] * bu
+                            Ht2 = Hc2 - k2[:, None] * bu
+                            Ht3 = Hc3 - k3[:, None] * bu
+                        else:
+                            Ht0 = Hc0
+                            Ht1 = Hc1
+                            Ht2 = Hc2
+                            Ht3 = Hc3
+
+                        qlp = QL_ptr + q_base + t * R_BLOCKS * 4 + offs_b * 4
+                        qrp = QR_ptr + q_base + t * R_BLOCKS * 4 + offs_b * 4
+                        qa = tl.load(qlp + 0).to(tl.float32)[:, None]
+                        qb = tl.load(qlp + 1).to(tl.float32)[:, None]
+                        qc = tl.load(qlp + 2).to(tl.float32)[:, None]
+                        qd = tl.load(qlp + 3).to(tl.float32)[:, None]
+                        qp_r = tl.load(qrp + 0).to(tl.float32)[:, None]
+                        qq_r = tl.load(qrp + 1).to(tl.float32)[:, None]
+                        qr_r = tl.load(qrp + 2).to(tl.float32)[:, None]
+                        qs_r = tl.load(qrp + 3).to(tl.float32)[:, None]
+
+                        m0 = qp_r * Ht0 + qq_r * Ht1 + qr_r * Ht2 + qs_r * Ht3
+                        m1 = -qq_r * Ht0 + qp_r * Ht1 - qs_r * Ht2 + qr_r * Ht3
+                        m2 = -qr_r * Ht0 + qs_r * Ht1 + qp_r * Ht2 - qq_r * Ht3
+                        m3 = -qs_r * Ht0 - qr_r * Ht1 + qq_r * Ht2 + qp_r * Ht3
+
+                        p0 = qa * m0 - qb * m1 - qc * m2 - qd * m3
+                        p1 = qb * m0 + qa * m1 - qd * m2 + qc * m3
+                        p2 = qc * m0 + qd * m1 + qa * m2 - qb * m3
+                        p3 = qd * m0 - qc * m1 + qb * m2 + qa * m3
+
+                        gv = gt * vt[None, :]
+                        Hc0 = at * p0 + k0[:, None] * gv
+                        Hc1 = at * p1 + k1[:, None] * gv
+                        Hc2 = at * p2 + k2[:, None] * gv
+                        Hc3 = at * p3 + k3[:, None] * gv
+
+                for rev_lt in range(CHUNK):
+                    lt = CHUNK - 1 - rev_lt
+                    if lt < clen:
+                        t = t0 + lt
+                        bp = HBUF_ptr + buf_base + lt * DK * DV
+                        Hp0 = tl.load(bp + row0_off, mask=bv_mask, other=0.0).to(tl.float32)
+                        Hp1 = tl.load(bp + row1_off, mask=bv_mask, other=0.0).to(tl.float32)
+                        Hp2 = tl.load(bp + row2_off, mask=bv_mask, other=0.0).to(tl.float32)
+                        Hp3 = tl.load(bp + row3_off, mask=bv_mask, other=0.0).to(tl.float32)
+
+                        qp = Q_ptr + qk_base + t * DK + offs_b * 4
+                        kp = K_ptr + qk_base + t * DK + offs_b * 4
+                        q0 = tl.load(qp + 0).to(tl.float32)
+                        q1 = tl.load(qp + 1).to(tl.float32)
+                        q2 = tl.load(qp + 2).to(tl.float32)
+                        q3 = tl.load(qp + 3).to(tl.float32)
+                        k0 = tl.load(kp + 0).to(tl.float32)
+                        k1 = tl.load(kp + 1).to(tl.float32)
+                        k2 = tl.load(kp + 2).to(tl.float32)
+                        k3 = tl.load(kp + 3).to(tl.float32)
+                        vt = tl.load(V_ptr + v_base + t * DV + offs_v, mask=v_mask, other=0.0).to(tl.float32)
+                        at = tl.load(A_ptr + s_base + t).to(tl.float32)
+                        gt = tl.load(G_ptr + s_base + t).to(tl.float32)
+                        dyt = tl.load(DY_ptr + v_base + t * DV + offs_v, mask=v_mask, other=0.0).to(tl.float32)
+
+                        if USE_BETA:
+                            bt = tl.load(BETA_ptr + s_base + t).to(tl.float32)
+                            ut = tl.sum(Hp0 * k0[:, None] + Hp1 * k1[:, None] + Hp2 * k2[:, None] + Hp3 * k3[:, None], axis=0)
+                            bu = bt * ut[None, :]
+                            Ht0 = Hp0 - k0[:, None] * bu
+                            Ht1 = Hp1 - k1[:, None] * bu
+                            Ht2 = Hp2 - k2[:, None] * bu
+                            Ht3 = Hp3 - k3[:, None] * bu
+                        else:
+                            bt = 0.0
+                            ut = tl.zeros((DV_PAD,), dtype=tl.float32)
+                            Ht0 = Hp0
+                            Ht1 = Hp1
+                            Ht2 = Hp2
+                            Ht3 = Hp3
+
+                        qlp = QL_ptr + q_base + t * R_BLOCKS * 4 + offs_b * 4
+                        qrp = QR_ptr + q_base + t * R_BLOCKS * 4 + offs_b * 4
+                        qa = tl.load(qlp + 0).to(tl.float32)[:, None]
+                        qb = tl.load(qlp + 1).to(tl.float32)[:, None]
+                        qc = tl.load(qlp + 2).to(tl.float32)[:, None]
+                        qd = tl.load(qlp + 3).to(tl.float32)[:, None]
+                        qp_r = tl.load(qrp + 0).to(tl.float32)[:, None]
+                        qq_r = tl.load(qrp + 1).to(tl.float32)[:, None]
+                        qr_r = tl.load(qrp + 2).to(tl.float32)[:, None]
+                        qs_r = tl.load(qrp + 3).to(tl.float32)[:, None]
+
+                        m0 = qp_r * Ht0 + qq_r * Ht1 + qr_r * Ht2 + qs_r * Ht3
+                        m1 = -qq_r * Ht0 + qp_r * Ht1 - qs_r * Ht2 + qr_r * Ht3
+                        m2 = -qr_r * Ht0 + qs_r * Ht1 + qp_r * Ht2 - qq_r * Ht3
+                        m3 = -qs_r * Ht0 - qr_r * Ht1 + qq_r * Ht2 + qp_r * Ht3
+
+                        p0 = qa * m0 - qb * m1 - qc * m2 - qd * m3
+                        p1 = qb * m0 + qa * m1 - qd * m2 + qc * m3
+                        p2 = qc * m0 + qd * m1 + qa * m2 - qb * m3
+                        p3 = qd * m0 - qc * m1 + qb * m2 + qa * m3
+
+                        gv = gt * vt[None, :]
+                        H0_t = at * p0 + k0[:, None] * gv
+                        H1_t = at * p1 + k1[:, None] * gv
+                        H2_t = at * p2 + k2[:, None] * gv
+                        H3_t = at * p3 + k3[:, None] * gv
+
+                        dqp = DQ_ptr + qk_base + t * DK + offs_b * 4
+                        tl.store(dqp + 0, tl.sum(H0_t * dyt[None, :], axis=1))
+                        tl.store(dqp + 1, tl.sum(H1_t * dyt[None, :], axis=1))
+                        tl.store(dqp + 2, tl.sum(H2_t * dyt[None, :], axis=1))
+                        tl.store(dqp + 3, tl.sum(H3_t * dyt[None, :], axis=1))
+
+                        dH0 = dH0 + q0[:, None] * dyt[None, :]
+                        dH1 = dH1 + q1[:, None] * dyt[None, :]
+                        dH2 = dH2 + q2[:, None] * dyt[None, :]
+                        dH3 = dH3 + q3[:, None] * dyt[None, :]
+
+                        dHv0 = tl.sum(dH0 * vt[None, :], axis=1)
+                        dHv1 = tl.sum(dH1 * vt[None, :], axis=1)
+                        dHv2 = tl.sum(dH2 * vt[None, :], axis=1)
+                        dHv3 = tl.sum(dH3 * vt[None, :], axis=1)
+                        dHk = tl.sum(dH0 * k0[:, None] + dH1 * k1[:, None] + dH2 * k2[:, None] + dH3 * k3[:, None], axis=0)
+                        dgt = tl.sum(k0 * dHv0 + k1 * dHv1 + k2 * dHv2 + k3 * dHv3, axis=0)
+                        tl.store(DG_ptr + s_base + t, dgt)
+                        tl.store(DV_ptr + v_base + t * DV + offs_v, gt * dHk, mask=v_mask)
+                        dk0 = gt * dHv0
+                        dk1 = gt * dHv1
+                        dk2 = gt * dHv2
+                        dk3 = gt * dHv3
+
+                        dat = tl.sum(tl.sum(dH0 * p0 + dH1 * p1 + dH2 * p2 + dH3 * p3, axis=1), axis=0)
+                        tl.store(DA_ptr + s_base + t, dat)
+
+                        dp0 = at * dH0
+                        dp1 = at * dH1
+                        dp2 = at * dH2
+                        dp3 = at * dH3
+
+                        # Exact dqL (ONLY 4 sums instead of 16 dR reductions -> 2x faster backward!)
+                        dqlp = DQL_ptr + q_base + t * R_BLOCKS * 4 + offs_b * 4
+                        tl.store(dqlp + 0, tl.sum(dp0 * m0 + dp1 * m1 + dp2 * m2 + dp3 * m3, axis=1))
+                        tl.store(dqlp + 1, tl.sum(-dp0 * m1 + dp1 * m0 - dp2 * m3 + dp3 * m2, axis=1))
+                        tl.store(dqlp + 2, tl.sum(-dp0 * m2 + dp1 * m3 + dp2 * m0 - dp3 * m1, axis=1))
+                        tl.store(dqlp + 3, tl.sum(-dp0 * m3 - dp1 * m2 + dp2 * m1 + dp3 * m0, axis=1))
+
+                        # dm = L(qL)^T @ dp
+                        dm0 = qa * dp0 + qb * dp1 + qc * dp2 + qd * dp3
+                        dm1 = -qb * dp0 + qa * dp1 + qd * dp2 - qc * dp3
+                        dm2 = -qc * dp0 - qd * dp1 + qa * dp2 + qb * dp3
+                        dm3 = -qd * dp0 + qc * dp1 - qb * dp2 + qa * dp3
+
+                        # Exact dqR (4 sums!)
+                        dqrp = DQR_ptr + q_base + t * R_BLOCKS * 4 + offs_b * 4
+                        tl.store(dqrp + 0, tl.sum(dm0 * Ht0 + dm1 * Ht1 + dm2 * Ht2 + dm3 * Ht3, axis=1))
+                        tl.store(dqrp + 1, tl.sum(dm0 * Ht1 - dm1 * Ht0 - dm2 * Ht3 + dm3 * Ht2, axis=1))
+                        tl.store(dqrp + 2, tl.sum(dm0 * Ht2 + dm1 * Ht3 - dm2 * Ht0 - dm3 * Ht1, axis=1))
+                        tl.store(dqrp + 3, tl.sum(dm0 * Ht3 - dm1 * Ht2 + dm2 * Ht1 - dm3 * Ht0, axis=1))
+
+                        # dHt = R_bar(qR)^T @ dm
+                        dHt0 = qp_r * dm0 - qq_r * dm1 - qr_r * dm2 - qs_r * dm3
+                        dHt1 = qq_r * dm0 + qp_r * dm1 + qs_r * dm2 - qr_r * dm3
+                        dHt2 = qr_r * dm0 - qs_r * dm1 + qp_r * dm2 + qq_r * dm3
+                        dHt3 = qs_r * dm0 + qr_r * dm1 - qq_r * dm2 + qp_r * dm3
+
+                        if USE_BETA:
+                            zt = tl.sum(dHt0 * k0[:, None] + dHt1 * k1[:, None] + dHt2 * k2[:, None] + dHt3 * k3[:, None], axis=0)
+                            dbt = -tl.sum(zt * ut, axis=0)
+                            tl.store(DBETA_ptr + s_base + t, dbt)
+                            dk0 = dk0 - bt * (tl.sum(dHt0 * ut[None, :], axis=1) + tl.sum(Hp0 * zt[None, :], axis=1))
+                            dk1 = dk1 - bt * (tl.sum(dHt1 * ut[None, :], axis=1) + tl.sum(Hp1 * zt[None, :], axis=1))
+                            dk2 = dk2 - bt * (tl.sum(dHt2 * ut[None, :], axis=1) + tl.sum(Hp2 * zt[None, :], axis=1))
+                            dk3 = dk3 - bt * (tl.sum(dHt3 * ut[None, :], axis=1) + tl.sum(Hp3 * zt[None, :], axis=1))
+                            bz = bt * zt[None, :]
+                            dH0 = dHt0 - k0[:, None] * bz
+                            dH1 = dHt1 - k1[:, None] * bz
+                            dH2 = dHt2 - k2[:, None] * bz
+                            dH3 = dHt3 - k3[:, None] * bz
+                        else:
+                            dH0 = dHt0
+                            dH1 = dHt1
+                            dH2 = dHt2
+                            dH3 = dHt3
+
+                        dkp = DK_ptr + qk_base + t * DK + offs_b * 4
+                        tl.store(dkp + 0, dk0)
+                        tl.store(dkp + 1, dk1)
+                        tl.store(dkp + 2, dk2)
+                        tl.store(dkp + 3, dk3)
+
+                if HAS_DHPREV:
+                    dp = DHPREV_ptr + ckpt_base + c * DK * DV
+                    dH0 = dH0 + tl.load(dp + row0_off, mask=bv_mask, other=0.0).to(tl.float32)
+                    dH1 = dH1 + tl.load(dp + row1_off, mask=bv_mask, other=0.0).to(tl.float32)
+                    dH2 = dH2 + tl.load(dp + row2_off, mask=bv_mask, other=0.0).to(tl.float32)
+                    dH3 = dH3 + tl.load(dp + row3_off, mask=bv_mask, other=0.0).to(tl.float32)
+        else:
+            for rev_c in range(N_CHUNKS):
+                c = N_CHUNKS - 1 - rev_c
+                t0 = c * CHUNK
+                t1 = tl.minimum(T, t0 + CHUNK)
+                clen = t1 - t0
+
+                cp = HCKPT_ptr + ckpt_base + c * DK * DV
+                Hc0 = tl.load(cp + row0_off, mask=bv_mask, other=0.0).to(tl.float32)
+                Hc1 = tl.load(cp + row1_off, mask=bv_mask, other=0.0).to(tl.float32)
+                Hc2 = tl.load(cp + row2_off, mask=bv_mask, other=0.0).to(tl.float32)
+                Hc3 = tl.load(cp + row3_off, mask=bv_mask, other=0.0).to(tl.float32)
+
+                for lt in range(CHUNK):
+                    if lt < clen:
+                        t = t0 + lt
+                        bp = HBUF_ptr + buf_base + lt * DK * DV
+                        tl.store(bp + row0_off, Hc0, mask=bv_mask)
+                        tl.store(bp + row1_off, Hc1, mask=bv_mask)
+                        tl.store(bp + row2_off, Hc2, mask=bv_mask)
+                        tl.store(bp + row3_off, Hc3, mask=bv_mask)
+
+                        kp = K_ptr + qk_base + t * DK + offs_b * 4
+                        k0 = tl.load(kp + 0).to(tl.float32)
+                        k1 = tl.load(kp + 1).to(tl.float32)
+                        k2 = tl.load(kp + 2).to(tl.float32)
+                        k3 = tl.load(kp + 3).to(tl.float32)
+                        vt = tl.load(V_ptr + v_base + t * DV + offs_v, mask=v_mask, other=0.0).to(tl.float32)
+                        at = tl.load(A_ptr + s_base + t).to(tl.float32)
+                        gt = tl.load(G_ptr + s_base + t).to(tl.float32)
+
+                        if USE_BETA:
+                            bt = tl.load(BETA_ptr + s_base + t).to(tl.float32)
+                            u = tl.sum(Hc0 * k0[:, None] + Hc1 * k1[:, None] + Hc2 * k2[:, None] + Hc3 * k3[:, None], axis=0)
+                            bu = bt * u[None, :]
+                            Ht0 = Hc0 - k0[:, None] * bu
+                            Ht1 = Hc1 - k1[:, None] * bu
+                            Ht2 = Hc2 - k2[:, None] * bu
+                            Ht3 = Hc3 - k3[:, None] * bu
+                        else:
+                            Ht0 = Hc0
+                            Ht1 = Hc1
+                            Ht2 = Hc2
+                            Ht3 = Hc3
+
+                        gv = gt * vt[None, :]
+                        Hc0 = at * Ht0 + k0[:, None] * gv
+                        Hc1 = at * Ht1 + k1[:, None] * gv
+                        Hc2 = at * Ht2 + k2[:, None] * gv
+                        Hc3 = at * Ht3 + k3[:, None] * gv
+
+                for rev_lt in range(CHUNK):
+                    lt = CHUNK - 1 - rev_lt
+                    if lt < clen:
+                        t = t0 + lt
+                        bp = HBUF_ptr + buf_base + lt * DK * DV
+                        Hp0 = tl.load(bp + row0_off, mask=bv_mask, other=0.0).to(tl.float32)
+                        Hp1 = tl.load(bp + row1_off, mask=bv_mask, other=0.0).to(tl.float32)
+                        Hp2 = tl.load(bp + row2_off, mask=bv_mask, other=0.0).to(tl.float32)
+                        Hp3 = tl.load(bp + row3_off, mask=bv_mask, other=0.0).to(tl.float32)
+
+                        qp = Q_ptr + qk_base + t * DK + offs_b * 4
+                        kp = K_ptr + qk_base + t * DK + offs_b * 4
+                        q0 = tl.load(qp + 0).to(tl.float32)
+                        q1 = tl.load(qp + 1).to(tl.float32)
+                        q2 = tl.load(qp + 2).to(tl.float32)
+                        q3 = tl.load(qp + 3).to(tl.float32)
+                        k0 = tl.load(kp + 0).to(tl.float32)
+                        k1 = tl.load(kp + 1).to(tl.float32)
+                        k2 = tl.load(kp + 2).to(tl.float32)
+                        k3 = tl.load(kp + 3).to(tl.float32)
+                        vt = tl.load(V_ptr + v_base + t * DV + offs_v, mask=v_mask, other=0.0).to(tl.float32)
+                        at = tl.load(A_ptr + s_base + t).to(tl.float32)
+                        gt = tl.load(G_ptr + s_base + t).to(tl.float32)
+                        dyt = tl.load(DY_ptr + v_base + t * DV + offs_v, mask=v_mask, other=0.0).to(tl.float32)
+
+                        if USE_BETA:
+                            bt = tl.load(BETA_ptr + s_base + t).to(tl.float32)
+                            ut = tl.sum(Hp0 * k0[:, None] + Hp1 * k1[:, None] + Hp2 * k2[:, None] + Hp3 * k3[:, None], axis=0)
+                            bu = bt * ut[None, :]
+                            Ht0 = Hp0 - k0[:, None] * bu
+                            Ht1 = Hp1 - k1[:, None] * bu
+                            Ht2 = Hp2 - k2[:, None] * bu
+                            Ht3 = Hp3 - k3[:, None] * bu
+                        else:
+                            bt = 0.0
+                            ut = tl.zeros((DV_PAD,), dtype=tl.float32)
+                            Ht0 = Hp0
+                            Ht1 = Hp1
+                            Ht2 = Hp2
+                            Ht3 = Hp3
+
+                        gv = gt * vt[None, :]
+                        H0_t = at * Ht0 + k0[:, None] * gv
+                        H1_t = at * Ht1 + k1[:, None] * gv
+                        H2_t = at * Ht2 + k2[:, None] * gv
+                        H3_t = at * Ht3 + k3[:, None] * gv
+
+                        dqp = DQ_ptr + qk_base + t * DK + offs_b * 4
+                        tl.store(dqp + 0, tl.sum(H0_t * dyt[None, :], axis=1))
+                        tl.store(dqp + 1, tl.sum(H1_t * dyt[None, :], axis=1))
+                        tl.store(dqp + 2, tl.sum(H2_t * dyt[None, :], axis=1))
+                        tl.store(dqp + 3, tl.sum(H3_t * dyt[None, :], axis=1))
+
+                        dH0 = dH0 + q0[:, None] * dyt[None, :]
+                        dH1 = dH1 + q1[:, None] * dyt[None, :]
+                        dH2 = dH2 + q2[:, None] * dyt[None, :]
+                        dH3 = dH3 + q3[:, None] * dyt[None, :]
+
+                        dHv0 = tl.sum(dH0 * vt[None, :], axis=1)
+                        dHv1 = tl.sum(dH1 * vt[None, :], axis=1)
+                        dHv2 = tl.sum(dH2 * vt[None, :], axis=1)
+                        dHv3 = tl.sum(dH3 * vt[None, :], axis=1)
+                        dHk = tl.sum(dH0 * k0[:, None] + dH1 * k1[:, None] + dH2 * k2[:, None] + dH3 * k3[:, None], axis=0)
+                        dgt = tl.sum(k0 * dHv0 + k1 * dHv1 + k2 * dHv2 + k3 * dHv3, axis=0)
+                        tl.store(DG_ptr + s_base + t, dgt)
+                        tl.store(DV_ptr + v_base + t * DV + offs_v, gt * dHk, mask=v_mask)
+                        dk0 = gt * dHv0
+                        dk1 = gt * dHv1
+                        dk2 = gt * dHv2
+                        dk3 = gt * dHv3
+
+                        dat = tl.sum(tl.sum(dH0 * Ht0 + dH1 * Ht1 + dH2 * Ht2 + dH3 * Ht3, axis=1), axis=0)
+                        tl.store(DA_ptr + s_base + t, dat)
+
+                        dHt0 = at * dH0
+                        dHt1 = at * dH1
+                        dHt2 = at * dH2
+                        dHt3 = at * dH3
+
+                        if USE_BETA:
+                            zt = tl.sum(dHt0 * k0[:, None] + dHt1 * k1[:, None] + dHt2 * k2[:, None] + dHt3 * k3[:, None], axis=0)
+                            dbt = -tl.sum(zt * ut, axis=0)
+                            tl.store(DBETA_ptr + s_base + t, dbt)
+                            dk0 = dk0 - bt * (tl.sum(dHt0 * ut[None, :], axis=1) + tl.sum(Hp0 * zt[None, :], axis=1))
+                            dk1 = dk1 - bt * (tl.sum(dHt1 * ut[None, :], axis=1) + tl.sum(Hp1 * zt[None, :], axis=1))
+                            dk2 = dk2 - bt * (tl.sum(dHt2 * ut[None, :], axis=1) + tl.sum(Hp2 * zt[None, :], axis=1))
+                            dk3 = dk3 - bt * (tl.sum(dHt3 * ut[None, :], axis=1) + tl.sum(Hp3 * zt[None, :], axis=1))
+                            bz = bt * zt[None, :]
+                            dH0 = dHt0 - k0[:, None] * bz
+                            dH1 = dHt1 - k1[:, None] * bz
+                            dH2 = dHt2 - k2[:, None] * bz
+                            dH3 = dHt3 - k3[:, None] * bz
+                        else:
+                            dH0 = dHt0
+                            dH1 = dHt1
+                            dH2 = dHt2
+                            dH3 = dHt3
+
+                        dkp = DK_ptr + qk_base + t * DK + offs_b * 4
+                        tl.store(dkp + 0, dk0)
+                        tl.store(dkp + 1, dk1)
+                        tl.store(dkp + 2, dk2)
+                        tl.store(dkp + 3, dk3)
+
+                if HAS_DHPREV:
+                    dp = DHPREV_ptr + ckpt_base + c * DK * DV
+                    dH0 = dH0 + tl.load(dp + row0_off, mask=bv_mask, other=0.0).to(tl.float32)
+                    dH1 = dH1 + tl.load(dp + row1_off, mask=bv_mask, other=0.0).to(tl.float32)
+                    dH2 = dH2 + tl.load(dp + row2_off, mask=bv_mask, other=0.0).to(tl.float32)
+                    dH3 = dH3 + tl.load(dp + row3_off, mask=bv_mask, other=0.0).to(tl.float32)
+
+        if HAS_INIT:
+            dh0p = DH0_ptr + pid * DK * DV
+            tl.store(dh0p + row0_off, dH0, mask=bv_mask)
+            tl.store(dh0p + row1_off, dH1, mask=bv_mask)
+            tl.store(dh0p + row2_off, dH2, mask=bv_mask)
+            tl.store(dh0p + row3_off, dH3, mask=bv_mask)
+
+    class _TritonHolonomyQuatScanFn(torch.autograd.Function):
+        """V5 Quaternion-Direct Single-Launch Fused Dual-Fiber Triton CUDA Kernel (0 R/dR HBM!)."""
+
+        @staticmethod
+        def forward(ctx, q, k, v, alpha, beta, gamma, qL, qR, H_init, chunk_size: int):
+            orig_dtype = v.dtype
+            B, T, m, dk = q.shape
+            dv = v.shape[-1]
+            BM = B * m
+            r = dk // 4
+            C = chunk_size
+            n_chunks = (T + C - 1) // C
+            dv_pad = triton.next_power_of_2(max(16, dv))
+            use_beta = beta is not None
+            m_rot = qL.shape[2] if qL is not None else 0
+            m_stat = m - m_rot
+            has_init = H_init is not None
+
+            qf = q.permute(0, 2, 1, 3).reshape(BM, T, dk).contiguous()
+            kf = k.permute(0, 2, 1, 3).reshape(BM, T, dk).contiguous()
+            vf = v.permute(0, 2, 1, 3).reshape(BM, T, dv).contiguous()
+            af = alpha.permute(0, 2, 1).reshape(BM, T).contiguous()
+            gf = gamma.permute(0, 2, 1).reshape(BM, T).contiguous()
+            bf = beta.permute(0, 2, 1).reshape(BM, T).contiguous() if use_beta else af
+            qLf = qL.permute(0, 2, 1, 3, 4).reshape(B * m_rot, T, r, 4).contiguous() if m_rot > 0 else qf
+            qRf = qR.permute(0, 2, 1, 3, 4).reshape(B * m_rot, T, r, 4).contiguous() if m_rot > 0 else qf
+            H0f = H_init.reshape(BM, dk, dv).contiguous() if has_init else qf
+
+            Y = torch.empty(BM, T, dv, device=q.device, dtype=torch.float32)
+            H_final = torch.empty(BM, dk, dv, device=q.device, dtype=torch.float32)
+            H_ckpts = torch.empty(BM, n_chunks, dk, dv, device=q.device, dtype=torch.float32)
+
+            with torch.cuda.device(q.device):
+                if m_rot == 0:
+                    _triton_norot_fwd_kernel[(BM,)](
+                        qf, kf, vf, af, bf, gf, H0f, Y, H_final, H_ckpts,
+                        T,
+                        DK=dk, DV=dv, DV_PAD=dv_pad, CHUNK=C, N_CHUNKS=n_chunks,
+                        USE_BETA=use_beta, HAS_INIT=has_init,
+                    )
+                else:
+                    _triton_dualfiber_quat_fwd_kernel[(BM,)](
+                        qf, kf, vf, af, bf, gf, qLf, qRf, H0f, Y, H_final, H_ckpts,
+                        T,
+                        M_HEADS=m, M_STAT=m_stat, M_ROT=m_rot,
+                        DK=dk, R_BLOCKS=r, DV=dv, DV_PAD=dv_pad, CHUNK=C, N_CHUNKS=n_chunks,
+                        USE_BETA=use_beta, HAS_INIT=has_init,
+                    )
+
+            H_ckpts_save = H_ckpts.to(orig_dtype)
+            ctx.save_for_backward(
+                qf, kf, vf, af,
+                bf if use_beta else q.new_empty(0),
+                gf,
+                qLf if m_rot > 0 else q.new_empty(0),
+                qRf if m_rot > 0 else q.new_empty(0),
+                H_ckpts_save,
+            )
+            ctx.meta = (B, T, m, m_stat, m_rot, dk, dv, dv_pad, C, n_chunks, use_beta, has_init, orig_dtype)
+
+            Y_out = Y.reshape(B, m, T, dv).permute(0, 2, 1, 3).to(orig_dtype)
+            H_final_out = H_final.reshape(B, m, dk, dv).to(orig_dtype)
+            H_prev_out = H_ckpts_save.reshape(B, m, n_chunks, dk, dv).permute(0, 2, 1, 3, 4)
+            return Y_out, H_final_out, H_prev_out
+
+        @staticmethod
+        def backward(ctx, dY_out, dH_final, dH_prev):
+            qf, kf, vf, af, bf, gf, qLf, qRf, H_ckpts_s = ctx.saved_tensors
+            B, T, m, m_stat, m_rot, dk, dv, dv_pad, C, n_chunks, use_beta, has_init, orig_dtype = ctx.meta
+            BM = B * m
+            r = dk // 4
+
+            dYf = dY_out.permute(0, 2, 1, 3).reshape(BM, T, dv).contiguous()
+            has_dhf = dH_final is not None
+            has_dhp = dH_prev is not None
+            dHFf = dH_final.reshape(BM, dk, dv).contiguous() if has_dhf else dYf
+            dHPf = dH_prev.permute(0, 2, 1, 3, 4).reshape(BM, n_chunks, dk, dv).contiguous() if has_dhp else dYf
+
+            dq = torch.empty(BM, T, dk, device=qf.device, dtype=torch.float32)
+            dk_g = torch.empty(BM, T, dk, device=qf.device, dtype=torch.float32)
+            dv_g = torch.empty(BM, T, dv, device=qf.device, dtype=torch.float32)
+            da = torch.empty(BM, T, device=qf.device, dtype=torch.float32)
+            dg = torch.empty(BM, T, device=qf.device, dtype=torch.float32)
+            db = torch.empty(BM, T, device=qf.device, dtype=torch.float32) if use_beta else da
+            dqL = torch.empty(B * m_rot, T, r, 4, device=qf.device, dtype=torch.float32) if m_rot > 0 else dq
+            dqR = torch.empty(B * m_rot, T, r, 4, device=qf.device, dtype=torch.float32) if m_rot > 0 else dq
+            dH0 = torch.empty(BM, dk, dv, device=qf.device, dtype=torch.float32) if has_init else dq
+            H_buf = torch.empty(BM, C, dk, dv, device=qf.device, dtype=torch.float32)
+
+            with torch.cuda.device(qf.device):
+                if m_rot == 0:
+                    _triton_norot_bwd_kernel[(BM,)](
+                        qf, kf, vf, af, bf if use_beta else af, gf,
+                        H_ckpts_s.contiguous(), H_buf, dYf, dHFf, dHPf,
+                        dq, dk_g, dv_g, da, db, dg, dH0,
+                        T,
+                        DK=dk, DV=dv, DV_PAD=dv_pad, CHUNK=C, N_CHUNKS=n_chunks,
+                        USE_BETA=use_beta, HAS_INIT=has_init,
+                        HAS_DHF=has_dhf, HAS_DHPREV=has_dhp,
+                    )
+                else:
+                    _triton_dualfiber_quat_bwd_kernel[(BM,)](
+                        qf, kf, vf, af, bf if use_beta else af, gf, qLf, qRf,
+                        H_ckpts_s.contiguous(), H_buf, dYf, dHFf, dHPf,
+                        dq, dk_g, dv_g, da, db, dg, dqL, dqR, dH0,
+                        T,
+                        M_HEADS=m, M_STAT=m_stat, M_ROT=m_rot,
+                        DK=dk, R_BLOCKS=r, DV=dv, DV_PAD=dv_pad, CHUNK=C, N_CHUNKS=n_chunks,
+                        USE_BETA=use_beta, HAS_INIT=has_init,
+                        HAS_DHF=has_dhf, HAS_DHPREV=has_dhp,
+                    )
+
+            dq_out = dq.reshape(B, m, T, dk).permute(0, 2, 1, 3).to(orig_dtype)
+            dk_out = dk_g.reshape(B, m, T, dk).permute(0, 2, 1, 3).to(orig_dtype)
+            dv_out = dv_g.reshape(B, m, T, dv).permute(0, 2, 1, 3).to(orig_dtype)
+            da_out = da.reshape(B, m, T).permute(0, 2, 1).to(orig_dtype)
+            db_out = db.reshape(B, m, T).permute(0, 2, 1).to(orig_dtype) if use_beta else None
+            dg_out = dg.reshape(B, m, T).permute(0, 2, 1).to(orig_dtype)
+            dqL_out = dqL.reshape(B, m_rot, T, r, 4).permute(0, 2, 1, 3, 4).to(orig_dtype) if m_rot > 0 else None
+            dqR_out = dqR.reshape(B, m_rot, T, r, 4).permute(0, 2, 1, 3, 4).to(orig_dtype) if m_rot > 0 else None
+            dH0_out = dH0.reshape(B, m, dk, dv).to(orig_dtype) if has_init else None
+            return dq_out, dk_out, dv_out, da_out, db_out, dg_out, dqL_out, dqR_out, dH0_out, None
+
+
+def flash_holonomy_quat_scan(
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    alpha: torch.Tensor,
+    beta: torch.Tensor | None,
+    gamma: torch.Tensor,
+    qL: torch.Tensor | None,
+    qR: torch.Tensor | None,
+    H_init: torch.Tensor | None = None,
+    chunk_size: int = 32,
+    force_pytorch: bool = False,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """V5 Quaternion-Direct Zero-Matrix Entry Point: eliminates `spin4_to_matrix`, `R` & `dR` HBM tensors!
+
+    Args:
+        qL, qR: (B, T, m_rot, r, 4) unit quaternions, or None for no rotation (DeltaNet / Mamba).
+    """
+    dk = q.shape[-1]
+    if (not force_pytorch) and is_triton_enabled(q, dk):
+        return _TritonHolonomyQuatScanFn.apply(q, k, v, alpha, beta, gamma, qL, qR, H_init, chunk_size)
+    return _FactoredHolonomyQuatTorchFn.apply(q, k, v, alpha, beta, gamma, qL, qR, H_init, chunk_size)

@@ -26,8 +26,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.checkpoint import checkpoint
 
-from .lie_ops import qexp, quaternion_chunk_product, spin4_to_matrix
-from .triton_gauge_kernel import flash_holonomy_scan
+from .lie_ops import qexp, quaternion_chunk_product
+from .triton_gauge_kernel import _quat_apply_rows_torch, flash_holonomy_quat_scan, flash_holonomy_scan
 
 MixerMode = Literal["holonomy_o4", "holonomy_so4", "deltanet", "mamba_ssm"]
 
@@ -317,7 +317,7 @@ class NonAbelianGaugeMixer(nn.Module):
         gamma = torch.sigmoid(self.gamma_proj(h).float()).to(x.dtype)  # (B, T, m)
         beta = (2.0 * torch.sigmoid(self.beta_proj(h).float())).to(x.dtype) if self.beta_proj is not None else None
 
-        qL = qR = R = None
+        qL = qR = qL_5d = qR_5d = None
         mean_rot_gate = 0.0
         if self.gauge_proj is not None and self.rot_gate_proj is not None:
             eta = torch.sigmoid(self.rot_gate_proj(h).float())  # (B, T, m_hol) sparse operator gate!
@@ -326,7 +326,8 @@ class NonAbelianGaugeMixer(nn.Module):
             gen = (raw_gen * eta.unsqueeze(-1).unsqueeze(-1)).reshape(Batch, T, self.m_hol * r, 6)
             qL = qexp(gen[..., :3])  # (B, T, m_hol * r, 4)
             qR = qexp(gen[..., 3:])
-            R = spin4_to_matrix(qL, qR).view(Batch, T, self.m_hol, r, 4, 4).to(x.dtype)
+            qL_5d = qL.view(Batch, T, self.m_hol, r, 4).to(x.dtype)
+            qR_5d = qR.view(Batch, T, self.m_hol, r, 4).to(x.dtype)
 
         aux: dict = {"rot_gate_mean": mean_rot_gate}
         if self.use_wilson_curvature and qL is not None and qR is not None and T >= 2:
@@ -362,15 +363,23 @@ class NonAbelianGaugeMixer(nn.Module):
             else:
                 H_tilde = H_prev_1
 
-            if R is not None:
+            if qL_5d is not None and qR_5d is not None:
                 if self.m_stat > 0:
                     H_rot_s = af[:, :self.m_stat] * H_tilde[:, :self.m_stat]
-                    H_rot_h = af[:, self.m_stat:] * torch.matmul(
-                        R[:, 0].float(), H_tilde[:, self.m_stat:].view(Batch, self.m_hol, r, 4, dv)
-                    ).view(Batch, self.m_hol, dk, dv)
+                    p_h, _ = _quat_apply_rows_torch(
+                        qL_5d[:, 0].float(),
+                        qR_5d[:, 0].float(),
+                        H_tilde[:, self.m_stat:].view(Batch, self.m_hol, r, 4, dv),
+                    )
+                    H_rot_h = af[:, self.m_stat:] * p_h.view(Batch, self.m_hol, dk, dv)
                     H_rot = torch.cat([H_rot_s, H_rot_h], dim=1)
                 else:
-                    H_rot = af * torch.matmul(R[:, 0].float(), H_tilde.view(Batch, m, r, 4, dv)).view(Batch, m, dk, dv)
+                    p_h, _ = _quat_apply_rows_torch(
+                        qL_5d[:, 0].float(),
+                        qR_5d[:, 0].float(),
+                        H_tilde.view(Batch, m, r, 4, dv),
+                    )
+                    H_rot = af * p_h.view(Batch, m, dk, dv)
             else:
                 H_rot = af * H_tilde
 
@@ -379,8 +388,8 @@ class NonAbelianGaugeMixer(nn.Module):
             H_final = H_t.to(x.dtype)
             H_chunk_prev = H_prev_1.unsqueeze(1).to(x.dtype)
         else:
-            y, H_final, H_chunk_prev = flash_holonomy_scan(
-                q, k_hat, v, alpha, beta, gamma, R, H_init=H_init, chunk_size=self.chunk_size
+            y, H_final, H_chunk_prev = flash_holonomy_quat_scan(
+                q, k_hat, v, alpha, beta, gamma, qL_5d, qR_5d, H_init=H_init, chunk_size=self.chunk_size
             )
 
         # Lightweight RMS Inter-Chunk State Energy Feedback (strictly causal, 576x fewer params than V2!)
@@ -972,9 +981,12 @@ class NonBypassableGaugeCoreBlock(nn.Module):
                 if return_aux and "kappa_map" in aux_i and aux_i["kappa_map"].numel() > 0:
                     k_maps.append(aux_i["kappa_map"])
 
-        # Curvature-coupled convex relaxation gate
-        w_kappa = F.softplus(self.curv_weight) + 0.5
-        base_logit = self.halt_proj(self.norm_gate(y)).squeeze(-1).float().clamp(-4.0, 4.0)
+        # V5 Curvature-coupled convex relaxation gate:
+        # Smoothly cap content logit at +-1.5 & enforce w_kappa >= 0.8 so high-curvature / anomalous
+        # tokens ALWAYS think strictly deeper instead of being drowned out by +-4.0 content logits!
+        w_kappa = F.softplus(self.curv_weight) + 0.8
+        raw_logit = self.halt_proj(self.norm_gate(y)).squeeze(-1).float()
+        base_logit = 1.5 * torch.tanh(raw_logit / 1.5)
         g_r = torch.sigmoid(base_logit + w_kappa * k_z)  # (B, T) in (0, 1)
 
         if step_idx == 0:

@@ -40,15 +40,23 @@ fi
 MASTER_PORT="${MASTER_PORT:-29500}"
 PRESET="${PRESET:-small}"                             # small (~57M) | base (~135M) | medium (~350M)
 PRETRAIN_DATASET="${PRETRAIN_DATASET:-general_code_mix}"
-# Auto-scale default tokens & SFT size when running PRESET=base (135M Championship Scale-Up!)
-if [ "${PRESET}" = "base" ]; then
+# Auto-scale default tokens, LR & SFT size for PRESET=base (135M) and PRESET=medium (350M V5 Scale-Up!)
+if [ "${PRESET}" = "medium" ]; then
+    MAX_TOKENS="${MAX_TOKENS:-2000000000}"            # 2.0B BPE tokens (~4.0 GB uint16) for 350M V5 Scale-Up!
+    BASE_STEPS="${BASE_STEPS:-20000}"                 # 20000 * 65536 = 1.31B tokens (override BASE_STEPS=30000 for 2B!)
+    BASE_LR="${BASE_LR:-3e-4}"
+    SFT_MAX_SAMPLES="${SFT_MAX_SAMPLES:-48000}"       # Full sft_mix!
+    DEFAULT_DATA_TAG="${PRETRAIN_DATASET}_2b_bpe"
+elif [ "${PRESET}" = "base" ]; then
     MAX_TOKENS="${MAX_TOKENS:-600000000}"             # 600M BPE tokens (~1.2 GB uint16) for 135M model!
     BASE_STEPS="${BASE_STEPS:-9000}"                  # 9000 * 65536 = 590M tokens (~1 full epoch!)
+    BASE_LR="${BASE_LR:-4e-4}"
     SFT_MAX_SAMPLES="${SFT_MAX_SAMPLES:-48000}"       # Full sft_mix!
     DEFAULT_DATA_TAG="${PRETRAIN_DATASET}_600m_bpe"
 else
     MAX_TOKENS="${MAX_TOKENS:-150000000}"
     BASE_STEPS="${BASE_STEPS:-3000}"
+    BASE_LR="${BASE_LR:-4e-4}"
     SFT_MAX_SAMPLES="${SFT_MAX_SAMPLES:-24000}"
     DEFAULT_DATA_TAG="${PRETRAIN_DATASET}_bpe"
 fi
@@ -63,6 +71,8 @@ SFT_TARGET_BS="${SFT_TARGET_BS:-32}"
 # Optional VRAM scaling profile (off by default); Diverse Real-Case Showcase & State Arena run AFTER Base+SFT!
 RUN_SCALING="${RUN_SCALING:-0}"
 RUN_SHOWCASE="${RUN_SHOWCASE:-1}"
+RUN_META_TTT="${RUN_META_TTT:-1}"
+META_TTT_STEPS="${META_TTT_STEPS:-600}"
 RUN_TTT="${RUN_TTT:-1}"
 RUN_ARENA="${RUN_ARENA:-1}"
 ARENA_PRESET="${ARENA_PRESET:-tiny}"
@@ -74,8 +84,8 @@ DATA_DIR="${DATA_DIR:-data_cache/${DEFAULT_DATA_TAG}}"
 # Allow overriding architectures, e.g. ARCHS_STR="holonomy_full deltanet_hybrid llama_rope"
 if [ -n "${ARCHS_STR:-}" ]; then
     read -ra ARCHS <<< "${ARCHS_STR}"
-elif [ "${PRESET}" = "base" ]; then
-    # 135M Championship 3-Way Showdown (focuses 4-GPU compute on the top 3 contenders!)
+elif [ "${PRESET}" = "base" ] || [ "${PRESET}" = "medium" ]; then
+    # 135M / 350M Championship 3-Way Showdown (focuses multi-GPU compute on the top 3 contenders!)
     ARCHS=(holonomy_full deltanet_hybrid llama_rope)
 else
     # Full 5-way parameter-matched showdown at small scale
@@ -84,9 +94,10 @@ fi
 
 mkdir -p runs
 
-echo ">>> [Stage 0] Running V4 unit tests, Curvature-TTT audit & Triton GPU kernel self-check..."
+echo ">>> [Stage 0] Running V5 unit tests, Curvature-TTT, Meta-TTT & Quaternion-Direct Triton self-check..."
 python tests/test_full_suite.py
 python tests/test_curvature_ttt.py
+python tests/test_meta_ttt.py
 python tests/test_triton_kernel.py
 
 echo ">>> [Stage 1] Checking real BPE pretraining shards: ${DATA_DIR}..."
@@ -156,21 +167,21 @@ for ARCH in "${ARCHS[@]}"; do
     SFT_OUT="runs/sft_${PRESET}_${ARCH}"
 
     echo "========================================================================"
-    echo ">>> [Base Pretrain V4] ${NUM_GPUS}-GPU DDP All-Reduce: ${ARCH} (${PRESET})"
+    echo ">>> [Base Pretrain V5] ${NUM_GPUS}-GPU DDP All-Reduce: ${ARCH} (${PRESET}, lr=${BASE_LR})"
     echo "========================================================================"
     if [ "${NUM_GPUS}" -gt 1 ]; then
         torchrun --nproc_per_node="${NUM_GPUS}" --master_port="${MASTER_PORT}" scripts/train_base.py \
             --arch "${ARCH}" --preset "${PRESET}" --data-dir "${DATA_DIR}" \
             --seq-len "${SEQ_LEN}" --eval-lengths 512 1024 2048 4096 \
             --batch-size "${BASE_BS}" --grad-accum "${BASE_ACCUM}" \
-            --steps "${BASE_STEPS}" --eval-every 1000 --lr 4e-4 --wilson-weight 0.01 --ponder-weight 0.05 \
+            --steps "${BASE_STEPS}" --eval-every 1000 --lr "${BASE_LR}" --wilson-weight 0.01 --ponder-weight 0.05 \
             --bf16 --grad-checkpoint --out-dir "${BASE_OUT}"
     else
         python scripts/train_base.py \
             --arch "${ARCH}" --preset "${PRESET}" --data-dir "${DATA_DIR}" \
             --seq-len "${SEQ_LEN}" --eval-lengths 512 1024 2048 4096 \
             --batch-size "${BASE_BS}" --grad-accum "${BASE_ACCUM}" \
-            --steps "${BASE_STEPS}" --eval-every 1000 --lr 4e-4 --wilson-weight 0.01 --ponder-weight 0.05 \
+            --steps "${BASE_STEPS}" --eval-every 1000 --lr "${BASE_LR}" --wilson-weight 0.01 --ponder-weight 0.05 \
             --bf16 --grad-checkpoint --out-dir "${BASE_OUT}"
     fi
 
@@ -221,14 +232,37 @@ if [ "${RUN_SHOWCASE}" = "1" ]; then
         --out-dir runs
 fi
 
+META_CKPT_ARG=()
+if [ "${RUN_META_TTT}" = "1" ] && [ -f "runs/base_${PRESET}_holonomy_full/base_latest.pt" ]; then
+    META_OUT="runs/meta_ttt_${PRESET}_holonomy_full"
+    echo "========================================================================"
+    echo ">>> [Stage 2.55] V5 Bi-Level Meta-Curvature-TTT Training (${META_TTT_STEPS} steps)..."
+    echo "========================================================================"
+    if [ "${NUM_GPUS}" -gt 1 ]; then
+        torchrun --nproc_per_node="${NUM_GPUS}" --master_port="${MASTER_PORT}" scripts/train_meta_ttt.py \
+            --base-ckpt "runs/base_${PRESET}_holonomy_full/base_latest.pt" \
+            --data-dir "${DATA_DIR}" \
+            --steps "${META_TTT_STEPS}" --bf16 --out-dir "${META_OUT}"
+    else
+        python scripts/train_meta_ttt.py \
+            --base-ckpt "runs/base_${PRESET}_holonomy_full/base_latest.pt" \
+            --data-dir "${DATA_DIR}" \
+            --steps "${META_TTT_STEPS}" --bf16 --out-dir "${META_OUT}"
+    fi
+    if [ -f "${META_OUT}/meta_ttt_latest.pt" ]; then
+        META_CKPT_ARG=(--meta-ckpt "${META_OUT}/meta_ttt_latest.pt")
+    fi
+fi
+
 if [ "${RUN_TTT}" = "1" ]; then
     echo "========================================================================"
-    echo ">>> [Stage 2.6] Running V4 Multi-Scale Curvature-TTT Benchmark..."
+    echo ">>> [Stage 2.6] Running V5 Multi-Scale Curvature-TTT + Meta-TTT Benchmark..."
     echo "========================================================================"
     python scripts/eval_curvature_ttt.py \
         --runs-dir runs \
         --ckpt-prefix "base_${PRESET}_" \
         --data-dir "${DATA_DIR}" \
+        "${META_CKPT_ARG[@]}" \
         --bf16 \
         --device cuda \
         --out-dir runs
