@@ -266,6 +266,8 @@ def load_meta_ckpt(
     model.load_state_dict(ckpt["model"], strict=True)
     model.eval()
     meta_cfg = MetaTTTConfig.from_dict(ckpt["meta_config"])
+    if "curv_fc1.weight" in ckpt["plasticity"]:
+        meta_cfg.feature_dim = int(ckpt["plasticity"]["curv_fc1.weight"].shape[1])
     plasticity = MetaGaugePlasticity(model, meta_cfg).to(device)
     plasticity.load_state_dict(ckpt["plasticity"], strict=True)
     plasticity.eval()
@@ -531,8 +533,12 @@ def render_markdown_report(report: dict) -> str:
                 f"- **`{m_name}`**: `{summ.get('n_meta_params', 0)}` meta-params across `{summ.get('n_groups', 0)}` Layer×Role groups | "
                 f"learned `w_wilson = {summ.get('wilson_w', 0.0):.4f}` | learned `anchor_rho = {summ.get('anchor_retention', 0.0):.4f}`"
             )
-            lines.append(f"  - ID Role Gates (`|z|=0`): `{summ.get('id_role_gates', {})}`")
-            lines.append(f"  - OOD Role Gates (`|z|=2`): `{summ.get('ood_role_gates', {})}`")
+            lines.append(f"  - ID Role Gates (`|z|=0, ce=3.1`): `{summ.get('id_role_gates', {})}`")
+            if "ood_dsl_role_gates" in summ:
+                lines.append(f"  - OOD-DSL Role Gates (`|z|=2.2, ce=1.5`): `{summ.get('ood_dsl_role_gates', {})}`")
+                lines.append(f"  - OOD-Prose Role Gates (`|z|=1.8, ce=4.3`): `{summ.get('ood_prose_role_gates', {})}`")
+            elif "ood_role_gates" in summ:
+                lines.append(f"  - OOD Role Gates (`|z|=2`): `{summ.get('ood_role_gates', {})}`")
             lines.append(f"  - Learned Per-Role Step Sizes (`η`): `{summ.get('role_etas', {})}`")
         lines.append("")
 
