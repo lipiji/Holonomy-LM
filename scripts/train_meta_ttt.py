@@ -416,6 +416,7 @@ def main() -> None:
 
         opt.zero_grad(set_to_none=True)
         acc_qry_ce = 0.0
+        acc_qry_ce_m0 = 0.0
         acc_frz_ce = 0.0
         acc_sup_ce = 0.0
         acc_eta = 0.0
@@ -432,6 +433,8 @@ def main() -> None:
                 loss.backward()
 
             acc_qry_ce += out["ce_qry"] / float(args.grad_accum)
+            if micro == 0:
+                acc_qry_ce_m0 = out["ce_qry"]
             acc_sup_ce += out["ce_sup0"] / float(args.grad_accum)
             acc_eta += out["mean_eff_eta"] / float(args.grad_accum)
             acc_gate += out["mean_role_gate"] / float(args.grad_accum)
@@ -444,18 +447,23 @@ def main() -> None:
         if do_log and is_main:
             dt = time.perf_counter() - t0
             ppl_q = math.exp(min(acc_qry_ce, 20.0))
+            ppl_q_m0 = math.exp(min(acc_qry_ce_m0, 20.0))
             ppl_s = math.exp(min(acc_sup_ce, 20.0))
             ppl_f = math.exp(min(acc_frz_ce, 20.0)) if acc_frz_ce > 0 else float("nan")
-            gain_pct = 100.0 * (ppl_q - ppl_f) / max(ppl_f, 1e-6) if acc_frz_ce > 0 else 0.0
+            gain_pct = 100.0 * (ppl_q_m0 - ppl_f) / max(ppl_f, 1e-6) if acc_frz_ce > 0 else 0.0
             vram_mb = torch.cuda.max_memory_allocated(device) / (1024**2) if device.type == "cuda" else 0.0
+            rm_t = plasticity.role_momenta()
+            mom_mean = round(float(rm_t.mean().item()), 3) if rm_t is not None else 0.0
             rec = {
                 "step": step,
                 "qry_ppl_meta": round(ppl_q, 3),
+                "qry_ppl_meta_m0": round(ppl_q_m0, 3),
                 "qry_ppl_frozen_m0": round(ppl_f, 3) if acc_frz_ce > 0 else None,
                 "meta_gain_pct": round(gain_pct, 2),
                 "sup0_ppl": round(ppl_s, 3),
                 "mean_eta": round(acc_eta, 6),
                 "mean_role_gate": round(acc_gate, 3),
+                "mean_momentum": mom_mean,
                 "wilson_w": round(float(plasticity.wilson_weight().item()), 5),
                 "anchor_rho": round(float(plasticity.anchor_retention().item()), 5),
                 "elapsed_s": round(dt, 1),
@@ -463,9 +471,9 @@ def main() -> None:
             }
             history.append(rec)
             print(
-                f"  [Meta-TTT V5.1] step {step:4d}/{args.steps} | "
-                f"qry_ppl={ppl_q:6.2f} (frz={ppl_f:6.2f}, Δ={gain_pct:+5.1f}%) | "
-                f"sup0={ppl_s:6.2f} | η={acc_eta:.5f} | gate={acc_gate:.2f}x | "
+                f"  [Meta-TTT V6] step {step:4d}/{args.steps} | "
+                f"qry_ppl={ppl_q:6.2f} (m0={ppl_q_m0:6.2f} vs frz={ppl_f:6.2f}, Δ={gain_pct:+5.1f}%) | "
+                f"sup0={ppl_s:6.2f} | η={acc_eta:.5f} | β={mom_mean:.2f} | gate={acc_gate:.2f}x | "
                 f"w_W={rec['wilson_w']:.4f} | ρ={rec['anchor_rho']:.4f} | VRAM={vram_mb:6.0f}MB | {dt:5.1f}s",
                 flush=True,
             )

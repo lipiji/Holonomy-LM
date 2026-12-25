@@ -28,8 +28,16 @@ from holonomy_lm.gauge_layers import (
     CurvatureGuidedEquilibriumBlock,
     NonBypassableGaugeCoreBlock,
     RecurrentGaugeCoreBlock,
+    VariationalGaugeCoreBlock,
 )
-from holonomy_lm.lie_ops import qexp, qmul, quaternion_chunk_product, spin4_act, spin4_to_matrix
+from holonomy_lm.lie_ops import (
+    qexp,
+    qmul,
+    quaternion_chunk_product,
+    quaternion_prefix_product,
+    spin4_act,
+    spin4_to_matrix,
+)
 from holonomy_lm.models import ALL_ARCHS, HolonomyLM, ModelConfig, build_model, get_preset_config
 from holonomy_lm.triton_gauge_kernel import flash_holonomy_quat_scan, flash_holonomy_scan
 
@@ -58,7 +66,28 @@ def test_lie_and_quaternion_chunk_product() -> None:
     M = spin4_to_matrix(qL, qR)
     err_m = (torch.einsum("nij,nj->ni", M, x) - spin4_act(qL, qR, x)).abs().max().item()
     assert err_m < 1e-6, f"spin4_to_matrix mismatch: {err_m}"
-    print(f"[PASS] quaternion_chunk_product (err={err:.2e}) & spin4_to_matrix (err={err_m:.2e})")
+
+    # Verify V6 causal parallel O(log T) quaternion_prefix_product & streaming associativity!
+    q_seq = qexp(torch.randn(3, 27, 8, 3) * 0.6)
+    Q_full = quaternion_prefix_product(q_seq)
+    Q_ref = [q_seq[:, 0]]
+    for t in range(1, 27):
+        Q_ref.append(F.normalize(qmul(q_seq[:, t], Q_ref[-1]), dim=-1, eps=1e-8))
+    Q_ref_t = torch.stack(Q_ref, dim=1)
+    err_pref = (Q_full - Q_ref_t).abs().max().item()
+    assert err_pref < 1e-5, f"quaternion_prefix_product mismatch: {err_pref}"
+
+    Q_part1 = quaternion_prefix_product(q_seq[:, :11])
+    Q_part2 = quaternion_prefix_product(q_seq[:, 11:], q_init=Q_part1[:, -1])
+    err_stream = (torch.cat([Q_part1, Q_part2], dim=1) - Q_full).abs().max().item()
+    assert err_stream < 1e-5, f"quaternion_prefix_product streaming split mismatch: {err_stream}"
+    norm_err = (Q_full.norm(dim=-1) - 1.0).abs().max().item()
+    assert norm_err < 1e-5, f"quaternion_prefix_product unit norm drift: {norm_err}"
+
+    print(
+        f"[PASS] quaternion_chunk_product (err={err:.2e}), spin4_to_matrix (err={err_m:.2e}), "
+        f"& V6 quaternion_prefix_product (err={err_pref:.2e}, stream={err_stream:.2e})"
+    )
 
 
 def test_flash_holonomy_v3_dual_fiber_exact_adjoint_gradcheck() -> None:
@@ -389,7 +418,7 @@ def test_parameter_parity_and_ffn_reclamation() -> None:
             cfg_ref = get_preset_config("holonomy_full", preset)
             ref = HolonomyLM(cfg_ref).num_parameters()
             ratios = {}
-            for a in ("deltanet_hybrid", "mamba_hybrid", "llama_rope"):
+            for a in ("holonomy_v6", "deltanet_hybrid", "mamba_hybrid", "llama_rope"):
                 cfg_a = get_preset_config(a, preset)
                 p = HolonomyLM(cfg_a).num_parameters()
                 diff_pct = 100.0 * (p - ref) / ref
@@ -397,7 +426,103 @@ def test_parameter_parity_and_ffn_reclamation() -> None:
                 assert abs(diff_pct) < 2.5, f"{preset}/{a} param drift too large: {diff_pct:+.2f}%"
                 assert abs(dff_gap_pct) < 10.0, f"{preset}/{a} FFN starvation detected: {dff_gap_pct:+.1f}%"
                 ratios[a] = f"{p/1e6:.2f}M ({diff_pct:+.2f}%, d_ff={cfg_a.d_ff})"
-        print(f"[PASS] V3 Param & FFN parity ({preset}, holonomy_full={ref/1e6:.2f}M, d_ff={cfg_ref.d_ff}): {ratios}")
+        print(f"[PASS] V6/V3 Param & FFN parity ({preset}, holonomy_full={ref/1e6:.2f}M, d_ff={cfg_ref.d_ff}): {ratios}")
+
+
+def test_v6_minimalist_unification_and_gauge_rope() -> None:
+    """Verify V6 First-Principles Unification:
+    1. Unified full-head non-Abelian mixer (m_hol=n_heads, 0 macro_gate/fb/router) + MERA (32,64,128)
+    2. Zero-ponder-loss VariationalGaugeCoreBlock (Robbins-Monro K=1..8 smooth convergence)
+    3. 0-param Gauge-RoPE Relative Holonomy SWA: bit-exact O(1) streaming decode & checkpoint parity!
+    """
+    torch.manual_seed(606)
+
+    # 1. Verify structural minimalism & MERA (32,64,128) on base & medium presets
+    for preset in ("base", "medium"):
+        cfg_v6 = get_preset_config("holonomy_v6", preset)
+        assert not cfg_v6.dual_fiber and cfg_v6.wide_rot_spectrum and cfg_v6.use_gauge_rope
+        assert not cfg_v6.use_state_feedback and not cfg_v6.use_macro_gate and not cfg_v6.use_fiber_router
+        assert cfg_v6.v6_variational_core and cfg_v6.mera_scales == (32, 64, 128)
+        with torch.device("meta"):
+            m_meta = HolonomyLM(cfg_v6)
+        assert isinstance(m_meta.eq_block, VariationalGaugeCoreBlock)
+        assert not hasattr(m_meta.eq_block, "prototypes")
+        assert not hasattr(m_meta.eq_block, "halt_proj")
+        assert not hasattr(m_meta.eq_block, "kappa_ema_steps")
+        for lyr in m_meta.layers:
+            if lyr.layer_type == "gauge":
+                assert lyr.mixer.m_hol == cfg_v6.n_heads and lyr.mixer.m_stat == 0
+                assert lyr.mixer.macro_gate_proj is None and lyr.mixer.fb_weight is None and lyr.mixer.fiber_router is None
+            else:
+                assert lyr.mixer.use_gauge_rope and lyr.mixer.gauge_rot_dim == 32
+
+    # 2. Verify zero ponder_loss + Robbins-Monro smooth K=1..8 convergence + bit-exact O(1) Gauge-RoPE streaming!
+    cfg_t = get_preset_config("holonomy_v6", "tiny", vocab_size=320)
+    cfg_t.d_model, cfg_t.n_heads, cfg_t.d_v, cfg_t.d_ff = 64, 4, 16, 128
+    m_v6 = HolonomyLM(cfg_t).eval()
+    assert isinstance(m_v6.eq_block, VariationalGaugeCoreBlock)
+    assert len(m_v6.core_indices) == 2
+
+    x = torch.randint(0, 320, (2, 29))
+    with torch.no_grad():
+        out_par = m_v6(x, labels=x, wilson_weight=0.01, ponder_weight=0.05)
+        assert float(out_par["ponder_loss"].item()) == 0.0, f"V6 ponder_loss must be 0.0, got {out_par['ponder_loss']}"
+        logits_par = out_par["logits"]
+
+        # Token-by-token O(1) streaming decode WITH Gauge-RoPE SWA + 2-layer Variational Core!
+        caches = None
+        steps = []
+        for t in range(x.shape[1]):
+            so = m_v6(x[:, t : t + 1], caches=caches, return_aux=True)
+            caches = so["caches"]
+            steps.append(so["logits"])
+        logits_str = torch.cat(steps, dim=1)
+        err_str = (logits_par - logits_str).abs().max().item()
+        assert err_str < 1e-4, f"V6 Gauge-RoPE + VariationalCore O(1) streaming mismatch: {err_str}"
+
+        # Chunked streaming prefill (chunk=10 + 10 + 9) must ALSO match full sequence!
+        c_ch = None
+        chunks_out = []
+        for s0, s1 in ((0, 10), (10, 20), (20, 29)):
+            co = m_v6(x[:, s0:s1], caches=c_ch, return_aux=True)
+            c_ch = co["caches"]
+            chunks_out.append(co["logits"])
+        err_chunk = (logits_par - torch.cat(chunks_out, dim=1)).abs().max().item()
+        assert err_chunk < 1e-4, f"V6 Gauge-RoPE chunked streaming mismatch: {err_chunk}"
+
+        # Robbins-Monro K=1..8 depth scaling & finite convergence
+        k_depths = []
+        for K in (1, 2, 3, 4, 6, 8):
+            ok = m_v6(x, labels=x, think_steps_override=K)
+            assert torch.isfinite(ok["logits"]).all() and torch.isfinite(ok["ce_loss"]).all()
+            k_depths.append(round(ok["think_stats"]["think_depth_mean"], 3))
+        assert k_depths[0] == 1.0 and k_depths[-1] > k_depths[2] > k_depths[0], f"Unexpected Robbins-Monro depths: {k_depths}"
+
+    # 3. Verify gradient checkpointing exactness WITH Gauge-RoPE across Prelude -> Core -> SWA!
+    m_v6.train()
+    m_v6.cfg.use_checkpoint = False
+    x_tr = torch.randint(0, 320, (2, 24))
+    m_v6.eq_block.train_call_cnt.zero_()
+    out_nockpt = m_v6(x_tr, labels=x_tr, wilson_weight=0.01)
+    out_nockpt["loss"].backward()
+    grads_nockpt = {n: p.grad.detach().clone() for n, p in m_v6.named_parameters() if p.grad is not None}
+
+    m_v6.zero_grad(set_to_none=True)
+    m_v6.cfg.use_checkpoint = True
+    m_v6.eq_block.train_call_cnt.zero_()
+    out_ckpt = m_v6(x_tr, labels=x_tr, wilson_weight=0.01)
+    out_ckpt["loss"].backward()
+    max_g_diff = max(
+        (p.grad.detach() - grads_nockpt[n]).abs().max().item()
+        for n, p in m_v6.named_parameters()
+        if p.grad is not None
+    )
+    assert max_g_diff < 1e-5, f"V6 Gauge-RoPE grad_checkpoint mismatch: {max_g_diff}"
+    print(
+        f"[PASS] V6 First-Principles Unification verified: 0 ponder_loss, MERA=(32,64,128), "
+        f"Gauge-RoPE O(1) stream err={err_str:.2e}, chunk err={err_chunk:.2e}, "
+        f"ckpt grad err={max_g_diff:.2e}, RM K=1..8 depths={k_depths}"
+    )
 
 
 def test_ddp_unused_param_safety_all_7_archs() -> None:
@@ -452,7 +577,7 @@ def test_streaming_decode_and_curvature_radar() -> None:
     err = (logits_par - logits_str).abs().max().item()
     assert err < 1e-5, f"O(1) Dual-Fiber streaming decode mismatch: {err}"
 
-    for arch in ("holonomy_full", "holonomy_pure", "deltanet_hybrid", "llama_rope"):
+    for arch in ("holonomy_v6", "holonomy_v6_pure", "holonomy_full", "holonomy_pure", "deltanet_hybrid", "llama_rope"):
         model = build_model(arch, preset="nano", vocab_size=320).eval()
         prompt = torch.randint(0, 320, (2, 20))
         gen = model.generate(prompt, max_new_tokens=10, temperature=0.0)
@@ -484,13 +609,13 @@ def test_sft_prompt_masking() -> None:
     print(f"[PASS] SFT exact prompt masking verified (prompt_len={plen}, resp_len={len(ids)-plen})")
 
 
-def _ddp_worker(rank: int, world_size: int, port: int, result_queue) -> None:
+def _ddp_worker(rank: int, world_size: int, port: int, result_queue, arch: str = "holonomy_v6") -> None:
     os.environ["MASTER_ADDR"] = "127.0.0.1"
     os.environ["MASTER_PORT"] = str(port)
     dist.init_process_group(backend="gloo", rank=rank, world_size=world_size)
     try:
         torch.manual_seed(123)
-        model = build_model("holonomy_full", preset="nano", vocab_size=320, use_checkpoint=True)
+        model = build_model(arch, preset="nano", vocab_size=320, use_checkpoint=True)
         ddp_model = DDP(model, gradient_as_bucket_view=True)
         opt = torch.optim.AdamW(ddp_model.parameters(), lr=1e-3)
 
@@ -516,15 +641,16 @@ def _ddp_worker(rank: int, world_size: int, port: int, result_queue) -> None:
 
 
 def test_real_ddp_allreduce() -> None:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    ctx = mp.get_context("spawn")
-    q = ctx.Queue()
-    mp.spawn(_ddp_worker, args=(2, port, q), nprocs=2, join=True)
-    max_diff = q.get(timeout=15)
-    assert max_diff < 1e-6, f"DDP All-Reduce divergence: {max_diff}"
-    print(f"[PASS] Real 2-process V3 DDP All-Reduce (Dual-Fiber O(16) + Weight-Tied Thinking + grad_ckpt): diff={max_diff:.2e}")
+    for arch in ("holonomy_v6", "holonomy_full"):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        ctx = mp.get_context("spawn")
+        q = ctx.Queue()
+        mp.spawn(_ddp_worker, args=(2, port, q, arch), nprocs=2, join=True)
+        max_diff = q.get(timeout=20)
+        assert max_diff < 1e-6, f"DDP All-Reduce divergence ({arch}): {max_diff}"
+        print(f"[PASS] Real 2-process DDP All-Reduce ({arch} + grad_ckpt): diff={max_diff:.2e}")
 
 
 if __name__ == "__main__":
@@ -533,10 +659,11 @@ if __name__ == "__main__":
     test_curvature_thinking_non_collapsing_and_test_time_scaling()
     test_v4_mera_pyramid_recurrent_core_and_v3_compat()
     test_parameter_parity_and_ffn_reclamation()
+    test_v6_minimalist_unification_and_gauge_rope()
     test_ddp_unused_param_safety_all_7_archs()
     test_strict_causality_all_7_archs()
     test_streaming_decode_and_curvature_radar()
     test_dynamic_niah_task_generator()
     test_sft_prompt_masking()
     test_real_ddp_allreduce()
-    print("\nALL HOLONOMY-LM V4.5 TESTS PASSED!")
+    print("\nALL HOLONOMY-LM V6 TESTS PASSED!")

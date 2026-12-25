@@ -45,9 +45,12 @@ from .gauge_layers import (
     RMSNorm,
     RecurrentGaugeCoreBlock,
     SwiGLUFFN,
+    VariationalGaugeCoreBlock,
 )
 
 ALL_ARCHS = (
+    "holonomy_v6",
+    "holonomy_v6_pure",
     "holonomy_full",
     "holonomy_pure",
     "deltanet_hybrid",
@@ -85,6 +88,13 @@ class ModelConfig:
     non_bypassable_core: bool = False           # V4.5 Huginn-style non-bypassable Prelude - Core^K - Coda!
     core_n_layers: int = 1                      # Number of consecutive Gauge layers inside the recurrent Core (2 in V4.5!)
     use_fiber_router: bool = False              # Content-adaptive Dual-Fiber output router + persistent static head
+    # V6 First-Principles Minimalism & Unification (default V5 values for 100% strict=True V3-V5 compat!)
+    v6_variational_core: bool = False           # Zero-magic-number Robbins-Monro fixed-point Core (0 ponder_loss!)
+    use_gauge_rope: bool = False                # 0-param Atlas-inspired Relative Holonomy SWA (Spin(4) + 1D RoPE)
+    use_macro_gate: bool = True                 # False in V6: removes redundant macro_gate_proj
+    macro_rank_override: int = 0                # >0 in V6: lean Wilson curvature radar rank
+    wide_rot_spectrum: bool = False             # True in V6: unified full-head flat->agile Spin(4) spectrum
+    gauge_rank: int = 0                         # >0 in V6: low-rank Lie-algebra connection factorization (reclaims FFN!)
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -130,7 +140,26 @@ def get_preset_config(
     def _make(a: str, d_ff_val: int) -> ModelConfig:
         d = dict(dims, d_ff=d_ff_val)
         m_scales = (8, 16, 32) if preset in ("nano", "tiny") else (16, 64, 128)
+        v6_scales = (8, 16, 32) if preset in ("nano", "tiny") else (32, 64, 128)
+        v6_grank = 0 if preset in ("nano", "tiny") else (64 if preset == "small" else 96)
+        v6_mrank = min(32, max(16, dims["d_model"] // 16))
         c_layers = 2 if dims["n_layers"] >= 6 else 1
+        if a in ("holonomy_v6", "holonomy_v6_pure"):
+            is_hyb = a == "holonomy_v6"
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                dual_fiber=False, wide_rot_spectrum=True, gauge_rank=v6_grank,
+                use_wilson_curvature=True, use_macro_gate=False, macro_rank_override=v6_mrank,
+                use_state_feedback=False, use_fiber_router=False,
+                n_think_steps=n_think_steps if n_think_steps is not None else 3,
+                target_think_steps=0.0,
+                hybrid_attn_every=4 if is_hyb else 0,
+                hybrid_window_size=512 if is_hyb else None,
+                use_gauge_rope=is_hyb,
+                use_mera_pyramid=True, mera_scales=v6_scales,
+                recurrent_core=True, non_bypassable_core=True, v6_variational_core=True,
+                core_n_layers=c_layers, **d,
+            )
         if a == "holonomy_full":
             return ModelConfig(
                 arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
@@ -214,6 +243,11 @@ class _UnifiedLayer(nn.Module):
         use_feedback: bool = True,
         dual_fiber: bool = True,
         use_fiber_router: bool = False,
+        use_macro_gate: bool = True,
+        macro_rank_override: int = 0,
+        wide_rot_spectrum: bool = False,
+        gauge_rank: int = 0,
+        use_gauge_rope: bool = False,
         window_size: int | None = None,
     ) -> None:
         super().__init__()
@@ -223,7 +257,12 @@ class _UnifiedLayer(nn.Module):
             attn_heads = max(2, d_model // 64)
             while d_model % attn_heads != 0 or (d_model // attn_heads) % 2 != 0:
                 attn_heads -= 1
-            self.mixer = CausalAttentionMixer(d_model=d_model, n_heads=attn_heads, window_size=window_size)
+            self.mixer = CausalAttentionMixer(
+                d_model=d_model,
+                n_heads=attn_heads,
+                window_size=window_size,
+                use_gauge_rope=use_gauge_rope,
+            )
         else:
             self.mixer = NonAbelianGaugeMixer(
                 d_model=d_model,
@@ -237,13 +276,23 @@ class _UnifiedLayer(nn.Module):
                 use_state_feedback=use_feedback,
                 dual_fiber=dual_fiber,
                 use_fiber_router=use_fiber_router,
+                use_macro_gate=use_macro_gate,
+                macro_rank_override=macro_rank_override,
+                wide_rot_spectrum=wide_rot_spectrum,
+                gauge_rank=gauge_rank,
             )
         self.norm2 = RMSNorm(d_model)
         self.ffn = SwiGLUFFN(d_model, d_ff)
 
-    def forward(self, x: torch.Tensor, cache=None, return_aux: bool = False):
+    def forward(
+        self,
+        x: torch.Tensor,
+        cache=None,
+        return_aux: bool = False,
+        gauge_frame_step: tuple[torch.Tensor, torch.Tensor] | None = None,
+    ):
         if self.layer_type == "attn":
-            m_out, new_cache = self.mixer(self.norm1(x), cache=cache)
+            m_out, new_cache = self.mixer(self.norm1(x), cache=cache, gauge_frame_step=gauge_frame_step)
             aux = {
                 "wilson_loss": x.new_tensor(0.0, dtype=torch.float32),
                 "kappa_tokens": x.new_zeros(x.shape[0], x.shape[1], dtype=torch.float32),
@@ -265,6 +314,8 @@ class HolonomyLM(nn.Module):
         self.tok_emb = nn.Embedding(cfg.vocab_size, cfg.d_model)
 
         mixer_mode_map: dict[str, MixerMode] = {
+            "holonomy_v6": "holonomy_o4",
+            "holonomy_v6_pure": "holonomy_o4",
             "holonomy_full": "holonomy_o4",
             "holonomy_pure": "holonomy_o4",
             "deltanet_hybrid": "deltanet",
@@ -308,6 +359,11 @@ class HolonomyLM(nn.Module):
                     use_feedback=cfg.use_state_feedback,
                     dual_fiber=cfg.dual_fiber,
                     use_fiber_router=cfg.use_fiber_router,
+                    use_macro_gate=cfg.use_macro_gate,
+                    macro_rank_override=cfg.macro_rank_override,
+                    wide_rot_spectrum=cfg.wide_rot_spectrum,
+                    gauge_rank=cfg.gauge_rank,
+                    use_gauge_rope=cfg.use_gauge_rope,
                     window_size=None if cfg.arch == "llama_rope" else cfg.hybrid_window_size,
                 )
             )
@@ -354,7 +410,13 @@ class HolonomyLM(nn.Module):
 
         if cfg.n_think_steps > 0:
             n_proto = min(64, max(16, cfg.d_model // 8))
-            if cfg.recurrent_core and cfg.non_bypassable_core and self.layers[self.think_idx].layer_type == "gauge":
+            if cfg.v6_variational_core and self.layers[self.think_idx].layer_type == "gauge":
+                # V6 First-Principles Variational Fixed-Point Gauge Core (Zero magic numbers / zero ponder_loss!)
+                self.eq_block = VariationalGaugeCoreBlock(
+                    d_model=cfg.d_model,
+                    n_think_steps=cfg.n_think_steps,
+                )
+            elif cfg.recurrent_core and cfg.non_bypassable_core and self.layers[self.think_idx].layer_type == "gauge":
                 # V4.5 Non-Bypassable Huginn-Style Multi-Layer Recurrent Gauge Core!
                 self.eq_block = NonBypassableGaugeCoreBlock(
                     d_model=cfg.d_model,
@@ -404,14 +466,17 @@ class HolonomyLM(nn.Module):
             nn.init.normal_(lyr.ffn.w3.weight, mean=0.0, std=res_std)
 
         if self.eq_block is not None:
-            nn.init.zeros_(self.eq_block.halt_proj.weight)
-            if isinstance(self.eq_block, NonBypassableGaugeCoreBlock):
-                nn.init.constant_(self.eq_block.halt_proj.bias, 0.62)
+            if isinstance(self.eq_block, VariationalGaugeCoreBlock):
                 self.eq_block._init_adapter()
-            elif isinstance(self.eq_block, RecurrentGaugeCoreBlock):
-                nn.init.constant_(self.eq_block.halt_proj.bias, 0.45)
             else:
-                nn.init.constant_(self.eq_block.halt_proj.bias, -0.35)
+                nn.init.zeros_(self.eq_block.halt_proj.weight)
+                if isinstance(self.eq_block, NonBypassableGaugeCoreBlock):
+                    nn.init.constant_(self.eq_block.halt_proj.bias, 0.62)
+                    self.eq_block._init_adapter()
+                elif isinstance(self.eq_block, RecurrentGaugeCoreBlock):
+                    nn.init.constant_(self.eq_block.halt_proj.bias, 0.45)
+                else:
+                    nn.init.constant_(self.eq_block.halt_proj.bias, -0.35)
 
     def _init_weights(self, module: nn.Module) -> None:
         if isinstance(module, nn.Linear):
@@ -444,38 +509,50 @@ class HolonomyLM(nn.Module):
         rot_gates = []
         ponder_loss = x.new_tensor(0.0, dtype=torch.float32)
         think_stats = {"think_depth_mean": 0.0, "think_depth_high_curv": 0.0, "think_depth_low_curv": 0.0}
+        is_v6_core = isinstance(self.eq_block, VariationalGaugeCoreBlock)
         is_v45_core = isinstance(self.eq_block, NonBypassableGaugeCoreBlock)
+        is_multi_core = is_v6_core or is_v45_core
         is_v4_core = isinstance(self.eq_block, RecurrentGaugeCoreBlock)
-        core_skip_set = set(self.core_indices[1:]) if is_v45_core else set()
+        core_skip_set = set(self.core_indices[1:]) if is_multi_core else set()
+        last_gauge_step: tuple[torch.Tensor, torch.Tensor] | None = None
 
         for idx, lyr in enumerate(self.layers):
             if idx in core_skip_set:
-                # Already executed inside NonBypassableGaugeCoreBlock at idx == self.core_indices[0]; keep cache aligned!
+                # Already executed inside Multi-Layer Recurrent Core at idx == self.core_indices[0]; keep cache aligned!
                 new_caches.append(None)
                 continue
 
             layer_cache = caches[idx] if caches is not None else None
             stratum = self.layer_mera_stratum[idx]
 
-            # V4.5 Non-Bypassable Multi-Layer Prelude - Core^K - Coda System-2 Reasoning Core!
-            if is_v45_core and idx == self.think_idx:
+            # V4.5/V5/V6 Multi-Layer Prelude - Core^K - Coda System-2 Reasoning Core!
+            if is_multi_core and idx == self.think_idx:
                 curv_field = (
                     torch.stack(upstream_curv_fields, dim=0).mean(dim=0)
                     if upstream_curv_fields
                     else None
                 )
                 core_lyrs = [self.layers[ci] for ci in self.core_indices]
-                x, nc, eq_stats = self.eq_block(
-                    x,
-                    core_layers=core_lyrs,
-                    curv_field=curv_field,
-                    cache=layer_cache,
-                    return_aux=return_aux,
-                    n_steps_override=think_steps_override,
-                    use_checkpoint=self.cfg.use_checkpoint,
-                )
+                core_kwargs: dict = {
+                    "core_layers": core_lyrs,
+                    "curv_field": curv_field,
+                    "cache": layer_cache,
+                    "return_aux": return_aux,
+                    "n_steps_override": think_steps_override,
+                    "use_checkpoint": self.cfg.use_checkpoint,
+                }
+                if is_v6_core:
+                    next_after_core = self.core_indices[-1] + 1
+                    core_kwargs["need_gauge_step"] = bool(
+                        self.cfg.use_gauge_rope
+                        and next_after_core < len(self.layers)
+                        and self.layers[next_after_core].layer_type == "attn"
+                    )
+                x, nc, eq_stats = self.eq_block(x, **core_kwargs)
                 new_caches.append(nc)
                 ponder_loss = eq_stats["ponder_loss"]
+                if "gauge_step" in eq_stats:
+                    last_gauge_step = eq_stats["gauge_step"]
                 think_stats = {
                     "think_depth_mean": eq_stats["think_depth_mean"],
                     "think_depth_high_curv": eq_stats["think_depth_high_curv"],
@@ -534,20 +611,49 @@ class HolonomyLM(nn.Module):
                 continue
 
             if self.cfg.use_checkpoint and self.training and layer_cache is None and not return_aux:
-                def _run_lyr(inp, _l=lyr):
-                    out, _, aux_d = _l(inp, cache=None, return_aux=False)
-                    return out, aux_d["wilson_loss"], aux_d["kappa_tokens"]
-                x, w_l, k_tok = checkpoint(_run_lyr, x, use_reentrant=False)
-                new_caches.append(None)
-                if lyr.layer_type == "gauge" and self.cfg.use_wilson_curvature:
-                    wilson_losses.append(w_l)
-                    mera_stratum_tokens[stratum].append(k_tok)
-                    if idx <= self.think_idx:
-                        upstream_curv_fields.append(k_tok)
+                next_is_attn = bool(
+                    self.cfg.use_gauge_rope
+                    and (idx + 1 < len(self.layers))
+                    and (self.layers[idx + 1].layer_type == "attn")
+                )
+                if lyr.layer_type == "attn" and self.cfg.use_gauge_rope and last_gauge_step is not None:
+                    qL_in, qR_in = last_gauge_step
+                    def _run_attn(inp, qL_s, qR_s, _l=lyr):
+                        out, _, _ = _l(inp, cache=None, return_aux=False, gauge_frame_step=(qL_s, qR_s))
+                        return out
+                    x = checkpoint(_run_attn, x, qL_in, qR_in, use_reentrant=False)
+                    new_caches.append(None)
+                elif lyr.layer_type == "gauge" and next_is_attn:
+                    def _run_lyr_gs(inp, _l=lyr):
+                        out, _, aux_d = _l(inp, cache=None, return_aux=False)
+                        qL_s, qR_s = aux_d["gauge_step"]
+                        return out, aux_d["wilson_loss"], aux_d["kappa_tokens"], qL_s, qR_s
+                    x, w_l, k_tok, qL_out, qR_out = checkpoint(_run_lyr_gs, x, use_reentrant=False)
+                    last_gauge_step = (qL_out, qR_out)
+                    new_caches.append(None)
+                    if self.cfg.use_wilson_curvature:
+                        wilson_losses.append(w_l)
+                        mera_stratum_tokens[stratum].append(k_tok)
+                        if idx <= self.think_idx:
+                            upstream_curv_fields.append(k_tok)
+                else:
+                    def _run_lyr(inp, _l=lyr):
+                        out, _, aux_d = _l(inp, cache=None, return_aux=False)
+                        return out, aux_d["wilson_loss"], aux_d["kappa_tokens"]
+                    x, w_l, k_tok = checkpoint(_run_lyr, x, use_reentrant=False)
+                    new_caches.append(None)
+                    if lyr.layer_type == "gauge" and self.cfg.use_wilson_curvature:
+                        wilson_losses.append(w_l)
+                        mera_stratum_tokens[stratum].append(k_tok)
+                        if idx <= self.think_idx:
+                            upstream_curv_fields.append(k_tok)
             else:
-                x, nc, aux = lyr(x, cache=layer_cache, return_aux=return_aux)
+                gf_step = last_gauge_step if (lyr.layer_type == "attn" and self.cfg.use_gauge_rope) else None
+                x, nc, aux = lyr(x, cache=layer_cache, return_aux=return_aux, gauge_frame_step=gf_step)
                 new_caches.append(nc)
                 if lyr.layer_type == "gauge":
+                    if "gauge_step" in aux:
+                        last_gauge_step = aux["gauge_step"]
                     if aux.get("rot_gate_mean", 0.0) > 0.0:
                         rot_gates.append(aux["rot_gate_mean"])
                     if self.cfg.use_wilson_curvature:
@@ -563,7 +669,7 @@ class HolonomyLM(nn.Module):
                                 upstream_kappa_maps.append(km)
 
             # V3 Closed-Loop Weight-Tied FFN Equilibrium Block (for V3/V3.5 checkpoint compatibility!)
-            if (not is_v4_core) and (not is_v45_core) and self.eq_block is not None and idx == self.think_idx:
+            if (not is_v4_core) and (not is_multi_core) and self.eq_block is not None and idx == self.think_idx:
                 curv_field = (
                     torch.stack(upstream_curv_fields, dim=0).mean(dim=0)
                     if upstream_curv_fields

@@ -46,7 +46,7 @@ from .curvature_ttt import FastParamScope, _GaugeActivityMonitor, _detach_caches
 from .models import HolonomyLM
 
 ROLE_NAMES: tuple[str, ...] = ("gauge_connection", "gauge_gates", "mixer_io", "recurrent_core")
-_CONN_KEYS = (".mixer.gauge_proj.", ".mixer.rot_gate_proj.")
+_CONN_KEYS = (".mixer.gauge_proj.", ".mixer.gauge_down.", ".mixer.rot_gate_proj.")
 _GATE_KEYS = (
     ".mixer.alpha_proj.",
     ".mixer.beta_proj.",
@@ -100,6 +100,10 @@ class MetaTTTConfig:
     refresh_cache_after_adapt: bool = True
     think_steps_override: int | None = None
     bf16: bool = True
+    # V6 Damped-Momentum + Learnable Friston Precision Shield (auto-disabled for V5.0/V5.1 ckpt compat!)
+    use_momentum: bool = True
+    init_momentum: float = 0.55
+    learnable_shield: bool = True
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -187,11 +191,45 @@ class MetaGaugePlasticity(nn.Module):
         p_anc = max(1e-3, min(1.0 - 1e-3, (cfg.init_anchor_retention - 0.85) / 0.148))
         self.anchor_logit = nn.Parameter(torch.tensor(math.log(p_anc / (1.0 - p_anc)), dtype=torch.float32))
 
+        # 5. V6 Per-Role Learnable Damped-Momentum: beta_r = 0.90 * sigmoid(logit_momentum) in (0, 0.90)
+        self.use_momentum = bool(cfg.use_momentum)
+        if self.use_momentum:
+            p_m = max(1e-3, min(1.0 - 1e-3, cfg.init_momentum / 0.90))
+            self.logit_momentum = nn.Parameter(torch.full((4,), math.log(p_m / (1.0 - p_m)), dtype=torch.float32))
+        else:
+            self.register_parameter("logit_momentum", None)
+
+        # 6. V6 Learnable Friston Sensory-Precision Shield (replaces hard-coded 0.60 & 2.5!)
+        self.learnable_shield = bool(cfg.learnable_shield)
+        if self.learnable_shield:
+            frac0 = max(0.36, min(0.84, cfg.corruption_entropy_frac if cfg.corruption_entropy_frac > 0.0 else 0.60))
+            p_f = (frac0 - 0.35) / 0.50
+            self.raw_shield_frac = nn.Parameter(torch.tensor(math.log(p_f / (1.0 - p_f)), dtype=torch.float32))
+            self.raw_shield_slope = nn.Parameter(torch.tensor(math.log(math.expm1(2.5)), dtype=torch.float32))
+        else:
+            self.register_parameter("raw_shield_frac", None)
+            self.register_parameter("raw_shield_slope", None)
+
     def wilson_weight(self) -> torch.Tensor:
         return F.softplus(self.raw_wilson_w).clamp(0.0, 1.0)
 
     def anchor_retention(self) -> torch.Tensor:
         return 0.85 + 0.148 * torch.sigmoid(self.anchor_logit)
+
+    def role_momenta(self) -> torch.Tensor | None:
+        if self.logit_momentum is None:
+            return None
+        return 0.90 * torch.sigmoid(self.logit_momentum)
+
+    def shield_frac(self) -> torch.Tensor | None:
+        if self.raw_shield_frac is None:
+            return None
+        return 0.35 + 0.50 * torch.sigmoid(self.raw_shield_frac)
+
+    def shield_slope(self) -> torch.Tensor | None:
+        if self.raw_shield_slope is None:
+            return None
+        return F.softplus(self.raw_shield_slope).clamp(0.5, 10.0)
 
     def base_group_lrs(self) -> torch.Tensor:
         return self.log_eta.exp().clamp(self.min_lr, self.max_lr)
@@ -205,12 +243,12 @@ class MetaGaugePlasticity(nn.Module):
     def compute_group_step_sizes(
         self,
         feat: torch.Tensor,
-        precision_shield: float,
+        precision_shield: float | torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Return `(group_eff_etas (n_groups,), role_mults (4,))` cleanly differentiable w.r.t. controller params."""
         role_mults = self.compute_role_gates(feat)  # (4,)
         group_mults = role_mults[self.group_role_idx]  # (n_groups,)
-        eff_etas = (self.base_group_lrs() * group_mults * float(precision_shield)).clamp(
+        eff_etas = (self.base_group_lrs() * group_mults * precision_shield).clamp(
             0.0, self.max_lr * self.gate_max
         )
         return eff_etas, role_mults
@@ -245,7 +283,11 @@ class MetaGaugePlasticity(nn.Module):
                     got_mera = True
 
         if not got_mera and log_k_up is not None:
-            if model.eq_block is not None and int(model.eq_block.kappa_ema_steps.item()) > 0:
+            if (
+                model.eq_block is not None
+                and hasattr(model.eq_block, "kappa_ema_steps")
+                and int(model.eq_block.kappa_ema_steps.item()) > 0
+            ):
                 mu = float(model.eq_block.kappa_ema_mean.item())
                 sd = max(float(model.eq_block.kappa_ema_std.item()), 0.05)
                 z_up = max(-4.0, min(4.0, (log_k_up - mu) / sd))
@@ -268,6 +310,34 @@ class MetaGaugePlasticity(nn.Module):
             vals.append(ce_norm)
         feat = torch.tensor(vals[: self.feature_dim], device=device, dtype=torch.float32)
         return feat, z_scalar, log_k_up
+
+    def compute_precision_shield_tensor(
+        self,
+        model: HolonomyLM,
+        chunk_nll: float | None,
+        log_k_up: float | None,
+        online_log_ks: list[float],
+        corruption_entropy_frac: float,
+    ) -> tuple[torch.Tensor, float]:
+        """Differentiable Friston sensory-precision shield (learns threshold & slope when learnable_shield=True)."""
+        dev = self.log_eta.device
+        if chunk_nll is None or corruption_entropy_frac <= 0.0:
+            one = torch.tensor(1.0, device=dev, dtype=torch.float32)
+            return one, 1.0
+        log_v = math.log(max(model.cfg.vocab_size, 2))
+        local_jump = 0.0
+        if online_log_ks and log_k_up is not None:
+            local_mu = sum(online_log_ks) / len(online_log_ks)
+            local_jump = max(0.0, log_k_up - local_mu)
+        jump_boost = 1.5 * max(0.0, local_jump - 0.15) if (chunk_nll > 0.48 * log_v) else 0.0
+        if self.learnable_shield and self.raw_shield_frac is not None and self.raw_shield_slope is not None:
+            s_thresh = self.shield_frac() * log_v
+            slope = self.shield_slope()
+            logit_corrupt = (slope * (float(chunk_nll) - s_thresh + jump_boost)).clamp(-30.0, 30.0)
+            pi_t = torch.sigmoid(-logit_corrupt)
+            return pi_t, float(pi_t.detach().item())
+        pi_f = self.compute_precision_shield(model, chunk_nll, log_k_up, online_log_ks, corruption_entropy_frac)
+        return torch.tensor(pi_f, device=dev, dtype=torch.float32), pi_f
 
     @staticmethod
     def compute_precision_shield(
@@ -314,7 +384,7 @@ class MetaGaugePlasticity(nn.Module):
             g = self.compute_role_gates(torch.tensor(v[: self.feature_dim], device=dev, dtype=torch.float32)).cpu().tolist()
             return {rn: round(g[i], 3) for i, rn in enumerate(ROLE_NAMES)}
 
-        return {
+        out_summ: dict[str, Any] = {
             "n_meta_params": sum(p.numel() for p in self.parameters()),
             "n_groups": self.n_groups,
             "feature_dim": self.feature_dim,
@@ -325,6 +395,16 @@ class MetaGaugePlasticity(nn.Module):
             "ood_prose_role_gates": _probe([1.8, 1.8, 1.8], 4.3),
             "role_etas": role_stats,
         }
+        rm = self.role_momenta()
+        if rm is not None:
+            rm_list = rm.detach().cpu().tolist()
+            out_summ["role_momenta"] = {rn: round(rm_list[i], 4) for i, rn in enumerate(ROLE_NAMES)}
+        sf = self.shield_frac()
+        ss = self.shield_slope()
+        if sf is not None and ss is not None:
+            out_summ["shield_frac"] = round(float(sf.item()), 4)
+            out_summ["shield_slope"] = round(float(ss.item()), 4)
+        return out_summ
 
 
 def meta_episode_forward(
@@ -381,6 +461,8 @@ def meta_episode_forward(
 
     rho = plasticity.anchor_retention()
     w_wilson = plasticity.wilson_weight()
+    role_mom = plasticity.role_momenta()
+    mom_state: dict[str, torch.Tensor] = {}
     use_wilson = bool(model.cfg.use_wilson_curvature)
 
     for s_idx, sup in enumerate(sup_chunks):
@@ -410,7 +492,7 @@ def meta_episode_forward(
         feat, _, log_k_up = plasticity.extract_mera_features(
             model, out_s, online_log_ks, device, chunk_nll=chunk_nll_val
         )
-        pi_s = plasticity.compute_precision_shield(
+        pi_t, pi_s = plasticity.compute_precision_shield_tensor(
             model=model,
             chunk_nll=chunk_nll_val,
             log_k_up=log_k_up,
@@ -420,12 +502,12 @@ def meta_episode_forward(
         if log_k_up is not None and pi_s >= 0.5:
             online_log_ks.append(log_k_up)
 
-        group_etas, role_mults = plasticity.compute_group_step_sizes(feat, pi_s)
+        group_etas, role_mults = plasticity.compute_group_step_sizes(feat, pi_t)
         eff_etas_log.append(float(group_etas.detach().mean().item()))
         role_mults_log.append(float(role_mults.detach().mean().item()))
         shield_log.append(pi_s)
 
-        # V5.1 Surprise-Damped Trust-Region Scaling: prevents unit-RMS explosion on already-solved chunks!
+        # V5.1/V6 Surprise-Damped Trust-Region Scaling: prevents unit-RMS explosion on already-solved chunks!
         damp = math.tanh(max(chunk_nll_val, 0.0)) if cfg.surprise_damping else 1.0
         keep_sup0_graph = (s_idx == 0) and any_base_trainable and (cfg.base_ce_weight > 0.0)
 
@@ -466,8 +548,19 @@ def meta_episode_forward(
                 else:
                     step_dir = w_wilson * gh_w  # type: ignore[operator]
 
+                # V6 Per-Role Differentiable Damped Momentum (integrates consistent multi-chunk OOD drift!)
+                if role_mom is not None:
+                    beta_r = role_mom[plasticity.param_to_role[name]]
+                    if name in mom_state:
+                        eff_dir = beta_r * mom_state[name] + (1.0 - beta_r) * step_dir
+                    else:
+                        eff_dir = step_dir
+                    mom_state[name] = eff_dir.detach()
+                else:
+                    eff_dir = step_dir
+
                 eta_p = group_etas[plasticity.param_to_group[name]]
-                upd = cur_p - (eta_p * step_dir).to(cur_p.dtype)
+                upd = cur_p - (eta_p * eff_dir).to(cur_p.dtype)
                 r_d = rho.to(cur_p.dtype)
                 new_theta[name] = r_d * upd + (1.0 - r_d) * theta_0[name]
             theta_cur = new_theta
@@ -623,8 +716,10 @@ class MetaCurvatureTTTEngine:
         group_etas: torch.Tensor,
         w_wilson: float,
         rho: float,
+        mom_buf: dict[str, torch.Tensor] | None = None,
+        role_mom_list: list[float] | None = None,
     ) -> bool:
-        """Single-backward surprise-damped trust-region Meta-TTT step (~1.8x faster than V5.0, 0 Adam state!)."""
+        """Single-backward surprise-damped trust-region (+ V6 Damped-Momentum) Meta-TTT step!"""
         if chunk_ids.shape[1] < 2:
             return False
         self.model.eval()
@@ -666,8 +761,17 @@ class MetaCurvatureTTTEngine:
                 step_dir = _rms_normalize_grad(grads[idx_p], self.cfg.grad_clip, scale=damp)
                 if step_dir is None:
                     continue
+                if mom_buf is not None and role_mom_list is not None:
+                    beta_r = role_mom_list[self.plasticity.param_to_role[name]]
+                    if name in mom_buf:
+                        mom_buf[name].mul_(beta_r).add_(step_dir, alpha=(1.0 - beta_r))
+                    else:
+                        mom_buf[name] = step_dir.clone()
+                    eff_dir = mom_buf[name]
+                else:
+                    eff_dir = step_dir
                 eta_p = etas_list[self.plasticity.param_to_group[name]]
-                p.add_(step_dir.to(p.dtype), alpha=-eta_p)
+                p.add_(eff_dir.to(p.dtype), alpha=-eta_p)
                 p.mul_(rho).add_(snapshot[name], alpha=(1.0 - rho))
                 did_any = True
         return did_any
@@ -693,6 +797,9 @@ class MetaCurvatureTTTEngine:
 
         w_wilson = float(self.plasticity.wilson_weight().item())
         rho = float(self.plasticity.anchor_retention().item())
+        rm_t = self.plasticity.role_momenta()
+        role_mom_list = rm_t.detach().cpu().tolist() if rm_t is not None else None
+        mom_buf: dict[str, torch.Tensor] | None = {} if role_mom_list is not None else None
         base_eta_mean = max(float(self.plasticity.base_group_lrs().mean().item()), 1e-8)
 
         try:
@@ -770,10 +877,10 @@ class MetaCurvatureTTTEngine:
                     feat, curv_z, log_k_up = self.plasticity.extract_mera_features(
                         self.model, out_ev, online_log_ks, self.device, chunk_nll=chunk_nll
                     )
-                    pi_s = self.plasticity.compute_precision_shield(
+                    pi_t, pi_s = self.plasticity.compute_precision_shield_tensor(
                         self.model, chunk_nll, log_k_up, online_log_ks, cfg.corruption_entropy_frac
                     )
-                    group_etas, _ = self.plasticity.compute_group_step_sizes(feat, pi_s)
+                    group_etas, _ = self.plasticity.compute_group_step_sizes(feat, pi_t)
                     lr_mult = float(group_etas.mean().item()) / base_eta_mean
 
                 if log_k_up is not None and pi_s >= 0.5:
@@ -790,7 +897,9 @@ class MetaCurvatureTTTEngine:
                 if should_adapt:
                     self._sync_if_cuda()
                     t_ad0 = time.perf_counter()
-                    did_step = self._adapt_one_chunk(chunk, caches_before, snapshot, group_etas, w_wilson, rho)
+                    did_step = self._adapt_one_chunk(
+                        chunk, caches_before, snapshot, group_etas, w_wilson, rho, mom_buf, role_mom_list
+                    )
                     if did_step and cfg.refresh_cache_after_adapt:
                         monitor.reset()
                         monitor.active = True
@@ -895,6 +1004,8 @@ class MetaCurvatureTTTEngine:
                 "per_chunk": per_chunk,
             }
         finally:
+            if mom_buf is not None:
+                mom_buf.clear()
             monitor.close()
             self._restore(snapshot, orig_req)
 
@@ -923,6 +1034,9 @@ class MetaCurvatureTTTEngine:
         self.plasticity.eval()
         w_wilson = float(self.plasticity.wilson_weight().item())
         rho = float(self.plasticity.anchor_retention().item())
+        rm_t = self.plasticity.role_momenta()
+        role_mom_list = rm_t.detach().cpu().tolist() if rm_t is not None else None
+        mom_buf: dict[str, torch.Tensor] | None = {} if role_mom_list is not None else None
 
         try:
             self._configure_grad_flags()
@@ -957,16 +1071,18 @@ class MetaCurvatureTTTEngine:
                     feat, _, log_k_up = self.plasticity.extract_mera_features(
                         self.model, out_ev, online_log_ks, self.device, chunk_nll=chunk_nll_p
                     )
-                    pi_s = self.plasticity.compute_precision_shield(
+                    pi_t, pi_s = self.plasticity.compute_precision_shield_tensor(
                         self.model, chunk_nll_p, log_k_up, online_log_ks, cfg.corruption_entropy_frac
                     )
-                    group_etas, _ = self.plasticity.compute_group_step_sizes(feat, pi_s)
+                    group_etas, _ = self.plasticity.compute_group_step_sizes(feat, pi_t)
 
                 if log_k_up is not None and pi_s >= 0.5:
                     online_log_ks.append(log_k_up)
 
                 if pi_s >= cfg.corruption_shield_cutoff and (t1 - t0) >= 2:
-                    did_step = self._adapt_one_chunk(chunk, caches_before, snapshot, group_etas, w_wilson, rho)
+                    did_step = self._adapt_one_chunk(
+                        chunk, caches_before, snapshot, group_etas, w_wilson, rho, mom_buf, role_mom_list
+                    )
                     if did_step and cfg.refresh_cache_after_adapt:
                         with torch.no_grad():
                             with torch.amp.autocast(
@@ -1039,4 +1155,6 @@ class MetaCurvatureTTTEngine:
             }
             return torch.cat(generated, dim=1), info
         finally:
+            if mom_buf is not None:
+                mom_buf.clear()
             self._restore(snapshot, orig_req)

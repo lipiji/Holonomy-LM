@@ -190,6 +190,33 @@ def quaternion_chunk_product(q: torch.Tensor) -> torch.Tensor:
     return F.normalize(cur[:, 0], dim=-1, eps=1e-8)
 
 
+def quaternion_prefix_product(
+    q: torch.Tensor,
+    q_init: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """Strictly causal parallel O(log T) Hillis-Steele inclusive quaternion prefix product.
+
+    Computes Q[:, t] = q[:, t] * q[:, t-1] * ... * q[:, 0] * q_init for every t in 0..T-1
+    with per-step unit normalization so ||Q[:, t]|| == 1 over arbitrary context lengths.
+
+    Args:
+        q     : (B, T, N, 4) per-token unit quaternions.
+        q_init: optional (B, N, 4) incoming cumulative unit quaternion from prior streaming chunk.
+    Returns:
+        Q     : (B, T, N, 4) cumulative unit quaternions (FP32).
+    """
+    cur = F.normalize(q.float(), dim=-1, eps=1e-8)
+    T = cur.shape[1]
+    offset = 1
+    while offset < T:
+        composed = F.normalize(qmul(cur[:, offset:], cur[:, :-offset]), dim=-1, eps=1e-8)
+        cur = torch.cat([cur[:, :offset], composed], dim=1)
+        offset <<= 1
+    if q_init is not None:
+        cur = F.normalize(qmul(cur, q_init.float().unsqueeze(1)), dim=-1, eps=1e-8)
+    return cur
+
+
 def dyadic_gauge_scan(U_steps: torch.Tensor) -> torch.Tensor:
     """Parallel prefix composition in SO(k)^m using Hillis-Steele scan (O(log T) depth)."""
     cur = U_steps

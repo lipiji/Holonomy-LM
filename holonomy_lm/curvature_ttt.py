@@ -99,11 +99,13 @@ def _detach_caches(caches: list | None) -> list | None:
 # Parameter name suffixes inside NonAbelianGaugeMixer / CausalAttentionMixer / eq_block
 _CONNECTION_ONLY_KEYS = (
     ".mixer.gauge_proj.",
+    ".mixer.gauge_down.",
     ".mixer.rot_gate_proj.",
 )
 
 _GAUGE_ONLY_KEYS = (
     ".mixer.gauge_proj.",
+    ".mixer.gauge_down.",
     ".mixer.rot_gate_proj.",
     ".mixer.alpha_proj.",
     ".mixer.beta_proj.",
@@ -257,7 +259,11 @@ class CurvatureTTTEngine:
         #   - V3/V3.5 fallback upstream eq_block prior
         self.prior_mu_log_k: float | None = None
         self.prior_std_log_k: float = 0.5
-        if model.eq_block is not None and int(model.eq_block.kappa_ema_steps.item()) > 0:
+        if (
+            model.eq_block is not None
+            and hasattr(model.eq_block, "kappa_ema_steps")
+            and int(model.eq_block.kappa_ema_steps.item()) > 0
+        ):
             self.prior_mu_log_k = float(model.eq_block.kappa_ema_mean.item())
             self.prior_std_log_k = max(float(model.eq_block.kappa_ema_std.item()), 0.05)
 

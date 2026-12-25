@@ -118,9 +118,9 @@ fi
 # 2. Real-time Shared-GPU VRAM Probing & Hyperparameter Auto-Tuning
 VOCAB_SIZE="$(python -c "import json; print(json.load(open('${DATA_DIR}/meta.json'))['vocab_size'])")"
 if [ "${AUTO_TUNE}" = "1" ]; then
-    echo ">>> [Stage 1.5] Probing real-time free VRAM across ${NUM_GPUS} shared GPU(s)..."
+    echo ">>> [Stage 1.5] Probing real-time free VRAM across ${NUM_GPUS} shared GPU(s) (arch=${ARCHS[0]})..."
     _AUTOTUNE_EXPORTS="$(python scripts/auto_tune_gpu.py \
-        --arch holonomy_full \
+        --arch "${ARCHS[0]}" \
         --preset "${PRESET}" \
         --vocab-size "${VOCAB_SIZE}" \
         --seq-len "${SEQ_LEN}" \
@@ -233,19 +233,34 @@ if [ "${RUN_SHOWCASE}" = "1" ]; then
 fi
 
 META_CKPT_ARG=()
-if [ "${RUN_META_TTT}" = "1" ] && [ -f "runs/base_${PRESET}_holonomy_full/base_latest.pt" ]; then
-    META_OUT="runs/meta_ttt_${PRESET}_holonomy_full"
+META_BASE_ARCH=""
+for _cand_a in "${ARCHS[@]}"; do
+    if [[ "${_cand_a}" == holonomy* ]] && [ -f "runs/base_${PRESET}_${_cand_a}/base_latest.pt" ]; then
+        META_BASE_ARCH="${_cand_a}"
+        break
+    fi
+done
+if [ -z "${META_BASE_ARCH}" ]; then
+    for _cand_a in holonomy_v6 holonomy_full; do
+        if [ -f "runs/base_${PRESET}_${_cand_a}/base_latest.pt" ]; then
+            META_BASE_ARCH="${_cand_a}"
+            break
+        fi
+    done
+fi
+if [ "${RUN_META_TTT}" = "1" ] && [ -n "${META_BASE_ARCH}" ]; then
+    META_OUT="runs/meta_ttt_${PRESET}_${META_BASE_ARCH}"
     echo "========================================================================"
-    echo ">>> [Stage 2.55] V5 Bi-Level Meta-Curvature-TTT Training (${META_TTT_STEPS} steps)..."
+    echo ">>> [Stage 2.55] V6 Bi-Level Momentum Meta-Curvature-TTT (${META_BASE_ARCH}, ${META_TTT_STEPS} steps)..."
     echo "========================================================================"
     if [ "${NUM_GPUS}" -gt 1 ]; then
         torchrun --nproc_per_node="${NUM_GPUS}" --master_port="${MASTER_PORT}" scripts/train_meta_ttt.py \
-            --base-ckpt "runs/base_${PRESET}_holonomy_full/base_latest.pt" \
+            --base-ckpt "runs/base_${PRESET}_${META_BASE_ARCH}/base_latest.pt" \
             --data-dir "${DATA_DIR}" \
             --steps "${META_TTT_STEPS}" --bf16 --out-dir "${META_OUT}"
     else
         python scripts/train_meta_ttt.py \
-            --base-ckpt "runs/base_${PRESET}_holonomy_full/base_latest.pt" \
+            --base-ckpt "runs/base_${PRESET}_${META_BASE_ARCH}/base_latest.pt" \
             --data-dir "${DATA_DIR}" \
             --steps "${META_TTT_STEPS}" --bf16 --out-dir "${META_OUT}"
     fi

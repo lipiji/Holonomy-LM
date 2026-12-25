@@ -44,10 +44,13 @@ from holonomy_lm.models import build_model
 
 
 def test_bilevel_functional_call_gradients() -> None:
-    """Verify exact analytic meta-grads in BOTH pure zero-drift mode (base frozen) AND FO-MAML mode!"""
-    for freeze_base in (True, False):
+    """Verify exact analytic meta-grads in BOTH pure zero-drift mode (base frozen) AND FO-MAML mode!
+    Includes ALL 9 V6 meta-parameter tensors (log_eta, curv_fc1/2, raw_wilson_w, anchor_logit,
+    logit_momentum, raw_shield_frac, raw_shield_slope) on BOTH holonomy_v6 AND holonomy_full!
+    """
+    for arch, freeze_base in (("holonomy_v6", True), ("holonomy_full", True), ("holonomy_full", False)):
         torch.manual_seed(101)
-        model = build_model("holonomy_full", preset="nano", vocab_size=320)
+        model = build_model(arch, preset="nano", vocab_size=320)
         with torch.no_grad():
             model.mera_ema_mean.fill_(-3.2)
             model.mera_ema_std.fill_(0.35)
@@ -60,12 +63,16 @@ def test_bilevel_functional_call_gradients() -> None:
             if freeze_base or ".mixer.macro_down." in n or ".mixer.macro_up." in n:
                 p.requires_grad_(False)
 
+        # Use corruption_shield_cutoff=0.0 on untrained random model so pi_s in (0, 1) stays differentiable!
         cfg = MetaTTTConfig(
             chunk_size=24,
             n_support_chunks=2,
             param_scope="all_mixers",
             base_inner_lr=5e-4,
-            corruption_entropy_frac=0.0,
+            corruption_entropy_frac=0.60,
+            corruption_shield_cutoff=0.0,
+            use_momentum=True,
+            learnable_shield=True,
             bf16=False,
         )
         plasticity = MetaGaugePlasticity(model, cfg)
@@ -75,10 +82,13 @@ def test_bilevel_functional_call_gradients() -> None:
         assert torch.isfinite(out["loss"]), f"Non-finite meta loss: {out['loss']}"
         out["loss"].backward()
 
+        n_meta_tensors = 0
         for n, p in plasticity.named_parameters():
-            assert p.grad is not None, f"Missing meta-gradient on plasticity.{n} (freeze_base={freeze_base})!"
-            assert torch.isfinite(p.grad).all(), f"Non-finite meta-gradient on plasticity.{n}!"
-            assert float(p.grad.norm().item()) > 0.0, f"Zero meta-gradient on plasticity.{n}!"
+            n_meta_tensors += 1
+            assert p.grad is not None, f"Missing meta-gradient on {arch}/plasticity.{n} (freeze_base={freeze_base})!"
+            assert torch.isfinite(p.grad).all(), f"Non-finite meta-gradient on {arch}/plasticity.{n}!"
+            assert float(p.grad.norm().item()) > 0.0, f"Zero meta-gradient on {arch}/plasticity.{n}!"
+        assert n_meta_tensors == 10, f"Expected 10 V6 meta-parameter tensors, got {n_meta_tensors}"
 
         if freeze_base:
             assert all(p.grad is None for p in model.parameters()), "Frozen base params unexpectedly received grads!"
@@ -88,7 +98,13 @@ def test_bilevel_functional_call_gradients() -> None:
 
         assert (model.mera_ema_steps == 100).all(), "MERA EMA buffers mutated during meta_episode_forward!"
 
-    # Verify V5.1 surprise-damping shrinks near-zero-loss noise gradients cleanly!
+    # Verify V5.1 backward-compat mode (use_momentum=False, learnable_shield=False -> 7 tensors)
+    m_compat = build_model("holonomy_full", preset="nano", vocab_size=320)
+    cfg_v51 = MetaTTTConfig(use_momentum=False, learnable_shield=False, bf16=False)
+    p_v51 = MetaGaugePlasticity(m_compat, cfg_v51)
+    assert len(list(p_v51.named_parameters())) == 7
+
+    # Verify V5.1/V6 surprise-damping shrinks near-zero-loss noise gradients cleanly!
     g_raw = torch.randn(32, 32) * 1e-4
     g_undamped = _rms_normalize_grad(g_raw, clip_val=5.0, scale=1.0)
     g_damped = _rms_normalize_grad(g_raw, clip_val=5.0, scale=math.tanh(0.03))
@@ -96,55 +112,64 @@ def test_bilevel_functional_call_gradients() -> None:
     ratio = float(g_damped.norm().item() / g_undamped.norm().item())
     assert 0.025 <= ratio <= 0.035, f"Unexpected surprise damping ratio: {ratio}"
     print(
-        f"[PASS] V5.1 Bi-Level functional_call gradients verified (BOTH pure-meta & FO-MAML, 7-dim MERA+Surprise, "
-        f"ALL 6 meta tensors live!) + surprise damping ratio={ratio:.4f}"
+        f"[PASS] V6 Bi-Level functional_call gradients verified (holonomy_v6 & holonomy_full, pure-meta & FO-MAML, "
+        f"ALL 9 V6 meta tensors incl. momentum + shield live!) + V5.1 compat + surprise damping={ratio:.4f}"
     )
 
 
 def test_meta_engine_zero_leakage_and_weight_hygiene() -> None:
-    """Prove single-backward MetaCurvatureTTTEngine has EXACT 0.00e+00 future leakage & bit-identical reset!"""
-    torch.manual_seed(202)
-    W = 32
-    model = build_model("holonomy_full", preset="nano", vocab_size=320).eval()
-    with torch.no_grad():
-        model.mera_ema_mean.fill_(-3.0)
-        model.mera_ema_std.fill_(0.4)
-        model.mera_ema_steps.fill_(500)
+    """Prove single-backward V6 Damped-Momentum MetaCurvatureTTTEngine has EXACT 0.00e+00 future leakage!"""
+    for arch in ("holonomy_v6", "holonomy_full"):
+        torch.manual_seed(202)
+        W = 32
+        model = build_model(arch, preset="nano", vocab_size=320).eval()
+        with torch.no_grad():
+            model.mera_ema_mean.fill_(-3.0)
+            model.mera_ema_std.fill_(0.4)
+            model.mera_ema_steps.fill_(500)
 
-    cfg = MetaTTTConfig(chunk_size=W, param_scope="all_mixers", base_inner_lr=5e-4, corruption_entropy_frac=0.0, bf16=False)
-    plasticity = MetaGaugePlasticity(model, cfg).eval()
-    eng = MetaCurvatureTTTEngine(model, plasticity, cfg)
+        cfg = MetaTTTConfig(
+            chunk_size=W,
+            param_scope="all_mixers",
+            base_inner_lr=5e-4,
+            corruption_entropy_frac=0.0,
+            use_momentum=True,
+            learnable_shield=True,
+            bf16=False,
+        )
+        plasticity = MetaGaugePlasticity(model, cfg).eval()
+        eng = MetaCurvatureTTTEngine(model, plasticity, cfg)
 
-    before_params = {n: p.detach().clone() for n, p in model.named_parameters()}
-    before_req = {n: p.requires_grad for n, p in model.named_parameters()}
+        before_params = {n: p.detach().clone() for n, p in model.named_parameters()}
+        before_req = {n: p.requires_grad for n, p in model.named_parameters()}
 
-    x_a = torch.randint(0, 320, (1, 3 * W))
-    x_b = x_a.clone()
-    x_b[:, 2 * W :] = (x_b[:, 2 * W :] + 41) % 320
-    x_c = x_a.clone()
-    x_c[:, W : 2 * W] = (x_c[:, W : 2 * W] + 19) % 320
+        x_a = torch.randint(0, 320, (1, 3 * W))
+        x_b = x_a.clone()
+        x_b[:, 2 * W :] = (x_b[:, 2 * W :] + 41) % 320
+        x_c = x_a.clone()
+        x_c[:, W : 2 * W] = (x_c[:, W : 2 * W] + 19) % 320
 
-    res_a = eng.evaluate_sequence(x_a)
-    res_b = eng.evaluate_sequence(x_b)
-    res_c = eng.evaluate_sequence(x_c)
+        res_a = eng.evaluate_sequence(x_a)
+        res_b = eng.evaluate_sequence(x_b)
+        res_c = eng.evaluate_sequence(x_c)
 
-    for ci in (0, 1):
-        for field in ("nll", "ppl", "kappa_before", "curv_z", "lr_mult", "gen_rms_before"):
-            assert res_a["per_chunk"][ci][field] == res_b["per_chunk"][ci][field], (
-                f"Meta-TTT LEAKAGE C{ci}.{field}: {res_a['per_chunk'][ci][field]} != {res_b['per_chunk'][ci][field]}"
-            )
-    assert res_a["per_chunk"][0]["nll"] == res_c["per_chunk"][0]["nll"], "Meta-TTT LEAKAGE C0 from C1!"
-    assert res_a["per_chunk"][2]["nll"] != res_b["per_chunk"][2]["nll"]
+        for ci in (0, 1):
+            for field in ("nll", "ppl", "kappa_before", "curv_z", "lr_mult", "gen_rms_before"):
+                assert res_a["per_chunk"][ci][field] == res_b["per_chunk"][ci][field], (
+                    f"Meta-TTT LEAKAGE ({arch}) C{ci}.{field}: {res_a['per_chunk'][ci][field]} != {res_b['per_chunk'][ci][field]}"
+                )
+        assert res_a["per_chunk"][0]["nll"] == res_c["per_chunk"][0]["nll"], f"Meta-TTT LEAKAGE ({arch}) C0 from C1!"
+        assert res_a["per_chunk"][2]["nll"] != res_b["per_chunk"][2]["nll"]
 
-    gen_ids, ginfo = eng.adapt_prefix_and_generate(x_a[:, : 2 * W], max_new_tokens=8, temperature=0.0)
-    assert gen_ids.shape == (1, 2 * W + 8) and ginfo["mode"] == "meta_curvature_ttt"
+        gen_ids, ginfo = eng.adapt_prefix_and_generate(x_a[:, : 2 * W], max_new_tokens=8, temperature=0.0)
+        assert gen_ids.shape == (1, 2 * W + 8) and ginfo["mode"] == "meta_curvature_ttt"
 
-    max_w_diff = max((p.detach() - before_params[n]).abs().max().item() for n, p in model.named_parameters())
-    assert max_w_diff == 0.0, f"Base weights mutated after MetaCurvatureTTTEngine: {max_w_diff}"
-    for n, p in model.named_parameters():
-        assert p.requires_grad == before_req[n]
-    assert (model.mera_ema_steps == 500).all()
-    print("[PASS] V5.1 Single-Backward MetaCurvatureTTTEngine ZERO leakage (diff=0.00e+00) & bit-identical reset!")
+        max_w_diff = max((p.detach() - before_params[n]).abs().max().item() for n, p in model.named_parameters())
+        assert max_w_diff == 0.0, f"Base weights mutated after MetaCurvatureTTTEngine ({arch}): {max_w_diff}"
+        for n, p in model.named_parameters():
+            assert p.requires_grad == before_req[n]
+        assert (model.mera_ema_steps == 500).all()
+    print("[PASS] V6 Damped-Momentum MetaCurvatureTTTEngine ZERO leakage (diff=0.00e+00) on holonomy_v6 & holonomy_full!")
 
 
 def test_pure_meta_plasticity_zero_drift_learning() -> None:

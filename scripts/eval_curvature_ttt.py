@@ -266,10 +266,14 @@ def load_meta_ckpt(
     model.load_state_dict(ckpt["model"], strict=True)
     model.eval()
     meta_cfg = MetaTTTConfig.from_dict(ckpt["meta_config"])
-    if "curv_fc1.weight" in ckpt["plasticity"]:
-        meta_cfg.feature_dim = int(ckpt["plasticity"]["curv_fc1.weight"].shape[1])
+    plast_sd = ckpt["plasticity"]
+    if "curv_fc1.weight" in plast_sd:
+        meta_cfg.feature_dim = int(plast_sd["curv_fc1.weight"].shape[1])
+    # Auto-detect V5.0/V5.1 vs V6 Damped-Momentum & Learnable Shield for 100% strict=True compat!
+    meta_cfg.use_momentum = "logit_momentum" in plast_sd
+    meta_cfg.learnable_shield = "raw_shield_frac" in plast_sd
     plasticity = MetaGaugePlasticity(model, meta_cfg).to(device)
-    plasticity.load_state_dict(ckpt["plasticity"], strict=True)
+    plasticity.load_state_dict(plast_sd, strict=True)
     plasticity.eval()
     tok = HolonomyTokenizer.from_meta(ckpt.get("tokenizer_meta", {"byte_level": False}))
     return model, plasticity, meta_cfg, tok, ckpt.get("plasticity_summary", plasticity.summarize())
@@ -539,6 +543,12 @@ def render_markdown_report(report: dict) -> str:
                 lines.append(f"  - OOD-Prose Role Gates (`|z|=1.8, ce=4.3`): `{summ.get('ood_prose_role_gates', {})}`")
             elif "ood_role_gates" in summ:
                 lines.append(f"  - OOD Role Gates (`|z|=2`): `{summ.get('ood_role_gates', {})}`")
+            if "role_momenta" in summ:
+                lines.append(f"  - Learned V6 Role Momenta (`β`): `{summ['role_momenta']}`")
+            if "shield_frac" in summ:
+                lines.append(
+                    f"  - Learned V6 Friston Shield: `entropy_frac={summ['shield_frac']:.4f}`, `slope={summ.get('shield_slope', 2.5):.3f}`"
+                )
             lines.append(f"  - Learned Per-Role Step Sizes (`η`): `{summ.get('role_etas', {})}`")
         lines.append("")
 
@@ -662,7 +672,11 @@ def main() -> None:
             "tokenizer": tok.name,
         }
         print(f"    arch={model.cfg.arch} | params={n_params:,} | tokenizer={tok.name}")
-        if model.eq_block is not None and int(model.eq_block.kappa_ema_steps.item()) > 0:
+        if (
+            model.eq_block is not None
+            and hasattr(model.eq_block, "kappa_ema_steps")
+            and int(model.eq_block.kappa_ema_steps.item()) > 0
+        ):
             mu_k = float(model.eq_block.kappa_ema_mean.item())
             sd_k = float(model.eq_block.kappa_ema_std.item())
             print(
