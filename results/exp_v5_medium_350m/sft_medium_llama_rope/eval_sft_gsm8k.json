@@ -1,0 +1,32 @@
+{
+  "mode": "sft_eval",
+  "arch": "llama_rope",
+  "params": 343843840,
+  "ckpt": "runs/sft_medium_llama_rope/sft_latest.pt",
+  "sft_dataset": "gsm8k",
+  "val_ce_loss": 1.0703,
+  "val_ppl": 2.916,
+  "numeric_exact_match_pct": 4.69,
+  "num_gen_evaluated": 64,
+  "test_time_scaling_ppl": {},
+  "samples": [
+    {
+      "q": "Solve step by step:\nJanet’s ducks lay 16 eggs per day. She eats three for breakfast every morning an",
+      "gold": "18",
+      "pred": "8",
+      "text": "She eats 3 * 16 = <<3*16=48>>48 eggs a day\nShe sells the remainder at the farmers' market daily for $2 per fresh duck egg for a total of $2 "
+    },
+    {
+      "q": "Solve step by step:\nA robe takes 2 bolts of blue fiber and half that much white fiber.  How many bol",
+      "gold": "3",
+      "pred": "8",
+      "text": "2 bolts of white fiber take 2*2=<<2*2=4>>4 white fiber\n4 white fiber take 4*2=<<4*2=8>>8 white fiber\n#### 8"
+    },
+    {
+      "q": "Solve step by step:\nJosh decides to try flipping a house.  He buys a house for $80,000 and then puts",
+      "gold": "70000",
+      "pred": "120000",
+      "text": "He bought a house for $80,000 and added $50,000 to it so it cost him $80,000+$50,000 = $<<80000+50000=40000>>40000\nHe bought a house for $40"
+    }
+  ]
+}

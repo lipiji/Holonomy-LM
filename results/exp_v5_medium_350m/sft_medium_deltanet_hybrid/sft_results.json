@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "deltanet_hybrid",
+  "params": 343062280,
+  "sft_dataset": "sft_mix",
+  "steps": 1967,
+  "val_ce_loss": 2.1029,
+  "val_ppl": 8.19,
+  "val_wilson_curvature": 0.0,
+  "train_time_s": 2432.14,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "Here is a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest:\n\n```\n\n```\n\n[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,"
+}

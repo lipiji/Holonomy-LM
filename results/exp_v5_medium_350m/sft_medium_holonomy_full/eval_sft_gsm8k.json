@@ -1,0 +1,53 @@
+{
+  "mode": "sft_eval",
+  "arch": "holonomy_full",
+  "params": 343167853,
+  "ckpt": "runs/sft_medium_holonomy_full/sft_latest.pt",
+  "sft_dataset": "gsm8k",
+  "val_ce_loss": 1.087,
+  "val_ppl": 2.965,
+  "numeric_exact_match_pct": 0.0,
+  "num_gen_evaluated": 64,
+  "test_time_scaling_ppl": {
+    "1": {
+      "ppl": 3.018,
+      "avg_steps": 0.793
+    },
+    "2": {
+      "ppl": 2.965,
+      "avg_steps": 1.437
+    },
+    "3": {
+      "ppl": 2.965,
+      "avg_steps": 1.913
+    },
+    "4": {
+      "ppl": 2.97,
+      "avg_steps": 2.347
+    },
+    "6": {
+      "ppl": 3.003,
+      "avg_steps": 3.171
+    }
+  },
+  "samples": [
+    {
+      "q": "Solve step by step:\nJanet’s ducks lay 16 eggs per day. She eats three for breakfast every morning an",
+      "gold": "18",
+      "pred": "4",
+      "text": "She makes 16 eggs per day for breakfast every morning and bakes muffins for her friends every day for a total of 16*3 = <<16*3=48>>48 eggs\nS"
+    },
+    {
+      "q": "Solve step by step:\nA robe takes 2 bolts of blue fiber and half that much white fiber.  How many bol",
+      "gold": "3",
+      "pred": "8",
+      "text": "2 bolts of blue fiber is 2*2=<<2*2=4>>4 bolts\nSo it takes 4+4=<<4+4=8>>8 bolts\n#### 8"
+    },
+    {
+      "q": "Solve step by step:\nJosh decides to try flipping a house.  He buys a house for $80,000 and then puts",
+      "gold": "70000",
+      "pred": "12000",
+      "text": "He bought the house for $80,000*2=$<<80000*2=12000>>12,000\nSo he made 12,000*.2=$<<12000*.2=12000>>12,000\nSo he made 12,000-12,000=$<<12000-"
+    }
+  ]
+}

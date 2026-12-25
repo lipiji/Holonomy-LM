@@ -1,0 +1,32 @@
+{
+  "mode": "sft_eval",
+  "arch": "deltanet_hybrid",
+  "params": 343062280,
+  "ckpt": "runs/sft_medium_deltanet_hybrid/sft_latest.pt",
+  "sft_dataset": "gsm8k",
+  "val_ce_loss": 1.0699,
+  "val_ppl": 2.915,
+  "numeric_exact_match_pct": 0.0,
+  "num_gen_evaluated": 64,
+  "test_time_scaling_ppl": {},
+  "samples": [
+    {
+      "q": "Solve step by step:\nJanet’s ducks lay 16 eggs per day. She eats three for breakfast every morning an",
+      "gold": "18",
+      "pred": "1680",
+      "text": "Janet makes 16 * 3 = <<16*3=48>>48 eggs a day.\nShe makes 48 * 4 = <<48*4=480>>480 eggs a day at the farmers' market.\nShe makes 480 * 4 = <<4"
+    },
+    {
+      "q": "Solve step by step:\nA robe takes 2 bolts of blue fiber and half that much white fiber.  How many bol",
+      "gold": "3",
+      "pred": "4",
+      "text": "The blue fiber takes 2/2=<<2/2=1>>1 bolts of blue fiber\nSo it takes 2*1=<<2*1=2>>2 bolts of blue fiber\nThat means it takes 2*2=<<2*2=4>>4 bo"
+    },
+    {
+      "q": "Solve step by step:\nJosh decides to try flipping a house.  He buys a house for $80,000 and then puts",
+      "gold": "70000",
+      "pred": "1000",
+      "text": "He bought the house for $80,000 and the repairs cost $50,000 so he made a profit of $80,000-50,000=$<<80000-50000=1000>>1000\nHe then bought "
+    }
+  ]
+}

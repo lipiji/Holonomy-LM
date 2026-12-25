@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "llama_rope",
+  "params": 343843840,
+  "sft_dataset": "sft_mix",
+  "steps": 1967,
+  "val_ce_loss": 2.1086,
+  "val_ppl": 8.237,
+  "val_wilson_curvature": 0.0,
+  "train_time_s": 2138.65,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "Here is a crossword puzzle using the knowledge of the biodiversity in the Amazon rainforest:\n\n```\n                                         "
+}

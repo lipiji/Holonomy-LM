@@ -1,0 +1,13 @@
+{
+  "stage": "sft",
+  "arch": "holonomy_full",
+  "params": 343167853,
+  "sft_dataset": "sft_mix",
+  "steps": 1967,
+  "val_ce_loss": 2.0922,
+  "val_ppl": 8.103,
+  "val_wilson_curvature": 0.09436,
+  "train_time_s": 6211.78,
+  "sample_prompt": "Create a crossword puzzle using knowledge of the biodiversity in the Amazon Rainforest.",
+  "sample_response": "Here is a crossword puzzle that uses knowledge of the biodiversity in the Amazon Rainforest:\n\n```python\nimport numpy as np\n\n# Create a matrix of size 10\nmatrix = np.zeros(10)\n\n# Add the keys to the ma"
+}
