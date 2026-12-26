@@ -1,0 +1,61 @@
+{
+  "mode": "base_eval",
+  "arch": "holonomy_v6",
+  "params": 136460017,
+  "ckpt": "runs/base_base_holonomy_v6/base_latest.pt",
+  "ood_ppls": {
+    "512": 30.928,
+    "1024": 40.399,
+    "2048": 39.502,
+    "4096": 31.631
+  },
+  "avg_think_steps_used": 1.55,
+  "think_depth_high_curv": 1.545,
+  "think_depth_low_curv": 1.552,
+  "curv_driven_think_gap": -0.0073,
+  "wilson_curvature_anomaly": {
+    "clean_mean_curvature": 0.07509,
+    "corrupted_mean_curvature": 0.11106,
+    "delta_curvature": 0.03597,
+    "clean_mera_spectrum": {
+      "32": 0.00893,
+      "64": 0.10562,
+      "128": 0.1209
+    },
+    "corrupted_mera_spectrum": {
+      "32": 0.00991,
+      "64": 0.12551,
+      "128": 0.20258
+    },
+    "clean_rot_gate": 0.066,
+    "corrupted_rot_gate": 0.0701,
+    "clean_think_depth": 1.5496,
+    "corrupted_think_depth": 1.5496
+  },
+  "test_time_scaling_ppl": {
+    "1": {
+      "ppl": 42.062,
+      "avg_steps": 1.0
+    },
+    "2": {
+      "ppl": 40.511,
+      "avg_steps": 1.33
+    },
+    "3": {
+      "ppl": 40.399,
+      "avg_steps": 1.55
+    },
+    "4": {
+      "ppl": 40.416,
+      "avg_steps": 1.715
+    },
+    "6": {
+      "ppl": 40.553,
+      "avg_steps": 1.956
+    },
+    "8": {
+      "ppl": 40.759,
+      "avg_steps": 2.133
+    }
+  }
+}
