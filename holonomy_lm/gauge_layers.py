@@ -26,10 +26,15 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.checkpoint import checkpoint
 
-from .lie_ops import qexp, quaternion_chunk_product, quaternion_prefix_product, spin4_act
-from .triton_gauge_kernel import _quat_apply_rows_torch, flash_holonomy_quat_scan, flash_holonomy_scan
+from .lie_ops import qconj, qexp, quaternion_chunk_product, quaternion_prefix_product, spin4_act
+from .triton_gauge_kernel import (
+    _quat_apply_rows_torch,
+    flash_dual_key_scan,
+    flash_holonomy_quat_scan,
+    flash_holonomy_scan,
+)
 
-MixerMode = Literal["holonomy_o4", "holonomy_so4", "deltanet", "mamba_ssm"]
+MixerMode = Literal["holonomy_o4", "holonomy_so4", "abelian_so2", "dual_key_deltanet", "deltanet", "mamba_ssm"]
 
 
 # ---------------------------------------------------------------------------
@@ -109,7 +114,7 @@ class NonAbelianGaugeMixer(nn.Module):
         self.use_macro_gate = bool(use_macro_gate)
         self.wide_rot_spectrum = bool(wide_rot_spectrum)
 
-        if mode in ("holonomy_o4", "holonomy_so4"):
+        if mode in ("holonomy_o4", "holonomy_so4", "abelian_so2"):
             if dual_fiber and n_heads >= 2:
                 self.m_hol = n_heads // 2
                 self.m_stat = n_heads - self.m_hol
@@ -120,7 +125,7 @@ class NonAbelianGaugeMixer(nn.Module):
             self.m_hol = 0
             self.m_stat = n_heads
 
-        self.use_wilson_curvature = use_wilson_curvature and self.m_hol > 0
+        self.use_wilson_curvature = use_wilson_curvature and self.m_hol > 0 and mode in ("holonomy_o4", "holonomy_so4")
         self.use_state_feedback = use_state_feedback
 
         self.short_conv = nn.Conv1d(
@@ -129,28 +134,32 @@ class NonAbelianGaugeMixer(nn.Module):
 
         self.q_proj = nn.Linear(d_model, n_heads * d_k, bias=False)
         self.k_proj = nn.Linear(d_model, n_heads * d_k, bias=False)
+        self.k_write_proj = (
+            nn.Linear(d_model, n_heads * d_k, bias=False) if mode == "dual_key_deltanet" else None
+        )
         self.v_proj = nn.Linear(d_model, n_heads * d_v, bias=False)
         self.out_gate = nn.Linear(d_model, n_heads * d_v, bias=False)
         self.out_proj = nn.Linear(n_heads * d_v, d_model, bias=False)
         self.head_norm = RMSNorm(d_v)
 
-        # Fair log-spaced multi-scale decay spectrum (half-life ~3.5 tokens -> ~1250 tokens) across ALL mixers!
+        # Fair log-spaced multi-scale decay spectrum (half-life ~3.5 -> ~1254 tokens) across ALL mixers!
         self.alpha_proj = nn.Linear(d_model, n_heads, bias=True)
         self._init_alpha_bias()
 
         self.gamma_proj = nn.Linear(d_model, n_heads, bias=True)
         nn.init.constant_(self.gamma_proj.bias, 0.0)
 
-        if mode in ("holonomy_o4", "deltanet"):
+        if mode in ("holonomy_o4", "abelian_so2", "dual_key_deltanet", "deltanet"):
             self.beta_proj = nn.Linear(d_model, n_heads, bias=True)
             nn.init.constant_(self.beta_proj.bias, -1.0)
         else:
             self.beta_proj = None
 
-        # Sparse Operator-Gated Spin(4)^r Lie-algebra generators (optional low-rank factorization in V6!)
+        # Rotation generators: 6 params/block for Spin(4) vs 2 params/block for commuting SO(2)xSO(2)!
         self.gauge_rank = 0
         if self.m_hol > 0:
-            g_out = self.m_hol * self.n_blocks * 6
+            gen_per_block = 2 if mode == "abelian_so2" else 6
+            g_out = self.m_hol * self.n_blocks * gen_per_block
             if gauge_rank > 0 and (d_model * gauge_rank + gauge_rank * g_out) < (d_model * g_out):
                 self.gauge_rank = int(gauge_rank)
                 self.gauge_down = nn.Linear(d_model, self.gauge_rank, bias=False)
@@ -206,21 +215,19 @@ class NonAbelianGaugeMixer(nn.Module):
             nn.init.zeros_(self.fiber_router.bias)  # 2*sigmoid(0) = 1.0 exact identity at step 0!
 
     def _init_alpha_bias(self) -> None:
+        """Strictly fair multi-scale decay spectrum (bias 1.5 -> 7.5, half-life ~3.5 -> ~1254 toks) across ALL mixers!"""
         with torch.no_grad():
             if self.m_stat > 0 and self.m_hol > 0:
-                # V4: Give BOTH top static KV head AND top holonomy group head bias=7.5 (half-life >1250 toks!)
-                stat_max = 7.5 if self.use_fiber_router else 6.5
-                b_stat = torch.linspace(1.5, stat_max, self.m_stat)
+                b_stat = torch.linspace(1.5, 7.5, self.m_stat)
                 b_hol = torch.linspace(1.5, 7.5, self.m_hol)
                 self.alpha_proj.bias.copy_(torch.cat([b_stat, b_hol], dim=0))
             elif self.wide_rot_spectrum and self.n_heads >= 2:
-                # V6 Unified Full-Head 2-Band Timescale Init:
-                # Both near-flat (first half) AND agile Spin(4) (second half) span full short->persistent (>1250 tok) timescales!
                 h1 = self.n_heads // 2
                 h2 = self.n_heads - h1
                 self.alpha_proj.bias.copy_(torch.cat([torch.linspace(1.5, 7.5, h1), torch.linspace(1.5, 7.5, h2)], dim=0))
             else:
-                self.alpha_proj.bias.copy_(torch.linspace(1.5, 6.5, self.n_heads))
+                # V6.1 Fair-Control Fix (Reviewer P1 3.1): DeltaNet/DualKey/SO(2)/Mamba/All-Head get EXACT same 7.5 ceiling!
+                self.alpha_proj.bias.copy_(torch.linspace(1.5, 7.5, self.n_heads))
 
     def _init_gauge_weights(self) -> None:
         if self.gauge_down is not None:
@@ -256,21 +263,30 @@ class NonAbelianGaugeMixer(nn.Module):
             nn.init.zeros_(self.macro_gate_proj.weight)
 
     def _compute_cross_scale_wilson(
-        self, h: torch.Tensor, qL: torch.Tensor, qR: torch.Tensor
+        self,
+        h: torch.Tensor,
+        qL: torch.Tensor,
+        qR: torch.Tensor,
+        valid_mask: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Exact Cross-Scale Wilson Loop Curvature + Strictly Causal Macro-Holonomy Feature Injection.
+        """Exact Cross-Scale Wilson Loop Defect + Optional Strictly Causal Macro-Holonomy Feature Injection.
 
-        Returns:
-            wilson_loss    : scalar differentiable regularization loss (0.9 macro + 0.1 micro -> zero CE drag!)
-            kappa_chunks   : (B, n_chunks) detached chunk curvature map
-            kappa_tokens   : (B, T) strictly causal per-token curvature tension field (1-chunk shifted!)
-            macro_feat_tok : (B, T, macro_rank + 1) strictly causal macro latent + curvature for gate injection
+        Supports optional `valid_mask` (B, T) boolean so padded SFT tokens never enter `wilson_loss`!
         """
         Batch, T, D = h.shape
-        Wc = min(self.wilson_chunk, T)
-        n_full = T // Wc if Wc >= 2 else 0
+        # V6.1 Reviewer 6.2 Fix: NEVER silently shrink nominal scale `self.wilson_chunk` to T!
+        # If T < self.wilson_chunk, emit exact 0.0 (with zero-weighted param touch for DDP safety!).
+        Wc = self.wilson_chunk
+        n_full = T // Wc if (Wc >= 2 and T >= Wc) else 0
         if n_full == 0 or self.macro_down is None or self.macro_up is None:
             zero = h.new_tensor(0.0, dtype=torch.float32)
+            if self.macro_down is not None and self.macro_up is not None:
+                zero = zero + 0.0 * (
+                    self.macro_down.weight.float().sum()
+                    + self.macro_up.weight.float().sum()
+                    + (self.macro_up.bias.float().sum() if self.macro_up.bias is not None else 0.0)
+                    + (self.macro_gate_proj.weight.float().sum() if self.macro_gate_proj is not None else 0.0)
+                )
             return (
                 zero,
                 h.new_zeros(Batch, 0, dtype=torch.float32),
@@ -297,10 +313,24 @@ class NonAbelianGaugeMixer(nn.Module):
             dotR = (aR * bR).sum(dim=-1)
             return 1.0 - (dotL * dotR).mean(dim=-1)  # (B, n_full)
 
-        kappa_chunks = _kappa(qL_macro, qR_macro, qL_micro, qR_micro).detach()
-        loss_macro = _kappa(qL_macro, qR_macro, qL_micro.detach(), qR_micro.detach()).mean()
-        loss_micro = _kappa(qL_macro.detach(), qR_macro.detach(), qL_micro, qR_micro).mean()
-        # 0.9 / 0.1 split: trains sharp macro anomaly detector without distorting micro language dynamics!
+        k_mat_det = _kappa(qL_macro, qR_macro, qL_micro, qR_micro).detach()
+        k_macro = _kappa(qL_macro, qR_macro, qL_micro.detach(), qR_micro.detach())
+        k_micro = _kappa(qL_macro.detach(), qR_macro.detach(), qL_micro, qR_micro)
+
+        if valid_mask is not None:
+            # Exclude any chunk containing PAD tokens (Reviewer P1 H fix!)
+            c_valid = valid_mask[:, :T_use].reshape(Batch, n_full, Wc).all(dim=-1).float()
+            denom = c_valid.sum().clamp_min(1.0)
+            has_any = c_valid.sum() > 0.5
+            loss_macro = (k_macro * c_valid).sum() / denom if has_any else (0.0 * k_macro.sum())
+            loss_micro = (k_micro * c_valid).sum() / denom if has_any else (0.0 * k_micro.sum())
+            kappa_chunks = k_mat_det * c_valid
+        else:
+            loss_macro = k_macro.mean()
+            loss_micro = k_micro.mean()
+            kappa_chunks = k_mat_det
+
+        # 0.9 / 0.1 split: trains sharp macro cross-scale predictor without distorting micro language dynamics!
         wilson_loss = 0.9 * loss_macro + 0.1 * loss_micro
 
         # STRICTLY CAUSAL 1-chunk shift: chunk c ONLY sees completed chunk (c - 1) (0 on chunk 0)!
@@ -325,6 +355,7 @@ class NonAbelianGaugeMixer(nn.Module):
         x: torch.Tensor,
         cache: tuple[torch.Tensor, torch.Tensor] | None = None,
         return_aux: bool = False,
+        valid_mask: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor], dict]:
         Batch, T, D = x.shape
         m, dk, r, dv = self.n_heads, self.d_k, self.n_blocks, self.d_v
@@ -348,6 +379,11 @@ class NonAbelianGaugeMixer(nn.Module):
 
         q = F.normalize(self.q_proj(h).view(Batch, T, m, dk).float(), dim=-1, eps=1e-6).to(x.dtype)
         k_hat = F.normalize(self.k_proj(h).view(Batch, T, m, dk).float(), dim=-1, eps=1e-6).to(x.dtype)
+        k_write = (
+            F.normalize(self.k_write_proj(h).view(Batch, T, m, dk).float(), dim=-1, eps=1e-6).to(x.dtype)
+            if self.k_write_proj is not None
+            else None
+        )
         v = self.v_proj(h).view(Batch, T, m, dv)
         gate = F.silu(self.out_gate(h).view(Batch, T, m, dv))
 
@@ -361,10 +397,22 @@ class NonAbelianGaugeMixer(nn.Module):
             eta = torch.sigmoid(self.rot_gate_proj(h).float())  # (B, T, m_hol) sparse operator gate!
             mean_rot_gate = float(eta.detach().mean().item())
             g_in = self.gauge_down(h) if self.gauge_down is not None else h
-            raw_gen = self.gauge_proj(g_in).float().view(Batch, T, self.m_hol, r, 6)
-            gen = (raw_gen * eta.unsqueeze(-1).unsqueeze(-1)).reshape(Batch, T, self.m_hol * r, 6)
-            qL = qexp(gen[..., :3])  # (B, T, m_hol * r, 4)
-            qR = qexp(gen[..., 3:])
+            if self.mode == "abelian_so2":
+                # Exact commuting SO(2) x SO(2) per 4D block embedded in Spin(4) along i-axis:
+                # qL = (cos(th1), sin(th1), 0, 0), qR = (cos(th2), sin(th2), 0, 0) -> R_t R_s == R_s R_t identically!
+                raw_ang = self.gauge_proj(g_in).float().view(Batch, T, self.m_hol, r, 2)
+                ang = (raw_ang * eta.unsqueeze(-1).unsqueeze(-1)).reshape(Batch, T, self.m_hol * r, 2)
+                phi_a, phi_b = ang[..., 0], ang[..., 1]
+                th1 = 0.5 * (phi_a + phi_b)
+                th2 = 0.5 * (phi_b - phi_a)
+                zeros = torch.zeros_like(th1)
+                qL = torch.stack([torch.cos(th1), torch.sin(th1), zeros, zeros], dim=-1)
+                qR = torch.stack([torch.cos(th2), torch.sin(th2), zeros, zeros], dim=-1)
+            else:
+                raw_gen = self.gauge_proj(g_in).float().view(Batch, T, self.m_hol, r, 6)
+                gen = (raw_gen * eta.unsqueeze(-1).unsqueeze(-1)).reshape(Batch, T, self.m_hol * r, 6)
+                qL = qexp(gen[..., :3])  # (B, T, m_hol * r, 4)
+                qR = qexp(gen[..., 3:])
             qL_5d = qL.view(Batch, T, self.m_hol, r, 4).to(x.dtype)
             qR_5d = qR.view(Batch, T, self.m_hol, r, 4).to(x.dtype)
 
@@ -372,7 +420,9 @@ class NonAbelianGaugeMixer(nn.Module):
         if qL is not None and qR is not None:
             aux["gauge_step"] = (qL, qR)
         if self.use_wilson_curvature and qL is not None and qR is not None and T >= 2:
-            w_loss, kappa_chunks, kappa_tok, macro_feat_tok = self._compute_cross_scale_wilson(h, qL, qR)
+            w_loss, kappa_chunks, kappa_tok, macro_feat_tok = self._compute_cross_scale_wilson(
+                h, qL, qR, valid_mask=valid_mask
+            )
             aux["wilson_loss"] = w_loss
             aux["kappa_tokens"] = kappa_tok
             if return_aux:
@@ -384,7 +434,7 @@ class NonAbelianGaugeMixer(nn.Module):
             aux["wilson_loss"] = x.new_tensor(0.0, dtype=torch.float32)
             aux["kappa_tokens"] = x.new_zeros(Batch, T, dtype=torch.float32)
 
-        # Single-token O(1) streaming decode vs Flash-Holonomy V3 Dual-Fiber fused scan
+        # Single-token O(1) streaming decode vs Flash-Holonomy / Dual-Key fused scan
         if T == 1:
             H_prev_1 = (
                 torch.zeros(Batch, m, dk, dv, device=x.device, dtype=torch.float32)
@@ -392,6 +442,7 @@ class NonAbelianGaugeMixer(nn.Module):
                 else H_init.float()
             )
             kf = k_hat[:, 0].float()
+            kwf = k_write[:, 0].float() if k_write is not None else kf
             vf = v[:, 0].float()
             qf = q[:, 0].float()
             af = alpha[:, 0].float().view(Batch, m, 1, 1)
@@ -424,10 +475,15 @@ class NonAbelianGaugeMixer(nn.Module):
             else:
                 H_rot = af * H_tilde
 
-            H_t = H_rot + gf * (kf.unsqueeze(-1) * vf.unsqueeze(-2))
+            H_t = H_rot + gf * (kwf.unsqueeze(-1) * vf.unsqueeze(-2))
             y = torch.einsum("bmk,bmkv->bmv", qf, H_t).unsqueeze(1).to(x.dtype)
             H_final = H_t.to(x.dtype)
             H_chunk_prev = H_prev_1.unsqueeze(1).to(x.dtype)
+        elif k_write is not None:
+            assert beta is not None
+            y, H_final, H_chunk_prev = flash_dual_key_scan(
+                q, k_hat, k_write, v, alpha, beta, gamma, H_init=H_init, chunk_size=self.chunk_size
+            )
         else:
             y, H_final, H_chunk_prev = flash_holonomy_quat_scan(
                 q, k_hat, v, alpha, beta, gamma, qL_5d, qR_5d, H_init=H_init, chunk_size=self.chunk_size
@@ -561,8 +617,17 @@ class CurvatureGuidedEquilibriumBlock(nn.Module):
         )
         valid = kappa > 1e-7
 
-        # Strictly causal scale-invariant log-curvature EMA (fast warm-start, frozen during eval -> zero leakage!)
+        # Strictly causal scale-invariant log-curvature EMA (Reviewer P0 A fix!):
+        # Compute k_z using ONLY pre-forward EMA snapshot (mu_prev, std_prev) so current-batch
+        # suffix tokens NEVER influence prefix logits during training, then commit EMA update after!
         log_k = torch.log(kappa.clamp_min(1e-4))
+        mu_prev = self.kappa_ema_mean.clone()
+        std_prev = self.kappa_ema_std.clamp_min(0.05).clone()
+        k_z = torch.where(
+            valid,
+            ((log_k - mu_prev) / std_prev).clamp(-2.0, 2.0),
+            torch.zeros_like(kappa),
+        )
         if self.training and valid.any():
             with torch.no_grad():
                 v_vals = log_k[valid]
@@ -578,12 +643,6 @@ class CurvatureGuidedEquilibriumBlock(nn.Module):
                     self.kappa_ema_mean.mul_(1.0 - mom).add_(b_mean * mom)
                     self.kappa_ema_std.mul_(1.0 - mom).add_(b_std * mom)
                 self.kappa_ema_steps.add_(1)
-
-        k_z = torch.where(
-            valid,
-            ((log_k - self.kappa_ema_mean) / self.kappa_ema_std.clamp_min(0.05)).clamp(-2.0, 2.0),
-            torch.zeros_like(kappa),
-        )
         w_kappa = F.softplus(self.curv_weight) + 0.5  # Guaranteed >= 0.5 coupling -> high curvature thinks deeper!
 
         x_anchor = x
@@ -780,6 +839,7 @@ class RecurrentGaugeCoreBlock(nn.Module):
         return_aux: bool = False,
         n_steps_override: int | None = None,
         use_checkpoint: bool = False,
+        valid_mask: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, list | None, dict]:
         B, T, _ = x.shape
         K = self._select_k(n_steps_override)
@@ -792,6 +852,14 @@ class RecurrentGaugeCoreBlock(nn.Module):
         valid = kappa > 1e-7
         log_k = torch.log(kappa.clamp_min(1e-4))
 
+        # Strictly causal pre-forward EMA snapshot (Reviewer P0 A fix: 0.00e+00 suffix->prefix leak in .train()!)
+        mu_prev = self.kappa_ema_mean.clone()
+        std_prev = self.kappa_ema_std.clamp_min(0.05).clone()
+        k_z = torch.where(
+            valid,
+            ((log_k - mu_prev) / std_prev).clamp(-2.0, 2.0),
+            torch.zeros_like(kappa),
+        )
         if self.training and valid.any():
             with torch.no_grad():
                 v_vals = log_k[valid]
@@ -806,12 +874,6 @@ class RecurrentGaugeCoreBlock(nn.Module):
                     self.kappa_ema_mean.mul_(1.0 - mom).add_(b_mean * mom)
                     self.kappa_ema_std.mul_(1.0 - mom).add_(b_std * mom)
                 self.kappa_ema_steps.add_(1)
-
-        k_z = torch.where(
-            valid,
-            ((log_k - self.kappa_ema_mean) / self.kappa_ema_std.clamp_min(0.05)).clamp(-2.0, 2.0),
-            torch.zeros_like(kappa),
-        )
 
         x_anchor = x
         x_cur = x
@@ -987,6 +1049,7 @@ class NonBypassableGaugeCoreBlock(nn.Module):
         step_idx: int,
         step_caches: tuple | list | None = None,
         return_aux: bool = False,
+        valid_mask: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, list, torch.Tensor, torch.Tensor, float, list[torch.Tensor]]:
         """Execute one full multi-layer Non-Abelian Gauge + SwiGLU reasoning pass."""
         if step_idx == 0:
@@ -1012,7 +1075,7 @@ class NonBypassableGaugeCoreBlock(nn.Module):
 
         for l_i, lyr in enumerate(core_layers):
             lc = step_caches[l_i] if (step_caches is not None and l_i < len(step_caches)) else None
-            y, nc_i, aux_i = lyr(y, cache=lc, return_aux=return_aux)
+            y, nc_i, aux_i = lyr(y, cache=lc, return_aux=return_aux, valid_mask=valid_mask)
             new_step_caches.append(nc_i)
             if lyr.layer_type == "gauge":
                 w_losses.append(aux_i["wilson_loss"])
@@ -1052,6 +1115,7 @@ class NonBypassableGaugeCoreBlock(nn.Module):
         return_aux: bool = False,
         n_steps_override: int | None = None,
         use_checkpoint: bool = False,
+        valid_mask: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, list | None, dict]:
         B, T, D = e.shape
         K = self._select_k(n_steps_override)
@@ -1064,6 +1128,14 @@ class NonBypassableGaugeCoreBlock(nn.Module):
         valid = kappa > 1e-7
         log_k = torch.log(kappa.clamp_min(1e-4))
 
+        # Strictly causal pre-forward EMA snapshot (Reviewer P0 A fix: 0.00e+00 suffix->prefix leak in .train()!)
+        mu_prev = self.kappa_ema_mean.clone()
+        std_prev = self.kappa_ema_std.clamp_min(0.05).clone()
+        k_z = torch.where(
+            valid,
+            ((log_k - mu_prev) / std_prev).clamp(-2.0, 2.0),
+            torch.zeros_like(kappa),
+        )
         if self.training and valid.any():
             with torch.no_grad():
                 v_vals = log_k[valid]
@@ -1078,12 +1150,6 @@ class NonBypassableGaugeCoreBlock(nn.Module):
                     self.kappa_ema_mean.mul_(1.0 - mom).add_(b_mean * mom)
                     self.kappa_ema_std.mul_(1.0 - mom).add_(b_std * mom)
                 self.kappa_ema_steps.add_(1)
-
-        k_z = torch.where(
-            valid,
-            ((log_k - self.kappa_ema_mean) / self.kappa_ema_std.clamp_min(0.05)).clamp(-2.0, 2.0),
-            torch.zeros_like(kappa),
-        )
 
         h_in = self.norm_in(e)
         s_cur = e
@@ -1101,7 +1167,7 @@ class NonBypassableGaugeCoreBlock(nn.Module):
             if do_ckpt:
                 def _run_r(sc, hi, kz, _r=r):
                     sn, gr, _, wm, ktm, _, _ = self._one_iteration(
-                        sc, hi, kz, core_layers=core_layers, step_idx=_r, step_caches=None, return_aux=False
+                        sc, hi, kz, core_layers=core_layers, step_idx=_r, step_caches=None, return_aux=False, valid_mask=valid_mask
                     )
                     return sn, gr, wm, ktm
                 s_cur, g_r, w_r, kt_r = checkpoint(_run_r, s_cur, h_in, k_z, use_reentrant=False)
@@ -1110,7 +1176,7 @@ class NonBypassableGaugeCoreBlock(nn.Module):
                 new_caches.append(None)
             else:
                 s_cur, g_r, nc_r, w_r, kt_r, rg_r, kms_r = self._one_iteration(
-                    s_cur, h_in, k_z, core_layers=core_layers, step_idx=r, step_caches=c_in, return_aux=return_aux
+                    s_cur, h_in, k_z, core_layers=core_layers, step_idx=r, step_caches=c_in, return_aux=return_aux, valid_mask=valid_mask
                 )
                 step_wilsons.append(w_r)
                 step_ktoks.append(kt_r.detach())
@@ -1174,21 +1240,18 @@ class NonBypassableGaugeCoreBlock(nn.Module):
 # ---------------------------------------------------------------------------
 
 class VariationalGaugeCoreBlock(nn.Module):
-    """V6 First-Principles Variational Fixed-Point Gauge Core (Zero Magic Numbers!).
+    """V6 Minimalist Harmonically-Damped Shared-Core Block (Zero Heuristic Ponder Patches!).
 
-    Replaces V4/V5's heuristic ponder-gate patches (`ponder_loss`, `target_gate=0.65`, `1.5*tanh`,
-    `+0.8`, `prototypes`, `kappa_ema`, `halt_proj`) with ONE mathematically convergent fixed-point law:
+    Replaces V4/V5's auxiliary ponder-gate patches (`ponder_loss`, `target_gate=0.65`, `1.5*tanh`,
+    `+0.8`, `prototypes`, `kappa_ema`, `halt_proj`) with finite-K harmonically damped relaxation:
       - Step r = 0      : s_1 = Core(e)                      (100% unbroken Pre-RMSNorm residual highway!)
       - Steps r = 1..K-1: z_r = s_r + adapt_up(silu(adapt_down([RMSNorm(s_r), RMSNorm(e)])))
                           y_r = Core(z_r)
                           eta_r = sigmoid(step_logit) / (r + 1)
                           s_{r+1} = (1 - eta_r) * s_r + eta_r * y_r
 
-    Mathematical Guarantees:
-      1. ZERO `ponder_loss` -> Pretrain & SFT objective reduces strictly to 2 terms: L_CE + lambda_W * L_Wilson!
-      2. Harmonic Robbins-Monro damping `eta_r = eta_0 / (r + 1)` satisfies sum(eta_r) = inf, sum(eta_r^2) < inf
-         -> guaranteed Cauchy convergence as K -> inf with ZERO K=6,8 overshoot!
-      3. Emits `gauge_step = (qL, qR)` from the final Core layer for downstream Atlas-inspired Gauge-RoPE SWA!
+    Note: Harmonic damping shrinks step increments as 1/(r+1) for clean finite-K extrapolation
+    (exact global fixed-point convergence additionally requires operator contraction).
     """
 
     _TRAIN_K_SCHEDULE: tuple[int, ...] = (2, 3, 2, 3, 3, 4)
@@ -1240,6 +1303,7 @@ class VariationalGaugeCoreBlock(nn.Module):
         step_idx: int,
         step_caches: tuple | list | None = None,
         return_aux: bool = False,
+        valid_mask: torch.Tensor | None = None,
     ) -> tuple[
         torch.Tensor,
         torch.Tensor,
@@ -1268,7 +1332,7 @@ class VariationalGaugeCoreBlock(nn.Module):
 
         for l_i, lyr in enumerate(core_layers):
             lc = step_caches[l_i] if (step_caches is not None and l_i < len(step_caches)) else None
-            y, nc_i, aux_i = lyr(y, cache=lc, return_aux=return_aux)
+            y, nc_i, aux_i = lyr(y, cache=lc, return_aux=return_aux, valid_mask=valid_mask)
             new_step_caches.append(nc_i)
             if lyr.layer_type == "gauge":
                 w_losses.append(aux_i["wilson_loss"])
@@ -1312,6 +1376,7 @@ class VariationalGaugeCoreBlock(nn.Module):
         n_steps_override: int | None = None,
         use_checkpoint: bool = False,
         need_gauge_step: bool = False,
+        valid_mask: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, list | None, dict]:
         B, T, _ = e.shape
         K = self._select_k(n_steps_override)
@@ -1336,7 +1401,7 @@ class VariationalGaugeCoreBlock(nn.Module):
                 if emit_gs:
                     def _run_r_gs(sc, hi, _r=r):
                         sn, er, rm, _, wm, ktm, _, _, gs = self._one_iteration(
-                            sc, hi, core_layers=core_layers, step_idx=_r, step_caches=None, return_aux=False
+                            sc, hi, core_layers=core_layers, step_idx=_r, step_caches=None, return_aux=False, valid_mask=valid_mask
                         )
                         assert gs is not None
                         return sn, er, rm, wm, ktm, gs[0], gs[1]
@@ -1345,7 +1410,7 @@ class VariationalGaugeCoreBlock(nn.Module):
                 else:
                     def _run_r(sc, hi, _r=r):
                         sn, er, rm, _, wm, ktm, _, _, _ = self._one_iteration(
-                            sc, hi, core_layers=core_layers, step_idx=_r, step_caches=None, return_aux=False
+                            sc, hi, core_layers=core_layers, step_idx=_r, step_caches=None, return_aux=False, valid_mask=valid_mask
                         )
                         return sn, er, rm, wm, ktm
                     s_cur, eta_r, rel_m, w_r, kt_r = checkpoint(_run_r, s_cur, h_in, use_reentrant=False)
@@ -1354,7 +1419,7 @@ class VariationalGaugeCoreBlock(nn.Module):
                 new_caches.append(None)
             else:
                 s_cur, eta_r, rel_m, nc_r, w_r, kt_r, rg_r, kms_r, gs_r = self._one_iteration(
-                    s_cur, h_in, core_layers=core_layers, step_idx=r, step_caches=c_in, return_aux=return_aux
+                    s_cur, h_in, core_layers=core_layers, step_idx=r, step_caches=c_in, return_aux=return_aux, valid_mask=valid_mask
                 )
                 step_wilsons.append(w_r)
                 step_ktoks.append(kt_r.detach())
@@ -1445,10 +1510,13 @@ def _apply_spin4_gauge_frame(
     Q_L: torch.Tensor,
     Q_R: torch.Tensor,
 ) -> torch.Tensor:
-    """Apply exact orthogonal Spin(4) local frame transport to `x` of shape (B, H, T, D_rot).
+    """Apply exact orthogonal INVERSE Spin(4) frame transport F_t^{-1} to `x` of shape (B, H, T, D_rot).
 
-    Because Spin(4) is strictly orthogonal, `<T(Q_i) q_i, T(Q_j) k_j> = q_i^T T(Q_i^-1 Q_j) k_j`,
-    making standard Flash-SDPA 100% Gauge-Invariant under relative Non-Abelian parallel transport!
+    With left-multiplied cumulative path holonomy F_t = U_t ... U_1 (represented by Q_L, Q_R):
+      F_t^{-1} = (qconj(Q_L), qconj(Q_R))
+      <F_t^{-1} q_t, F_s^{-1} k_s> = q_t^T (F_t F_s^{-1}) k_s = q_t^T (U_t ... U_{s+1}) k_s = q_t^T P_{t<-s} k_s!
+    This guarantees EXACT non-Abelian common-prefix cancellation (independent of F_s!) while staying
+    100% Flash-SDPA compatible!
     """
     B, H, T, D_rot = x.shape
     r_att = D_rot // 4
@@ -1457,14 +1525,15 @@ def _apply_spin4_gauge_frame(
     if N_src == N_dst:
         QL_m, QR_m = Q_L, Q_R
     else:
-        idx = torch.arange(N_dst, device=x.device) % N_src
+        # Uniform balanced spectrum mapping across ALL source blocks (no bias toward slow heads!)
+        idx = (torch.arange(N_dst, device=x.device) * N_src) // N_dst
         QL_m = Q_L.index_select(2, idx)
         QR_m = Q_R.index_select(2, idx)
 
-    QL_h = QL_m.view(B, T, H, r_att, 4).permute(0, 2, 1, 3, 4)  # (B, H, T, r_att, 4)
-    QR_h = QR_m.view(B, T, H, r_att, 4).permute(0, 2, 1, 3, 4)
+    QL_inv = qconj(QL_m).view(B, T, H, r_att, 4).permute(0, 2, 1, 3, 4)  # (B, H, T, r_att, 4)
+    QR_inv = qconj(QR_m).view(B, T, H, r_att, 4).permute(0, 2, 1, 3, 4)
     x_4 = x.float().view(B, H, T, r_att, 4)
-    y_4 = spin4_act(QL_h, QR_h, x_4)
+    y_4 = spin4_act(QL_inv, QR_inv, x_4)
     return y_4.reshape(B, H, T, D_rot).to(x.dtype)
 
 

@@ -248,7 +248,108 @@ class DynamicNIAHTask:
         return inp.to(device), tgt.to(device)
 
 
+class VarExecBlindTask:
+    """V6.1 Reviewer 8.1 Gold-Free Terminal-State Non-Commutative Variable Execution Task!
+
+    Eliminates ALL shortcuts of `var_exec`:
+      1. ZERO intermediate gold query answers in the sequence.
+      2. ZERO mid-sequence SET resets (unbroken dependency chain across ALL n_ops!).
+      3. Terminal queries ONLY at the end for ALL 4 registers (`[OP_QRY, REG]` -> NO gold answers leaked between queries!).
+      4. Evaluates BOTH per-register accuracy AND strict all-4-registers simultaneous exact match,
+         PLUS paired non-commutativity order-swap exact match (identical multiset of ops in swapped order!).
+    """
+
+    name = "var_exec_blind"
+    vocab_size = 24
+    VAL_BASE, REG_BASE = 0, 8
+    OP_SET, OP_SWAP, OP_ROT, OP_ADD, OP_QRY, BOS = 12, 13, 14, 15, 16, 17
+
+    def default_lengths(self):
+        return 24, [24, 64, 128]
+
+    @staticmethod
+    def _apply_op(regs: list[int], op: tuple[int, int, int]) -> None:
+        code, a, b = op
+        if code == 13:  # SWAP
+            regs[a], regs[b] = regs[b], regs[a]
+        elif code == 14:  # ROT3
+            c = (a + 2) % 4
+            regs[a], regs[b], regs[c] = regs[b], regs[c], regs[a]
+        elif code == 15:  # ADD mod 8
+            regs[a] = (regs[a] + regs[b]) % 8
+
+    def _encode_episode(self, init_vals: list[int], ops: list[tuple[int, int, int]], qry_order: list[int]):
+        regs = list(init_vals)
+        toks = [self.BOS]
+        for r in range(4):
+            toks.extend([self.OP_SET, self.REG_BASE + r, self.VAL_BASE + regs[r]])
+        for op in ops:
+            self._apply_op(regs, op)
+            toks.extend([op[0], self.REG_BASE + op[1], self.REG_BASE + op[2]])
+        tgts = [-100] * len(toks)
+        for r in qry_order:
+            toks.extend([self.OP_QRY, self.REG_BASE + r])
+            tgts.extend([-100, self.VAL_BASE + regs[r]])
+        return toks, tgts, regs
+
+    def _sample_ops(self, n_ops: int, rng: random.Random) -> list[tuple[int, int, int]]:
+        ops: list[tuple[int, int, int]] = []
+        for _ in range(n_ops):
+            c = rng.random()
+            if c < 0.35:
+                r1, r2 = rng.sample(range(4), 2)
+                ops.append((self.OP_SWAP, r1, r2))
+            elif c < 0.70:
+                r1 = rng.randrange(4)
+                ops.append((self.OP_ROT, r1, (r1 + 1) % 4))
+            else:
+                r1, r2 = rng.sample(range(4), 2)
+                ops.append((self.OP_ADD, r1, r2))
+        return ops
+
+    def sample_batch(self, batch_size: int, n_ops: int, rng: random.Random, device: torch.device):
+        seq_len = 1 + 12 + 3 * n_ops + 8  # BOS + 4*SET(3) + n_ops*(3) + 4*QRY(2)
+        inp = torch.empty((batch_size, seq_len), dtype=torch.long)
+        tgt = torch.empty((batch_size, seq_len), dtype=torch.long)
+        for b in range(batch_size):
+            init_vals = [rng.randrange(8) for _ in range(4)]
+            ops = self._sample_ops(n_ops, rng)
+            q_ord = list(range(4))
+            rng.shuffle(q_ord)
+            toks, tgts, _ = self._encode_episode(init_vals, ops, q_ord)
+            inp[b] = torch.tensor(toks, dtype=torch.long)
+            tgt[b] = torch.tensor(tgts, dtype=torch.long)
+        return inp.to(device), tgt.to(device)
+
+    def sample_order_swap_pairs(self, n_pairs: int, n_ops: int, rng: random.Random, device: torch.device):
+        """Paired identical-multiset order-swap sequences where state_A != state_B (direct non-commutativity probe!)."""
+        inps_a, tgts_a, inps_b, tgts_b = [], [], [], []
+        attempts = 0
+        while len(inps_a) < n_pairs and attempts < n_pairs * 20:
+            attempts += 1
+            init_vals = [rng.randrange(8) for _ in range(4)]
+            ops_a = self._sample_ops(n_ops, rng)
+            ops_b = list(ops_a)
+            pos = rng.randrange(max(1, n_ops - 1))
+            ops_b[pos], ops_b[pos + 1] = ops_b[pos + 1], ops_b[pos]
+            q_ord = [0, 1, 2, 3]
+            ta, ya, ra = self._encode_episode(init_vals, ops_a, q_ord)
+            tb, yb, rb = self._encode_episode(init_vals, ops_b, q_ord)
+            if ra != rb:
+                inps_a.append(ta)
+                tgts_a.append(ya)
+                inps_b.append(tb)
+                tgts_b.append(yb)
+        return (
+            torch.tensor(inps_a, dtype=torch.long, device=device),
+            torch.tensor(tgts_a, dtype=torch.long, device=device),
+            torch.tensor(inps_b, dtype=torch.long, device=device),
+            torch.tensor(tgts_b, dtype=torch.long, device=device),
+        )
+
+
 TASKS = {
+    "var_exec_blind": VarExecBlindTask,
     "var_exec": VarExecTask,
     "dyck_scope": DyckScopeTask,
     "s5_lm": S5CausalLMTask,
@@ -300,6 +401,7 @@ def main() -> None:
                     or "bias" in pname
                     or "log_" in pname
                     or "step_scale" in pname
+                    or "step_logit" in pname
                     or "fb_weight" in pname
                     or "curv_weight" in pname
                     or "anchor_scale" in pname
@@ -348,19 +450,44 @@ def main() -> None:
 
             model.eval()
             eval_accs = {}
+            exact_all4 = {}
+            order_swap_em = {}
             with torch.no_grad():
                 for L in eval_lengths:
                     erng = random.Random(args.seed + 10000 + L)
-                    corr = tot = 0
+                    corr = tot = em_hits = em_tot = 0
                     for _ in range(args.eval_batches):
                         inp, tgt = task.sample_batch(args.batch_size, L, erng, device)
                         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
                             logits = model(inp)["logits"]
+                        preds = logits.argmax(-1)
                         m = tgt != -100
-                        corr += int((logits.argmax(-1)[m] == tgt[m]).sum().item())
+                        corr += int((preds[m] == tgt[m]).sum().item())
                         tot += int(m.sum().item())
+                        if tname == "var_exec_blind":
+                            for b_i in range(inp.shape[0]):
+                                mb = m[b_i]
+                                em_hits += int((preds[b_i][mb] == tgt[b_i][mb]).all().item())
+                                em_tot += 1
                     eval_accs[L] = round(100.0 * corr / max(tot, 1), 2)
+                    if tname == "var_exec_blind":
+                        exact_all4[L] = round(100.0 * em_hits / max(em_tot, 1), 2)
+                        srng = random.Random(args.seed + 30000 + L)
+                        ia, ya, ib, yb = task.sample_order_swap_pairs(min(128, args.batch_size * 2), L, srng, device)
+                        with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+                            pa = model(ia)["logits"].argmax(-1)
+                            pb = model(ib)["logits"].argmax(-1)
+                        ma, mb = (ya != -100), (yb != -100)
+                        both_ok = 0
+                        for bi in range(ia.shape[0]):
+                            ok_a = bool((pa[bi][ma[bi]] == ya[bi][ma[bi]]).all().item())
+                            ok_b = bool((pb[bi][mb[bi]] == yb[bi][mb[bi]]).all().item())
+                            both_ok += int(ok_a and ok_b)
+                        order_swap_em[L] = round(100.0 * both_ok / max(ia.shape[0], 1), 2)
             print("    [OOD EVAL] " + " | ".join(f"L={L}: {eval_accs[L]:5.1f}%" for L in eval_lengths))
+            if tname == "var_exec_blind":
+                print("    [ALL-4 EM] " + " | ".join(f"L={L}: {exact_all4[L]:5.1f}%" for L in eval_lengths))
+                print("    [SWAP  EM] " + " | ".join(f"L={L}: {order_swap_em[L]:5.1f}%" for L in eval_lengths))
             tt_scaling = {}
             if model.eq_block is not None:
                 # Evaluate Zero-CoT Test-Time Compute Scaling K = 1, 2, 3, 4, 6, 8 at train_len & max OOD length!
@@ -388,6 +515,8 @@ def main() -> None:
                 "params": model.num_parameters(),
                 "train_time_s": round(time.perf_counter() - t0, 2),
                 "eval_acc_pct": eval_accs,
+                "exact_all4_pct": exact_all4,
+                "order_swap_em_pct": order_swap_em,
                 "tt_scaling_acc_pct": tt_scaling,
             }
         summary["tasks"][tname] = t_res

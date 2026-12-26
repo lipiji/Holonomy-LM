@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 
 from holonomy_lm.lie_ops import qexp, spin4_to_matrix
 from holonomy_lm.triton_gauge_kernel import (
+    flash_dual_key_scan,
     flash_holonomy_quat_scan,
     flash_holonomy_scan,
     is_triton_enabled,
@@ -102,6 +103,32 @@ def main() -> None:
         worst = max(errs.values())
         assert worst < 5e-3, f"Triton V5 Quat-Direct vs PyTorch mismatch ({mode_tag}): {errs}"
         print(f"[PASS] Triton V5 Quat-Direct ({mode_tag:10s}) exact match vs PyTorch: worst_err={worst:.2e}")
+
+    # 1b. Verify V6.1 Triton Dual-Key DeltaNet kernel vs exact PyTorch reference!
+    q0 = F.normalize(torch.randn(B, T, m, dk, device=dev), dim=-1)
+    ke0 = F.normalize(torch.randn(B, T, m, dk, device=dev), dim=-1)
+    kw0 = F.normalize(torch.randn(B, T, m, dk, device=dev), dim=-1)
+    v0 = torch.randn(B, T, m, dv, device=dev) * 0.4
+    a0 = torch.sigmoid(torch.randn(B, T, m, device=dev) + 1.5)
+    b0 = 2.0 * torch.sigmoid(torch.randn(B, T, m, device=dev))
+    g0 = torch.sigmoid(torch.randn(B, T, m, device=dev))
+    H0 = torch.randn(B, m, dk, dv, device=dev) * 0.25
+    q1, ke1, kw1, v1, a1, b1, g1, H01 = [t.clone().requires_grad_(True) for t in (q0, ke0, kw0, v0, a0, b0, g0, H0)]
+    Y1, Hf1, Hp1 = flash_dual_key_scan(q1, ke1, kw1, v1, a1, b1, g1, H_init=H01, chunk_size=C, force_pytorch=False)
+    wY, wHf, wHp = torch.randn_like(Y1), torch.randn_like(Hf1), torch.randn_like(Hp1)
+    ((Y1 * wY).sum() + (Hf1 * wHf).sum() + (Hp1 * wHp).sum()).backward()
+    q2, ke2, kw2, v2, a2, b2, g2, H02 = [t.clone().requires_grad_(True) for t in (q0, ke0, kw0, v0, a0, b0, g0, H0)]
+    Y2, Hf2, Hp2 = flash_dual_key_scan(q2, ke2, kw2, v2, a2, b2, g2, H_init=H02, chunk_size=C, force_pytorch=True)
+    ((Y2 * wY).sum() + (Hf2 * wHf).sum() + (Hp2 * wHp).sum()).backward()
+    dk_err = max(
+        (Y1 - Y2).abs().max().item(), (Hf1 - Hf2).abs().max().item(), (Hp1 - Hp2).abs().max().item(),
+        (q1.grad - q2.grad).abs().max().item(), (ke1.grad - ke2.grad).abs().max().item(),
+        (kw1.grad - kw2.grad).abs().max().item(), (v1.grad - v2.grad).abs().max().item(),
+        (a1.grad - a2.grad).abs().max().item(), (b1.grad - b2.grad).abs().max().item(),
+        (g1.grad - g2.grad).abs().max().item(), (H01.grad - H02.grad).abs().max().item(),
+    )
+    assert dk_err < 5e-3, f"Triton V6.1 Dual-Key mismatch: {dk_err}"
+    print(f"[PASS] Triton V6.1 Dual-Key (ablate_dual_key) exact match vs PyTorch: worst_err={dk_err:.2e}")
 
     # ------------------------------------------------------------------
     # 2. GPU End-to-End Speedup Benchmark (incl. spin4_to_matrix overhead!)

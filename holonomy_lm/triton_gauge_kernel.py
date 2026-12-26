@@ -2788,3 +2788,414 @@ def flash_holonomy_quat_scan(
     if (not force_pytorch) and is_triton_enabled(q, dk):
         return _TritonHolonomyQuatScanFn.apply(q, k, v, alpha, beta, gamma, qL, qR, H_init, chunk_size)
     return _FactoredHolonomyQuatTorchFn.apply(q, k, v, alpha, beta, gamma, qL, qR, H_init, chunk_size)
+
+
+# ---------------------------------------------------------------------------
+# 5. V6.1 Single-Factor Null-Hypothesis Kernel: Decoupled Erase/Write Dual-Key DeltaNet
+#    H_t = alpha_t * (I - beta_t * k_e * k_e^T) * H_{t-1} + gamma_t * k_w * v_t^T
+# ---------------------------------------------------------------------------
+
+class _FactoredDualKeyTorchFn(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, q, k_e, k_w, v, alpha, beta, gamma, H_init, chunk_size: int):
+        orig_dtype = v.dtype
+        B, T, m, dk = q.shape
+        dv = v.shape[-1]
+        n_chunks = (T + chunk_size - 1) // chunk_size
+        has_init = H_init is not None
+
+        qf = q.float()
+        kef = k_e.float()
+        kwf = k_w.float()
+        vf = v.float()
+        af = alpha.float()
+        bf = beta.float()
+        gf = gamma.float()
+
+        H = H_init.float().clone() if has_init else torch.zeros(B, m, dk, dv, device=q.device, dtype=torch.float32)
+        Y = torch.empty(B, T, m, dv, device=q.device, dtype=torch.float32)
+        H_ckpts = torch.empty(B, n_chunks, m, dk, dv, device=q.device, dtype=torch.float32)
+
+        for t in range(T):
+            if t % chunk_size == 0:
+                H_ckpts[:, t // chunk_size] = H
+            ke_t = kef[:, t]
+            kw_t = kwf[:, t]
+            vt = vf[:, t]
+            qt = qf[:, t]
+            at = af[:, t, :, None, None]
+            bt = bf[:, t, :, None, None]
+            gt = gf[:, t, :, None, None]
+
+            ut = torch.einsum("bmk,bmkv->bmv", ke_t, H)
+            Ht = H - bt * (ke_t.unsqueeze(-1) * ut.unsqueeze(-2))
+            H = at * Ht + gt * (kw_t.unsqueeze(-1) * vt.unsqueeze(-2))
+            Y[:, t] = torch.einsum("bmk,bmkv->bmv", qt, H)
+
+        H_ckpts_s = H_ckpts.to(orig_dtype)
+        ctx.save_for_backward(q, k_e, k_w, v, alpha, beta, gamma, H_ckpts_s)
+        ctx.meta = (chunk_size, has_init, orig_dtype)
+        return Y.to(orig_dtype), H.to(orig_dtype), H_ckpts_s
+
+    @staticmethod
+    def backward(ctx, dY_out, dH_final, dH_prev):
+        q, k_e, k_w, v, alpha, beta, gamma, H_ckpts_s = ctx.saved_tensors
+        chunk_size, has_init, orig_dtype = ctx.meta
+        B, T, m, dk = q.shape
+        dv = v.shape[-1]
+        n_chunks = H_ckpts_s.shape[1]
+
+        qf, kef, kwf, vf = q.float(), k_e.float(), k_w.float(), v.float()
+        af, bf, gf = alpha.float(), beta.float(), gamma.float()
+        dYf = dY_out.float()
+
+        dH = dH_final.float().clone() if dH_final is not None else torch.zeros(B, m, dk, dv, device=q.device, dtype=torch.float32)
+        dq = torch.empty_like(qf)
+        dke = torch.empty_like(kef)
+        dkw = torch.empty_like(kwf)
+        dv_g = torch.empty_like(vf)
+        da = torch.empty_like(af)
+        db = torch.empty_like(bf)
+        dg = torch.empty_like(gf)
+
+        for c in range(n_chunks - 1, -1, -1):
+            t0 = c * chunk_size
+            t1 = min(T, t0 + chunk_size)
+            clen = t1 - t0
+            H_cur = H_ckpts_s[:, c].float()
+            H_hist = [None] * clen
+            for lt in range(clen):
+                t = t0 + lt
+                H_hist[lt] = H_cur
+                ke_t, kw_t, vt = kef[:, t], kwf[:, t], vf[:, t]
+                at, bt, gt = af[:, t, :, None, None], bf[:, t, :, None, None], gf[:, t, :, None, None]
+                ut = torch.einsum("bmk,bmkv->bmv", ke_t, H_cur)
+                Ht = H_cur - bt * (ke_t.unsqueeze(-1) * ut.unsqueeze(-2))
+                H_cur = at * Ht + gt * (kw_t.unsqueeze(-1) * vt.unsqueeze(-2))
+
+            for lt in range(clen - 1, -1, -1):
+                t = t0 + lt
+                Hp = H_hist[lt]
+                ke_t, kw_t, vt, qt, dyt = kef[:, t], kwf[:, t], vf[:, t], qf[:, t], dYf[:, t]
+                at, bt, gt = af[:, t, :, None, None], bf[:, t, :, None, None], gf[:, t, :, None, None]
+
+                ut = torch.einsum("bmk,bmkv->bmv", ke_t, Hp)
+                Ht = Hp - bt * (ke_t.unsqueeze(-1) * ut.unsqueeze(-2))
+                H_t = at * Ht + gt * (kw_t.unsqueeze(-1) * vt.unsqueeze(-2))
+
+                dq[:, t] = torch.einsum("bmkv,bmv->bmk", H_t, dyt)
+                dH = dH + qt.unsqueeze(-1) * dyt.unsqueeze(-2)
+
+                dHv = torch.einsum("bmkv,bmv->bmk", dH, vt)
+                dHkw = torch.einsum("bmkv,bmk->bmv", dH, kw_t)
+                dg[:, t] = (kw_t * dHv).sum(dim=-1)
+                dv_g[:, t] = gf[:, t].unsqueeze(-1) * dHkw
+                dkw[:, t] = gf[:, t].unsqueeze(-1) * dHv
+
+                da[:, t] = (dH * Ht).sum(dim=(-1, -2))
+                dHt = at * dH
+
+                zt = torch.einsum("bmkv,bmk->bmv", dHt, ke_t)
+                db[:, t] = -(zt * ut).sum(dim=-1)
+                dke[:, t] = -bf[:, t].unsqueeze(-1) * (
+                    torch.einsum("bmkv,bmv->bmk", dHt, ut) + torch.einsum("bmkv,bmv->bmk", Hp, zt)
+                )
+                dH = dHt - bt * (ke_t.unsqueeze(-1) * zt.unsqueeze(-2))
+
+            if dH_prev is not None:
+                dH = dH + dH_prev[:, c].float()
+
+        return (
+            dq.to(orig_dtype),
+            dke.to(orig_dtype),
+            dkw.to(orig_dtype),
+            dv_g.to(orig_dtype),
+            da.to(orig_dtype),
+            db.to(orig_dtype),
+            dg.to(orig_dtype),
+            dH.to(orig_dtype) if has_init else None,
+            None,
+        )
+
+
+if _HAS_TRITON:
+
+    @triton.jit
+    def _triton_dualkey_fwd_kernel(
+        Q_ptr, KE_ptr, KW_ptr, V_ptr, A_ptr, BETA_ptr, G_ptr,
+        H0_ptr, Y_ptr, HF_ptr, HCKPT_ptr,
+        T,
+        DK: tl.constexpr,
+        DV: tl.constexpr,
+        DV_PAD: tl.constexpr,
+        CHUNK: tl.constexpr,
+        N_CHUNKS: tl.constexpr,
+        HAS_INIT: tl.constexpr,
+    ):
+        pid = tl.program_id(0)
+        offs_k = tl.arange(0, DK)
+        offs_v = tl.arange(0, DV_PAD)
+        v_mask = offs_v < DV
+        kv_mask = v_mask[None, :]
+
+        if HAS_INIT:
+            H = tl.load(
+                H0_ptr + pid * DK * DV + offs_k[:, None] * DV + offs_v[None, :],
+                mask=kv_mask,
+                other=0.0,
+            ).to(tl.float32)
+        else:
+            H = tl.zeros((DK, DV_PAD), dtype=tl.float32)
+
+        qk_base = pid * T * DK
+        v_base = pid * T * DV
+        s_base = pid * T
+        ckpt_base = pid * N_CHUNKS * DK * DV
+
+        for t in range(T):
+            if (t % CHUNK) == 0:
+                c_idx = t // CHUNK
+                tl.store(
+                    HCKPT_ptr + ckpt_base + c_idx * DK * DV + offs_k[:, None] * DV + offs_v[None, :],
+                    H,
+                    mask=kv_mask,
+                )
+            qt = tl.load(Q_ptr + qk_base + t * DK + offs_k).to(tl.float32)
+            ket = tl.load(KE_ptr + qk_base + t * DK + offs_k).to(tl.float32)
+            kwt = tl.load(KW_ptr + qk_base + t * DK + offs_k).to(tl.float32)
+            vt = tl.load(V_ptr + v_base + t * DV + offs_v, mask=v_mask, other=0.0).to(tl.float32)
+            at = tl.load(A_ptr + s_base + t).to(tl.float32)
+            bt = tl.load(BETA_ptr + s_base + t).to(tl.float32)
+            gt = tl.load(G_ptr + s_base + t).to(tl.float32)
+
+            u = tl.sum(H * ket[:, None], axis=0)
+            H_tilde = H - bt * ket[:, None] * u[None, :]
+            H = at * H_tilde + gt * kwt[:, None] * vt[None, :]
+            yt = tl.sum(H * qt[:, None], axis=0)
+            tl.store(Y_ptr + v_base + t * DV + offs_v, yt, mask=v_mask)
+
+        tl.store(HF_ptr + pid * DK * DV + offs_k[:, None] * DV + offs_v[None, :], H, mask=kv_mask)
+
+    @triton.jit
+    def _triton_dualkey_bwd_kernel(
+        Q_ptr, KE_ptr, KW_ptr, V_ptr, A_ptr, BETA_ptr, G_ptr,
+        HCKPT_ptr, HBUF_ptr, DY_ptr, DHF_ptr, DHPREV_ptr,
+        DQ_ptr, DKE_ptr, DKW_ptr, DV_ptr, DA_ptr, DBETA_ptr, DG_ptr, DH0_ptr,
+        T,
+        DK: tl.constexpr,
+        DV: tl.constexpr,
+        DV_PAD: tl.constexpr,
+        CHUNK: tl.constexpr,
+        N_CHUNKS: tl.constexpr,
+        HAS_INIT: tl.constexpr,
+        HAS_DHF: tl.constexpr,
+        HAS_DHPREV: tl.constexpr,
+    ):
+        pid = tl.program_id(0)
+        offs_k = tl.arange(0, DK)
+        offs_v = tl.arange(0, DV_PAD)
+        v_mask = offs_v < DV
+        kv_mask = v_mask[None, :]
+
+        qk_base = pid * T * DK
+        v_base = pid * T * DV
+        s_base = pid * T
+        ckpt_base = pid * N_CHUNKS * DK * DV
+        buf_base = pid * CHUNK * DK * DV
+
+        if HAS_DHF:
+            dH = tl.load(
+                DHF_ptr + pid * DK * DV + offs_k[:, None] * DV + offs_v[None, :],
+                mask=kv_mask,
+                other=0.0,
+            ).to(tl.float32)
+        else:
+            dH = tl.zeros((DK, DV_PAD), dtype=tl.float32)
+
+        for rev_c in range(N_CHUNKS):
+            c = N_CHUNKS - 1 - rev_c
+            t0 = c * CHUNK
+            t1 = tl.minimum(T, t0 + CHUNK)
+            clen = t1 - t0
+
+            H_cur = tl.load(
+                HCKPT_ptr + ckpt_base + c * DK * DV + offs_k[:, None] * DV + offs_v[None, :],
+                mask=kv_mask,
+                other=0.0,
+            ).to(tl.float32)
+
+            for lt in range(CHUNK):
+                if lt < clen:
+                    t = t0 + lt
+                    tl.store(
+                        HBUF_ptr + buf_base + lt * DK * DV + offs_k[:, None] * DV + offs_v[None, :],
+                        H_cur,
+                        mask=kv_mask,
+                    )
+                    ket = tl.load(KE_ptr + qk_base + t * DK + offs_k).to(tl.float32)
+                    kwt = tl.load(KW_ptr + qk_base + t * DK + offs_k).to(tl.float32)
+                    vt = tl.load(V_ptr + v_base + t * DV + offs_v, mask=v_mask, other=0.0).to(tl.float32)
+                    at = tl.load(A_ptr + s_base + t).to(tl.float32)
+                    bt = tl.load(BETA_ptr + s_base + t).to(tl.float32)
+                    gt = tl.load(G_ptr + s_base + t).to(tl.float32)
+                    u = tl.sum(H_cur * ket[:, None], axis=0)
+                    Ht = H_cur - bt * ket[:, None] * u[None, :]
+                    H_cur = at * Ht + gt * kwt[:, None] * vt[None, :]
+
+            for rev_lt in range(CHUNK):
+                lt = CHUNK - 1 - rev_lt
+                if lt < clen:
+                    t = t0 + lt
+                    H_prev_t = tl.load(
+                        HBUF_ptr + buf_base + lt * DK * DV + offs_k[:, None] * DV + offs_v[None, :],
+                        mask=kv_mask,
+                        other=0.0,
+                    ).to(tl.float32)
+                    qt = tl.load(Q_ptr + qk_base + t * DK + offs_k).to(tl.float32)
+                    ket = tl.load(KE_ptr + qk_base + t * DK + offs_k).to(tl.float32)
+                    kwt = tl.load(KW_ptr + qk_base + t * DK + offs_k).to(tl.float32)
+                    vt = tl.load(V_ptr + v_base + t * DV + offs_v, mask=v_mask, other=0.0).to(tl.float32)
+                    at = tl.load(A_ptr + s_base + t).to(tl.float32)
+                    bt = tl.load(BETA_ptr + s_base + t).to(tl.float32)
+                    gt = tl.load(G_ptr + s_base + t).to(tl.float32)
+                    dyt = tl.load(DY_ptr + v_base + t * DV + offs_v, mask=v_mask, other=0.0).to(tl.float32)
+
+                    ut = tl.sum(H_prev_t * ket[:, None], axis=0)
+                    H_tilde = H_prev_t - bt * ket[:, None] * ut[None, :]
+                    H_t = at * H_tilde + gt * kwt[:, None] * vt[None, :]
+
+                    dqt = tl.sum(H_t * dyt[None, :], axis=1)
+                    tl.store(DQ_ptr + qk_base + t * DK + offs_k, dqt)
+                    dH = dH + qt[:, None] * dyt[None, :]
+
+                    dH_v = tl.sum(dH * vt[None, :], axis=1)
+                    dH_kw = tl.sum(dH * kwt[:, None], axis=0)
+                    dgt = tl.sum(kwt * dH_v, axis=0)
+                    tl.store(DG_ptr + s_base + t, dgt)
+                    tl.store(DV_ptr + v_base + t * DV + offs_v, gt * dH_kw, mask=v_mask)
+                    tl.store(DKW_ptr + qk_base + t * DK + offs_k, gt * dH_v)
+
+                    dat = tl.sum(tl.sum(dH * H_tilde, axis=1), axis=0)
+                    tl.store(DA_ptr + s_base + t, dat)
+                    dH_tilde = at * dH
+
+                    zt = tl.sum(dH_tilde * ket[:, None], axis=0)
+                    wt = tl.sum(dH_tilde * ut[None, :], axis=1)
+                    Hz = tl.sum(H_prev_t * zt[None, :], axis=1)
+                    dbt = -tl.sum(zt * ut, axis=0)
+                    tl.store(DBETA_ptr + s_base + t, dbt)
+                    tl.store(DKE_ptr + qk_base + t * DK + offs_k, -bt * (wt + Hz))
+                    dH = dH_tilde - bt * ket[:, None] * zt[None, :]
+
+            if HAS_DHPREV:
+                dH_p = tl.load(
+                    DHPREV_ptr + ckpt_base + c * DK * DV + offs_k[:, None] * DV + offs_v[None, :],
+                    mask=kv_mask,
+                    other=0.0,
+                ).to(tl.float32)
+                dH = dH + dH_p
+
+        if HAS_INIT:
+            tl.store(DH0_ptr + pid * DK * DV + offs_k[:, None] * DV + offs_v[None, :], dH, mask=kv_mask)
+
+    class _TritonDualKeyScanFn(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, q, k_e, k_w, v, alpha, beta, gamma, H_init, chunk_size: int):
+            orig_dtype = v.dtype
+            B, T, m, dk = q.shape
+            dv = v.shape[-1]
+            BM = B * m
+            C = chunk_size
+            n_chunks = (T + C - 1) // C
+            dv_pad = triton.next_power_of_2(max(16, dv))
+            has_init = H_init is not None
+
+            qf = q.permute(0, 2, 1, 3).reshape(BM, T, dk).contiguous()
+            kef = k_e.permute(0, 2, 1, 3).reshape(BM, T, dk).contiguous()
+            kwf = k_w.permute(0, 2, 1, 3).reshape(BM, T, dk).contiguous()
+            vf = v.permute(0, 2, 1, 3).reshape(BM, T, dv).contiguous()
+            af = alpha.permute(0, 2, 1).reshape(BM, T).contiguous()
+            bf = beta.permute(0, 2, 1).reshape(BM, T).contiguous()
+            gf = gamma.permute(0, 2, 1).reshape(BM, T).contiguous()
+            H0f = H_init.reshape(BM, dk, dv).contiguous() if has_init else qf
+
+            Y = torch.empty(BM, T, dv, device=q.device, dtype=torch.float32)
+            H_final = torch.empty(BM, dk, dv, device=q.device, dtype=torch.float32)
+            H_ckpts = torch.empty(BM, n_chunks, dk, dv, device=q.device, dtype=torch.float32)
+
+            with torch.cuda.device(q.device):
+                _triton_dualkey_fwd_kernel[(BM,)](
+                    qf, kef, kwf, vf, af, bf, gf, H0f, Y, H_final, H_ckpts,
+                    T, DK=dk, DV=dv, DV_PAD=dv_pad, CHUNK=C, N_CHUNKS=n_chunks, HAS_INIT=has_init,
+                )
+
+            H_ckpts_save = H_ckpts.to(orig_dtype)
+            ctx.save_for_backward(qf, kef, kwf, vf, af, bf, gf, H_ckpts_save)
+            ctx.meta = (B, T, m, dk, dv, dv_pad, C, n_chunks, has_init, orig_dtype)
+            return (
+                Y.reshape(B, m, T, dv).permute(0, 2, 1, 3).to(orig_dtype),
+                H_final.reshape(B, m, dk, dv).to(orig_dtype),
+                H_ckpts_save.reshape(B, m, n_chunks, dk, dv).permute(0, 2, 1, 3, 4),
+            )
+
+        @staticmethod
+        def backward(ctx, dY_out, dH_final, dH_prev):
+            qf, kef, kwf, vf, af, bf, gf, H_ckpts_s = ctx.saved_tensors
+            B, T, m, dk, dv, dv_pad, C, n_chunks, has_init, orig_dtype = ctx.meta
+            BM = B * m
+
+            dYf = dY_out.permute(0, 2, 1, 3).reshape(BM, T, dv).contiguous()
+            has_dhf = dH_final is not None
+            has_dhp = dH_prev is not None
+            dHFf = dH_final.reshape(BM, dk, dv).contiguous() if has_dhf else dYf
+            dHPf = dH_prev.permute(0, 2, 1, 3, 4).reshape(BM, n_chunks, dk, dv).contiguous() if has_dhp else dYf
+
+            dq = torch.empty(BM, T, dk, device=qf.device, dtype=torch.float32)
+            dke = torch.empty(BM, T, dk, device=qf.device, dtype=torch.float32)
+            dkw = torch.empty(BM, T, dk, device=qf.device, dtype=torch.float32)
+            dv_g = torch.empty(BM, T, dv, device=qf.device, dtype=torch.float32)
+            da = torch.empty(BM, T, device=qf.device, dtype=torch.float32)
+            db = torch.empty(BM, T, device=qf.device, dtype=torch.float32)
+            dg = torch.empty(BM, T, device=qf.device, dtype=torch.float32)
+            dH0 = torch.empty(BM, dk, dv, device=qf.device, dtype=torch.float32) if has_init else dq
+            H_buf = torch.empty(BM, C, dk, dv, device=qf.device, dtype=torch.float32)
+
+            with torch.cuda.device(qf.device):
+                _triton_dualkey_bwd_kernel[(BM,)](
+                    qf, kef, kwf, vf, af, bf, gf,
+                    H_ckpts_s.contiguous(), H_buf, dYf, dHFf, dHPf,
+                    dq, dke, dkw, dv_g, da, db, dg, dH0,
+                    T, DK=dk, DV=dv, DV_PAD=dv_pad, CHUNK=C, N_CHUNKS=n_chunks,
+                    HAS_INIT=has_init, HAS_DHF=has_dhf, HAS_DHPREV=has_dhp,
+                )
+
+            return (
+                dq.reshape(B, m, T, dk).permute(0, 2, 1, 3).to(orig_dtype),
+                dke.reshape(B, m, T, dk).permute(0, 2, 1, 3).to(orig_dtype),
+                dkw.reshape(B, m, T, dk).permute(0, 2, 1, 3).to(orig_dtype),
+                dv_g.reshape(B, m, T, dv).permute(0, 2, 1, 3).to(orig_dtype),
+                da.reshape(B, m, T).permute(0, 2, 1).to(orig_dtype),
+                db.reshape(B, m, T).permute(0, 2, 1).to(orig_dtype),
+                dg.reshape(B, m, T).permute(0, 2, 1).to(orig_dtype),
+                dH0.reshape(B, m, dk, dv).to(orig_dtype) if has_init else None,
+                None,
+            )
+
+
+def flash_dual_key_scan(
+    q: torch.Tensor,
+    k_e: torch.Tensor,
+    k_w: torch.Tensor,
+    v: torch.Tensor,
+    alpha: torch.Tensor,
+    beta: torch.Tensor,
+    gamma: torch.Tensor,
+    H_init: torch.Tensor | None = None,
+    chunk_size: int = 32,
+    force_pytorch: bool = False,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """V6.1 Fused Decoupled Erase/Write Dual-Key DeltaNet Scan (Triton GPU + Exact PyTorch fallback)."""
+    dk = q.shape[-1]
+    if (not force_pytorch) and is_triton_enabled(q, dk):
+        return _TritonDualKeyScanFn.apply(q, k_e, k_w, v, alpha, beta, gamma, H_init, chunk_size)
+    return _FactoredDualKeyTorchFn.apply(q, k_e, k_w, v, alpha, beta, gamma, H_init, chunk_size)

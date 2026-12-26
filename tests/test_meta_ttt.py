@@ -38,6 +38,7 @@ from holonomy_lm.meta_ttt import (
     MetaTTTConfig,
     MetaTTTModule,
     _rms_normalize_grad,
+    _rms_normalize_grad_diff,
     meta_episode_forward,
 )
 from holonomy_lm.models import build_model
@@ -111,9 +112,69 @@ def test_bilevel_functional_call_gradients() -> None:
     assert g_undamped is not None and g_damped is not None
     ratio = float(g_damped.norm().item() / g_undamped.norm().item())
     assert 0.025 <= ratio <= 0.035, f"Unexpected surprise damping ratio: {ratio}"
+    # Verify V6.1 P0 C Fix: exact train-vs-online update operator identity + Reviewer 6.1 scalar counterexample!
+    assert _rms_normalize_grad(torch.zeros(8, 8)) is None, "Zero gradient should return None (dead-guard fix!)"
+    gc_ex = torch.tensor([1.0])
+    gw10_ex = torch.tensor([-30.0])  # 10 * g_w where g_w = -3.0
+    w_ex = torch.tensor(0.05, requires_grad=True)
+    u_train_ex = _rms_normalize_grad_diff(gc_ex + w_ex * gw10_ex, clip_val=5.0, scale=0.9)
+    u_online_ex = _rms_normalize_grad(gc_ex + (10.0 * 0.05) * torch.tensor([-3.0]), clip_val=5.0, scale=0.9)
+    assert u_train_ex is not None and u_online_ex is not None
+    assert float((u_train_ex.detach() - u_online_ex).abs().max().item()) < 1e-6, "P0 C scalar mismatch!"
+
+    # Verify exact single-chunk parameter update match on a real holonomy_v6 model (cos == 1.000000)!
+    torch.manual_seed(777)
+    m_eq = build_model("holonomy_v6", preset="nano", vocab_size=128).eval()
+    cfg_eq = MetaTTTConfig(
+        chunk_size=24, n_support_chunks=1, param_scope="all_mixers",
+        base_inner_lr=5e-4, corruption_entropy_frac=0.0, use_momentum=False,
+        learnable_shield=False, refresh_cache_after_adapt=False, bf16=False,
+    )
+    pl_eq = MetaGaugePlasticity(m_eq, cfg_eq).eval()
+    ep_eq = torch.randint(0, 128, (1, 48))
+    sup_eq = ep_eq[:, :24]
+    snap_eq = {n: p.detach().clone() for n, p in m_eq.named_parameters() if n in set(pl_eq.fast_names)}
+    # Online engine 1-chunk step
+    eng_eq = MetaCurvatureTTTEngine(m_eq, pl_eq, cfg_eq)
+    with torch.no_grad():
+        o_ev = m_eq(sup_eq, return_aux=True)
+        ce_ev = float(torch.nn.functional.cross_entropy(o_ev["logits"][:, :-1].float().reshape(-1, 128), sup_eq[:, 1:].reshape(-1)).item())
+        feat_eq, _, _ = pl_eq.extract_mera_features(m_eq, o_ev, [], torch.device("cpu"), chunk_nll=ce_ev)
+        etas_eq, _ = pl_eq.compute_group_step_sizes(feat_eq, 1.0)
+    eng_eq._configure_grad_flags()
+    eng_eq._adapt_one_chunk(sup_eq, None, snap_eq, etas_eq, float(pl_eq.wilson_weight().item()), float(pl_eq.anchor_retention().item()))
+    delta_online = {n: (p.detach() - snap_eq[n]).float() for n, p in eng_eq.fast_params}
+    # Restore & compute train-style 2-grad merged normalization step
+    with torch.no_grad():
+        for n, p in eng_eq.fast_params:
+            p.copy_(snap_eq[n])
+    fast_t = [p for _, p in eng_eq.fast_params]
+    o_tr = m_eq(sup_eq, return_aux=True)
+    ce_tr = torch.nn.functional.cross_entropy(o_tr["logits"][:, :-1].float().reshape(-1, 128), sup_eq[:, 1:].reshape(-1))
+    w_tr = 10.0 * o_tr["wilson_loss"].float()
+    g_ce_t = torch.autograd.grad(ce_tr, fast_t, retain_graph=True, allow_unused=True)
+    g_w_t = torch.autograd.grad(w_tr, fast_t, allow_unused=True)
+    w_val = pl_eq.wilson_weight()
+    rho_val = pl_eq.anchor_retention()
+    damp_val = math.tanh(float(ce_tr.detach().item()))
+    max_op_diff = 0.0
+    for idx_p, (name, _) in enumerate(eng_eq.fast_params):
+        gc_r, gw_r = g_ce_t[idx_p], g_w_t[idx_p]
+        if gc_r is None and gw_r is None:
+            continue
+        gtot = (gc_r.detach().float() if gc_r is not None else 0.0) + (w_val * gw_r.detach().float() if gw_r is not None else 0.0)
+        sd_t = _rms_normalize_grad_diff(gtot, cfg_eq.grad_clip, scale=damp_val)
+        if sd_t is None:
+            continue
+        eta_p = etas_eq[pl_eq.param_to_group[name]]
+        upd = snap_eq[name] - (eta_p * sd_t)
+        d_tr = (rho_val * upd + (1.0 - rho_val) * snap_eq[name] - snap_eq[name]).detach().float()
+        max_op_diff = max(max_op_diff, float((d_tr - delta_online[name]).abs().max().item()))
+    assert max_op_diff < 1e-6, f"P0 C FAILED: train vs online Meta-TTT operator diverged: {max_op_diff}"
+
     print(
-        f"[PASS] V6 Bi-Level functional_call gradients verified (holonomy_v6 & holonomy_full, pure-meta & FO-MAML, "
-        f"ALL 9 V6 meta tensors incl. momentum + shield live!) + V5.1 compat + surprise damping={ratio:.4f}"
+        f"[PASS] V6.1 Bi-Level functional_call gradients verified (ALL 10 V6 meta tensors live!) + "
+        f"P0 C train==online exact parity (max_diff={max_op_diff:.2e}) + surprise damping={ratio:.4f}"
     )
 
 

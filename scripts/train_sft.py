@@ -49,6 +49,7 @@ def evaluate_sft(
     device: torch.device,
     amp_enabled: bool,
     max_batches: int = 30,
+    pad_token_id: int | None = None,
 ) -> tuple[float, float]:
     raw = unwrap_model(model)
     raw.eval()
@@ -59,7 +60,7 @@ def evaluate_sft(
             break
         x, y = x.to(device), y.to(device)
         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
-            out = raw(x, labels=y, wilson_weight=0.0)
+            out = raw(x, labels=y, wilson_weight=0.0, pad_token_id=pad_token_id)
         losses.append(out["ce_loss"].item())
         wilsons.append(out["wilson_loss"].item())
     return sum(losses) / max(len(losses), 1), sum(wilsons) / max(len(wilsons), 1)
@@ -169,7 +170,13 @@ def main() -> None:
             sync_ctx = model.no_sync() if (ctx.distributed and not is_sync_step) else torch.enable_grad()
             with sync_ctx:
                 with torch.amp.autocast(device_type=ctx.device.type, dtype=amp_dtype, enabled=amp_enabled):
-                    out = model(x, labels=y, wilson_weight=args.wilson_weight, ponder_weight=args.ponder_weight)
+                    out = model(
+                        x,
+                        labels=y,
+                        wilson_weight=args.wilson_weight,
+                        ponder_weight=args.ponder_weight,
+                        pad_token_id=tok.special.pad_id,
+                    )
                     loss = out["loss"] / eff_grad_accum
                 loss.backward()
             ce_buf += out["ce_loss"].item() / eff_grad_accum
@@ -195,7 +202,9 @@ def main() -> None:
 
     barrier(ctx)
     if ctx.is_master:
-        val_loss, val_wilson = evaluate_sft(model, val_loader, ctx.device, amp_enabled)
+        val_loss, val_wilson = evaluate_sft(
+            model, val_loader, ctx.device, amp_enabled, pad_token_id=tok.special.pad_id
+        )
         raw = unwrap_model(model)
         # Quick sample generation preview
         sample_prompt = val_recs[0]["instruction"] if val_recs else "Solve step by step: What is 3 + 4 * 2?"

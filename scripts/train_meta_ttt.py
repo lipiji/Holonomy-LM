@@ -321,7 +321,12 @@ def main() -> None:
     p.add_argument("--meta-lr", type=float, default=5e-3, help="Outer LR on MetaGaugePlasticity controller (~230 params)")
     p.add_argument("--init-inner-lr", type=float, default=4e-4)
     p.add_argument("--base-ce-weight", type=float, default=0.25)
-    p.add_argument("--outer-wilson-weight", type=float, default=0.01)
+    p.add_argument(
+        "--outer-wilson-weight",
+        type=float,
+        default=0.0,
+        help="V6.1 default 0.0 = pure prequential CE outer objective (no outer Wilson reward confound!)",
+    )
     p.add_argument("--log-every", type=int, default=20)
     p.add_argument("--bf16", action="store_true")
     p.add_argument("--seed", type=int, default=2026)

@@ -93,7 +93,7 @@ class MetaTTTConfig:
     init_wilson_w: float = 0.05
     init_anchor_retention: float = 0.98
     base_ce_weight: float = 0.25
-    outer_wilson_weight: float = 0.01
+    outer_wilson_weight: float = 0.0   # V6.1: pure prequential CE outer objective (eliminates Reviewer 6.3 confound!)
     grad_clip: float = 5.0
     corruption_entropy_frac: float = 0.60
     corruption_shield_cutoff: float = 0.05
@@ -119,15 +119,34 @@ def _rms_normalize_grad(
     clip_val: float = 5.0,
     scale: float = 1.0,
 ) -> torch.Tensor | None:
-    """Smooth zero-Adam-state trust-region RMS normalized step direction (with surprise damping!)."""
+    """Smooth zero-Adam-state trust-region RMS normalized step direction (with fixed raw-RMS guard!)."""
     if g is None or scale <= 1e-8:
         return None
     gf = g.detach().float()
     if not torch.isfinite(gf).all():
         return None
-    rms = gf.pow(2).mean().add(1e-12).sqrt()
-    if float(rms.item()) < 1e-10:
+    raw_rms = gf.pow(2).mean().sqrt()
+    if float(raw_rms.item()) < 1e-10:
         return None
+    rms = gf.pow(2).mean().add(1e-12).sqrt()
+    return (gf / rms).clamp(-clip_val, clip_val) * float(scale)
+
+
+def _rms_normalize_grad_diff(
+    g: torch.Tensor,
+    clip_val: float = 5.0,
+    scale: float = 1.0,
+) -> torch.Tensor | None:
+    """Differentiable twin of `_rms_normalize_grad` (identical forward math; preserves grad to `w_wilson`!)."""
+    if scale <= 1e-8:
+        return None
+    gf = g.float()
+    if not torch.isfinite(gf.detach()).all():
+        return None
+    raw_rms = gf.detach().pow(2).mean().sqrt()
+    if float(raw_rms.item()) < 1e-10:
+        return None
+    rms = gf.pow(2).mean().add(1e-12).sqrt()
     return (gf / rms).clamp(-clip_val, clip_val) * float(scale)
 
 
@@ -536,17 +555,27 @@ def meta_episode_forward(
             new_theta: dict[str, torch.Tensor] = {}
             for idx_p, name in enumerate(fast_names):
                 cur_p = theta_cur[name]
-                gh_ce = _rms_normalize_grad(g_ce[idx_p], cfg.grad_clip, scale=damp)
-                gh_w = _rms_normalize_grad(g_w[idx_p], cfg.grad_clip, scale=damp)
-                if gh_ce is None and gh_w is None:
+                gc_raw = g_ce[idx_p]
+                gw_raw = g_w[idx_p]
+                has_gc = gc_raw is not None and torch.isfinite(gc_raw).all()
+                has_gw = gw_raw is not None and torch.isfinite(gw_raw).all()
+                if not has_gc and not has_gw:
                     new_theta[name] = cur_p
                     continue
-                if gh_ce is not None and gh_w is not None:
-                    step_dir = gh_ce + w_wilson * gh_w
-                elif gh_ce is not None:
-                    step_dir = gh_ce
+                # V6.1 Reviewer P0 C Fix: Exact bit-for-bit identical single-normalization operator
+                # between meta-training and online deployment: N_d(g_ce + 10 * w_wilson * g_w)!
+                # (`w_s` already carries the 10.0 factor, so `gw_raw = grad(10 * W)`.)
+                if has_gc and has_gw:
+                    g_tot = gc_raw.detach().float() + w_wilson * gw_raw.detach().float()
+                elif has_gc:
+                    g_tot = gc_raw.detach().float()
                 else:
-                    step_dir = w_wilson * gh_w  # type: ignore[operator]
+                    g_tot = w_wilson * gw_raw.detach().float()
+
+                step_dir = _rms_normalize_grad_diff(g_tot, cfg.grad_clip, scale=damp)
+                if step_dir is None:
+                    new_theta[name] = cur_p
+                    continue
 
                 # V6 Per-Role Differentiable Damped Momentum (integrates consistent multi-chunk OOD drift!)
                 if role_mom is not None:

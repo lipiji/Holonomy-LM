@@ -765,12 +765,13 @@ def main() -> None:
         if device.type == "cuda":
             torch.cuda.empty_cache()
 
-    # Optional V5 Bi-Level Meta-Curvature-TTT Checkpoint Evaluation (head-to-head on EXACT same suites!)
+    # Optional Bi-Level Meta-Curvature-TTT Checkpoint Evaluation (head-to-head on EXACT same suites!)
     if args.meta_ckpt and Path(args.meta_ckpt).is_file():
         m_path = Path(args.meta_ckpt)
-        meta_run_name = f"v5_{m_path.parent.name}"
-        print(f"\n>>> Loading V5 Meta-TTT checkpoint {meta_run_name} from {m_path} ...")
         m_model, m_plast, m_cfg, m_tok, m_summ = load_meta_ckpt(m_path, device)
+        ctrl_tag = "v6ctrl" if m_cfg.use_momentum else "v5ctrl"
+        meta_run_name = f"meta_{ctrl_tag}_{m_path.parent.name}"
+        print(f"\n>>> Loading Meta-TTT checkpoint {meta_run_name} from {m_path} ...")
         m_cfg.chunk_size = args.window_size
         m_cfg.bf16 = bool(args.bf16 and device.type == "cuda")
         report["models"][meta_run_name] = {
@@ -778,6 +779,8 @@ def main() -> None:
             "params": m_model.num_parameters(),
             "ckpt": str(m_path),
             "tokenizer": m_tok.name,
+            "controller_version": ctrl_tag,
+            "meta_config": m_cfg.to_dict(),
         }
         report["meta_plasticity_summary"][meta_run_name] = m_summ
         print(

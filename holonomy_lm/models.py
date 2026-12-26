@@ -48,6 +48,15 @@ from .gauge_layers import (
     VariationalGaugeCoreBlock,
 )
 
+ABLATION_ARCHS = (
+    "ablate_deltanet",
+    "ablate_dual_key",
+    "ablate_abelian_so2",
+    "ablate_spin4_all",
+    "ablate_spin4_dual_fiber",
+    "ablate_spin4_gauge_rope",
+)
+
 ALL_ARCHS = (
     "holonomy_v6",
     "holonomy_v6_pure",
@@ -58,7 +67,7 @@ ALL_ARCHS = (
     "llama_rope",
     "deltanet",
     "mamba_ssm",
-)
+) + ABLATION_ARCHS
 
 
 @dataclass
@@ -144,6 +153,54 @@ def get_preset_config(
         v6_grank = 0 if preset in ("nano", "tiny") else (64 if preset == "small" else 96)
         v6_mrank = min(32, max(16, dims["d_model"] // 16))
         c_layers = 2 if dims["n_layers"] >= 6 else 1
+        # V6.1 Single-Factor Scientific Discrimination Architectures (Reviewer 3.3 & 10.2!):
+        # ALL share 100% IDENTICAL K=1 depth, alpha_bias=1.5..7.5, SWA(512) every 4L, 0 Wilson/Core/gadgets!
+        if a == "ablate_deltanet":
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                dual_fiber=False, use_wilson_curvature=False, use_state_feedback=False,
+                use_macro_gate=False, use_fiber_router=False, n_think_steps=0,
+                hybrid_attn_every=4, hybrid_window_size=512, **d,
+            )
+        if a == "ablate_dual_key":
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                dual_fiber=False, use_wilson_curvature=False, use_state_feedback=False,
+                use_macro_gate=False, use_fiber_router=False, n_think_steps=0,
+                hybrid_attn_every=4, hybrid_window_size=512, **d,
+            )
+        if a == "ablate_abelian_so2":
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                dual_fiber=False, wide_rot_spectrum=True, gauge_rank=0,
+                use_wilson_curvature=False, use_state_feedback=False,
+                use_macro_gate=False, use_fiber_router=False, n_think_steps=0,
+                hybrid_attn_every=4, hybrid_window_size=512, **d,
+            )
+        if a == "ablate_spin4_all":
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                dual_fiber=False, wide_rot_spectrum=True, gauge_rank=v6_grank,
+                use_wilson_curvature=False, use_state_feedback=False,
+                use_macro_gate=False, use_fiber_router=False, n_think_steps=0,
+                hybrid_attn_every=4, hybrid_window_size=512, **d,
+            )
+        if a == "ablate_spin4_dual_fiber":
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                dual_fiber=True, wide_rot_spectrum=False, gauge_rank=0,
+                use_wilson_curvature=False, use_state_feedback=False,
+                use_macro_gate=False, use_fiber_router=False, n_think_steps=0,
+                hybrid_attn_every=4, hybrid_window_size=512, **d,
+            )
+        if a == "ablate_spin4_gauge_rope":
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                dual_fiber=True, wide_rot_spectrum=False, gauge_rank=0,
+                use_wilson_curvature=False, use_state_feedback=False,
+                use_macro_gate=False, use_fiber_router=False, n_think_steps=0,
+                use_gauge_rope=True, hybrid_attn_every=4, hybrid_window_size=512, **d,
+            )
         if a in ("holonomy_v6", "holonomy_v6_pure"):
             is_hyb = a == "holonomy_v6"
             return ModelConfig(
@@ -214,9 +271,10 @@ def get_preset_config(
         )
 
     cfg = _make(arch, dims["d_ff"])
-    if match_params and arch not in ("holonomy_full", "holonomy_pure"):
+    if match_params and arch not in ("holonomy_full", "holonomy_pure", "ablate_spin4_dual_fiber"):
+        ref_arch = "ablate_spin4_dual_fiber" if arch in ABLATION_ARCHS else "holonomy_full"
         with torch.device("meta"):
-            target_p = HolonomyLM(_make("holonomy_full", dims["d_ff"])).num_parameters()
+            target_p = HolonomyLM(_make(ref_arch, dims["d_ff"])).num_parameters()
             cur_p = HolonomyLM(cfg).num_parameters()
         diff = target_p - cur_p
         if abs(diff) > 0:
@@ -290,6 +348,7 @@ class _UnifiedLayer(nn.Module):
         cache=None,
         return_aux: bool = False,
         gauge_frame_step: tuple[torch.Tensor, torch.Tensor] | None = None,
+        valid_mask: torch.Tensor | None = None,
     ):
         if self.layer_type == "attn":
             m_out, new_cache = self.mixer(self.norm1(x), cache=cache, gauge_frame_step=gauge_frame_step)
@@ -299,7 +358,9 @@ class _UnifiedLayer(nn.Module):
                 "rot_gate_mean": 0.0,
             }
         else:
-            m_out, new_cache, aux = self.mixer(self.norm1(x), cache=cache, return_aux=return_aux)
+            m_out, new_cache, aux = self.mixer(
+                self.norm1(x), cache=cache, return_aux=return_aux, valid_mask=valid_mask
+            )
         x = x + m_out
         x = x + self.ffn(self.norm2(x))
         return x, new_cache, aux
@@ -323,6 +384,12 @@ class HolonomyLM(nn.Module):
             "mamba_hybrid": "mamba_ssm",
             "mamba_ssm": "mamba_ssm",
             "llama_rope": "holonomy_o4",
+            "ablate_deltanet": "deltanet",
+            "ablate_dual_key": "dual_key_deltanet",
+            "ablate_abelian_so2": "abelian_so2",
+            "ablate_spin4_all": "holonomy_o4",
+            "ablate_spin4_dual_fiber": "holonomy_o4",
+            "ablate_spin4_gauge_rope": "holonomy_o4",
         }
         m_mode = mixer_mode_map[cfg.arch]
 
@@ -496,7 +563,9 @@ class HolonomyLM(nn.Module):
         caches: list | None = None,
         return_aux: bool = False,
         think_steps_override: int | None = None,
+        pad_token_id: int | None = None,
     ) -> dict:
+        valid_mask = (input_ids != pad_token_id) if pad_token_id is not None else None
         x = self.tok_emb(input_ids)
         new_caches = []
         wilson_losses = []
@@ -540,6 +609,7 @@ class HolonomyLM(nn.Module):
                     "return_aux": return_aux,
                     "n_steps_override": think_steps_override,
                     "use_checkpoint": self.cfg.use_checkpoint,
+                    "valid_mask": valid_mask,
                 }
                 if is_v6_core:
                     next_after_core = self.core_indices[-1] + 1
@@ -625,7 +695,7 @@ class HolonomyLM(nn.Module):
                     new_caches.append(None)
                 elif lyr.layer_type == "gauge" and next_is_attn:
                     def _run_lyr_gs(inp, _l=lyr):
-                        out, _, aux_d = _l(inp, cache=None, return_aux=False)
+                        out, _, aux_d = _l(inp, cache=None, return_aux=False, valid_mask=valid_mask)
                         qL_s, qR_s = aux_d["gauge_step"]
                         return out, aux_d["wilson_loss"], aux_d["kappa_tokens"], qL_s, qR_s
                     x, w_l, k_tok, qL_out, qR_out = checkpoint(_run_lyr_gs, x, use_reentrant=False)
@@ -638,7 +708,7 @@ class HolonomyLM(nn.Module):
                             upstream_curv_fields.append(k_tok)
                 else:
                     def _run_lyr(inp, _l=lyr):
-                        out, _, aux_d = _l(inp, cache=None, return_aux=False)
+                        out, _, aux_d = _l(inp, cache=None, return_aux=False, valid_mask=valid_mask)
                         return out, aux_d["wilson_loss"], aux_d["kappa_tokens"]
                     x, w_l, k_tok = checkpoint(_run_lyr, x, use_reentrant=False)
                     new_caches.append(None)
@@ -649,7 +719,9 @@ class HolonomyLM(nn.Module):
                             upstream_curv_fields.append(k_tok)
             else:
                 gf_step = last_gauge_step if (lyr.layer_type == "attn" and self.cfg.use_gauge_rope) else None
-                x, nc, aux = lyr(x, cache=layer_cache, return_aux=return_aux, gauge_frame_step=gf_step)
+                x, nc, aux = lyr(
+                    x, cache=layer_cache, return_aux=return_aux, gauge_frame_step=gf_step, valid_mask=valid_mask
+                )
                 new_caches.append(nc)
                 if lyr.layer_type == "gauge":
                     if "gauge_step" in aux:

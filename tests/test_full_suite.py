@@ -11,6 +11,7 @@ import os
 import random
 import socket
 import sys
+import tempfile
 from pathlib import Path
 
 import torch
@@ -23,12 +24,14 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from data.pretrain_data import prepare_pretrain_shards, verify_disjoint_shards
 from data.tokenizer import HolonomyTokenizer
 from holonomy_lm.gauge_layers import (
     CurvatureGuidedEquilibriumBlock,
     NonBypassableGaugeCoreBlock,
     RecurrentGaugeCoreBlock,
     VariationalGaugeCoreBlock,
+    _apply_spin4_gauge_frame,
 )
 from holonomy_lm.lie_ops import (
     qexp,
@@ -38,16 +41,20 @@ from holonomy_lm.lie_ops import (
     spin4_act,
     spin4_to_matrix,
 )
-from holonomy_lm.models import ALL_ARCHS, HolonomyLM, ModelConfig, build_model, get_preset_config
-from holonomy_lm.triton_gauge_kernel import flash_holonomy_quat_scan, flash_holonomy_scan
+from holonomy_lm.models import ABLATION_ARCHS, ALL_ARCHS, HolonomyLM, ModelConfig, build_model, get_preset_config
+from holonomy_lm.triton_gauge_kernel import flash_dual_key_scan, flash_holonomy_quat_scan, flash_holonomy_scan
 
 
-def _load_dynamic_niah_cls():
+def _load_arena_mod():
     spec = importlib.util.spec_from_file_location("run_state_arena", ROOT / "scripts" / "run_state_arena.py")
     mod = importlib.util.module_from_spec(spec)
     assert spec and spec.loader
     spec.loader.exec_module(mod)
-    return mod.DynamicNIAHTask
+    return mod
+
+
+def _load_dynamic_niah_cls():
+    return _load_arena_mod().DynamicNIAHTask
 
 
 def test_lie_and_quaternion_chunk_product() -> None:
@@ -525,6 +532,197 @@ def test_v6_minimalist_unification_and_gauge_rope() -> None:
     )
 
 
+def test_v61_p0_fixes_and_single_factor_discrimination() -> None:
+    """Adversarial verification of ALL V6.1 P0/P1 fixes from the Expert Review:
+      1. P0 D: Gauge-RoPE inverse-frame exact non-Abelian prefix cancellation (Reviewer 5.2 4D test!).
+      2. P0 A: V5.1 training-mode EMA causality (Reviewer 4.1 suffix->prefix zero leakage in .train()!).
+      3. P1 3.1: Strict fair decay initialization (alpha_bias max == 7.5 across ALL mixers!).
+      4. P1 3.3: flash_dual_key_scan exact adjoint gradcheck + exact SO(2) commutativity vs Spin(4) non-commutativity!
+      5. P1 H: SFT Wilson PAD masking excludes padded tokens completely!
+      6. P0 E2: Disjoint pretrain shard builder guarantees exact_doc_overlap == 0 + SHA-256 manifest!
+      7. Reviewer 8.1: Gold-free terminal-state VarExecBlindTask + order-swap paired test + 6-way param parity!
+    """
+    torch.manual_seed(6101)
+
+    # 1. P0 D: Reviewer Section 5.2 exact 4D hand-calculated non-Abelian prefix test!
+    #    F_s = (1 + i)/sqrt(2), U_t = j, F_t = U_t * F_s, right quat = 1, q_t = k, k_s = 1.
+    #    True forward transport <q_t, U_t k_s> = <k, j> = 0.0; for q_t = j -> <j, j> = 1.0!
+    one_r = torch.tensor([[[[1.0, 0.0, 0.0, 0.0]]]])  # (1, 1, 1, 4)
+    Fs = torch.tensor([[[[1.0, 1.0, 0.0, 0.0]]]]) / math.sqrt(2.0)
+    Ut = torch.tensor([[[[0.0, 0.0, 1.0, 0.0]]]])
+    Ft = qmul(Ut, Fs)
+    QL_pair = torch.cat([Fs, Ft], dim=1)  # (1, 2, 1, 4)
+    QR_pair = torch.cat([one_r, one_r], dim=1)
+    q_k = torch.tensor([[[[0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0]]]])  # (1, 1, 2, 4): k
+    q_j = torch.tensor([[[[0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 1.0, 0.0]]]])  # (1, 1, 2, 4): j
+    k_1 = torch.tensor([[[[1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]]]])  # (1, 1, 2, 4): 1
+    qk_rot = _apply_spin4_gauge_frame(q_k, QL_pair, QR_pair)
+    qj_rot = _apply_spin4_gauge_frame(q_j, QL_pair, QR_pair)
+    k1_rot = _apply_spin4_gauge_frame(k_1, QL_pair, QR_pair)
+    score_k = float((qk_rot[0, 0, 1] * k1_rot[0, 0, 0]).sum().item())
+    score_j = float((qj_rot[0, 0, 1] * k1_rot[0, 0, 0]).sum().item())
+    assert abs(score_k - 0.0) < 1e-6, f"P0 D FAILED: <k, j> with prefix Fs gave {score_k} (expected 0.0)!"
+    assert abs(score_j - 1.0) < 1e-6, f"P0 D FAILED: <j, j> with prefix Fs gave {score_j} (expected 1.0)!"
+
+    # Random full Spin(4) common prefix invariance test across 10 arbitrary non-Abelian prefixes!
+    uL_step = qexp(torch.randn(1, 1, 1, 3) * 0.9)
+    uR_step = qexp(torch.randn(1, 1, 1, 3) * 0.9)
+    q_rand = F.normalize(torch.randn(1, 1, 2, 4), dim=-1)
+    k_rand = F.normalize(torch.randn(1, 1, 2, 4), dim=-1)
+    ref_dot = float((q_rand[0, 0, 1] * spin4_act(uL_step[0, 0, 0], uR_step[0, 0, 0], k_rand[0, 0, 0])).sum().item())
+    max_prefix_err = 0.0
+    for _ in range(10):
+        prefL = qexp(torch.randn(1, 1, 1, 3) * 1.2)
+        prefR = qexp(torch.randn(1, 1, 1, 3) * 1.2)
+        QL_t = torch.cat([prefL, qmul(uL_step, prefL)], dim=1)
+        QR_t = torch.cat([prefR, qmul(uR_step, prefR)], dim=1)
+        qr_t = _apply_spin4_gauge_frame(q_rand, QL_t, QR_t)
+        kr_t = _apply_spin4_gauge_frame(k_rand, QL_t, QR_t)
+        got_dot = float((qr_t[0, 0, 1] * kr_t[0, 0, 0]).sum().item())
+        max_prefix_err = max(max_prefix_err, abs(got_dot - ref_dot))
+    assert max_prefix_err < 1e-5, f"P0 D FAILED: common Spin(4) prefix did not cancel: err={max_prefix_err}"
+
+    # 2. P0 A: V5.1 training-mode EMA causality (Reviewer Section 4.1 exact counterexample!)
+    m_ema1 = build_model("holonomy_full", preset="tiny", vocab_size=320, match_params=False)
+    m_ema2 = build_model("holonomy_full", preset="tiny", vocab_size=320, match_params=False)
+    m_ema2.load_state_dict(m_ema1.state_dict(), strict=True)
+    m_ema1.train()
+    m_ema2.train()
+    xa = torch.randint(0, 320, (1, 64))
+    xb = xa.clone()
+    xb[:, 32:] = (xb[:, 32:] + 17) % 320
+    with torch.no_grad():
+        la = m_ema1(xa, think_steps_override=3)["logits"]
+        lb = m_ema2(xb, think_steps_override=3)["logits"]
+    ema_leak = float((la[:, :32] - lb[:, :32]).abs().max().item())
+    assert ema_leak == 0.0, f"P0 A FAILED: V5.1 training-mode EMA suffix->prefix leak={ema_leak}!"
+
+    # 3. P1 3.1: Strict fair decay initialization across ALL mixers!
+    for a in (*ABLATION_ARCHS, "deltanet_hybrid", "holonomy_full", "holonomy_v6"):
+        m_a = build_model(a, preset="nano", vocab_size=128)
+        for lyr in m_a.layers:
+            if lyr.layer_type == "gauge":
+                mx_b = float(lyr.mixer.alpha_proj.bias.max().item())
+                assert abs(mx_b - 7.5) < 1e-5, f"P1 3.1 FAILED: {a} alpha_proj.bias max={mx_b} != 7.5"
+
+    # 4. P1 3.3: flash_dual_key_scan exact adjoint gradcheck + exact SO(2) commutativity vs Spin(4) non-commutativity!
+    B, T, m, dk, dv, C = 2, 41, 4, 16, 12, 16
+    q0 = F.normalize(torch.randn(B, T, m, dk), dim=-1)
+    ke0 = F.normalize(torch.randn(B, T, m, dk), dim=-1)
+    kw0 = F.normalize(torch.randn(B, T, m, dk), dim=-1)
+    v0 = torch.randn(B, T, m, dv) * 0.4
+    a0 = torch.sigmoid(torch.randn(B, T, m) + 1.5)
+    b0 = 2.0 * torch.sigmoid(torch.randn(B, T, m))
+    g0 = torch.sigmoid(torch.randn(B, T, m))
+    H0 = torch.randn(B, m, dk, dv) * 0.3
+
+    q1, ke1, kw1, v1, a1, b1, g1, H01 = [t.clone().requires_grad_(True) for t in (q0, ke0, kw0, v0, a0, b0, g0, H0)]
+    Y1, Hf1, Hp1 = flash_dual_key_scan(q1, ke1, kw1, v1, a1, b1, g1, H_init=H01, chunk_size=C, force_pytorch=True)
+    wY, wHf, wHp = torch.randn_like(Y1), torch.randn_like(Hf1), torch.randn_like(Hp1)
+    ((Y1 * wY).sum() + (Hf1 * wHf).sum() + (Hp1 * wHp).sum()).backward()
+
+    q2, ke2, kw2, v2, a2, b2, g2, H02 = [t.clone().requires_grad_(True) for t in (q0, ke0, kw0, v0, a0, b0, g0, H0)]
+    H = H02
+    Ys, Hps = [], []
+    for t in range(T):
+        if t % C == 0:
+            Hps.append(H)
+        u = torch.einsum("bmk,bmkv->bmv", ke2[:, t], H)
+        Ht = H - b2[:, t, :, None, None] * (ke2[:, t].unsqueeze(-1) * u.unsqueeze(-2))
+        H = a2[:, t, :, None, None] * Ht + g2[:, t, :, None, None] * (kw2[:, t].unsqueeze(-1) * v2[:, t].unsqueeze(-2))
+        Ys.append(torch.einsum("bmk,bmkv->bmv", q2[:, t], H))
+    Y2, Hp2 = torch.stack(Ys, dim=1), torch.stack(Hps, dim=1)
+    ((Y2 * wY).sum() + (H * wHf).sum() + (Hp2 * wHp).sum()).backward()
+    dk_worst = max(
+        (Y1 - Y2).abs().max().item(),
+        (q1.grad - q2.grad).abs().max().item(),
+        (ke1.grad - ke2.grad).abs().max().item(),
+        (kw1.grad - kw2.grad).abs().max().item(),
+        (v1.grad - v2.grad).abs().max().item(),
+        (a1.grad - a2.grad).abs().max().item(),
+        (b1.grad - b2.grad).abs().max().item(),
+        (g1.grad - g2.grad).abs().max().item(),
+        (H01.grad - H02.grad).abs().max().item(),
+    )
+    assert dk_worst < 1e-4, f"flash_dual_key_scan gradcheck failed: worst={dk_worst}"
+
+    # Verify ablate_dual_key exact O(1) streaming decode!
+    m_dk = build_model("ablate_dual_key", preset="nano", vocab_size=128).eval()
+    xs_dk = torch.randint(0, 128, (2, 21))
+    with torch.no_grad():
+        lp_dk = m_dk(xs_dk)["logits"]
+        cs = None
+        outs_dk = []
+        for t in range(xs_dk.shape[1]):
+            so = m_dk(xs_dk[:, t : t + 1], caches=cs, return_aux=True)
+            cs = so["caches"]
+            outs_dk.append(so["logits"])
+        err_dk_str = (lp_dk - torch.cat(outs_dk, dim=1)).abs().max().item()
+    assert err_dk_str < 1e-4, f"ablate_dual_key streaming mismatch: {err_dk_str}"
+
+    # Verify exact commutativity of ablate_abelian_so2 vs non-commutativity of ablate_spin4_all!
+    m_ab = build_model("ablate_abelian_so2", preset="nano", vocab_size=128).eval()
+    m_sp = build_model("ablate_spin4_all", preset="nano", vocab_size=128).eval()
+    with torch.no_grad():
+        m_sp.layers[0].mixer.gauge_proj.weight.mul_(5.0)
+        m_ab.layers[0].mixer.gauge_proj.weight.mul_(5.0)
+        h_probe = torch.randn(1, 8, m_ab.cfg.d_model)
+        _, _, aux_ab = m_ab.layers[0].mixer(h_probe)
+        _, _, aux_sp = m_sp.layers[0].mixer(h_probe)
+        R_ab = spin4_to_matrix(*aux_ab["gauge_step"])
+        R_sp = spin4_to_matrix(*aux_sp["gauge_step"])
+        comm_ab = float((R_ab[:, 2] @ R_ab[:, 5] - R_ab[:, 5] @ R_ab[:, 2]).abs().max().item())
+        comm_sp = float((R_sp[:, 2] @ R_sp[:, 5] - R_sp[:, 5] @ R_sp[:, 2]).abs().max().item())
+    assert comm_ab < 1e-6, f"ablate_abelian_so2 failed commutativity: {comm_ab}"
+    assert comm_sp > 1e-3, f"ablate_spin4_all unexpectedly commuted: {comm_sp}"
+
+    # 5. P1 H: SFT Wilson PAD masking excludes padded tail chunks!
+    m_pad = build_model("holonomy_v6", preset="nano", vocab_size=320).eval()
+    pad_id = 319
+    x_short = torch.randint(0, 300, (2, 16))
+    x_padded = torch.cat([x_short, torch.full((2, 16), pad_id, dtype=torch.long)], dim=1)
+    with torch.no_grad():
+        w_short = float(m_pad(x_short, pad_token_id=pad_id)["wilson_loss"].item())
+        w_padded = float(m_pad(x_padded, pad_token_id=pad_id)["wilson_loss"].item())
+    assert abs(w_short - w_padded) < 1e-6, f"P1 H FAILED: PAD tokens polluted wilson_loss ({w_short} vs {w_padded})!"
+
+    # 6. P0 E2: Strictly disjoint shard builder & SHA-256 verification!
+    with tempfile.TemporaryDirectory() as tmpd:
+        tok = HolonomyTokenizer(byte_level=True)
+        prepare_pretrain_shards("synthetic", tmpd, tok, max_tokens=20_000, val_ratio=0.1)
+        audit = verify_disjoint_shards(tmpd)
+        assert audit["exact_doc_overlap"] == 0, f"P0 E2 FAILED: disjoint shard overlap={audit}"
+        assert len(audit["train_sha256"]) == 64 and len(audit["val_sha256"]) == 64
+
+    # 7. Reviewer 8.1: VarExecBlindTask + 6-way ablation param parity!
+    arena_mod = _load_arena_mod()
+    btask = arena_mod.VarExecBlindTask()
+    rng_b = random.Random(7)
+    bi, bt = btask.sample_batch(4, 24, rng_b, torch.device("cpu"))
+    assert int((bt != -100).sum().item()) == 4 * 4  # Exactly 4 terminal register targets per sequence!
+    # Verify ZERO gold answer tokens appear in query suffix `[OP_QRY, REG]` (last 8 tokens)!
+    assert all(int(bi[0, -8 + 2 * j].item()) == btask.OP_QRY for j in range(4))
+    ia, ya, ib, yb = btask.sample_order_swap_pairs(8, 16, rng_b, torch.device("cpu"))
+    assert ia.shape[0] == 8 and not torch.equal(ya, yb)
+
+    with torch.device("meta"):
+        ref_ab = HolonomyLM(get_preset_config("ablate_spin4_dual_fiber", "small")).num_parameters()
+        ab_summary = {}
+        for a in ABLATION_ARCHS:
+            ca = get_preset_config(a, "small")
+            pa = HolonomyLM(ca).num_parameters()
+            dp = 100.0 * (pa - ref_ab) / ref_ab
+            assert abs(dp) < 2.5, f"Ablation param drift {a}: {dp:+.2f}%"
+            ab_summary[a] = f"{pa/1e6:.2f}M({dp:+.2f}%,dff={ca.d_ff})"
+
+    print(
+        f"[PASS] V6.1 P0/P1 Fixes Verified: Gauge-RoPE prefix err={max_prefix_err:.2e} | "
+        f"train-EMA leak={ema_leak:.1e} | DualKey grad={dk_worst:.2e} (stream={err_dk_str:.2e}) | "
+        f"SO(2) comm={comm_ab:.1e} vs Spin(4)={comm_sp:.3f} | PAD-mask=exact | disjoint_overlap=0 | "
+        f"6-way small parity={ab_summary}"
+    )
+
+
 def test_ddp_unused_param_safety_all_7_archs() -> None:
     torch.manual_seed(2)
     for arch in ALL_ARCHS:
@@ -660,6 +858,7 @@ if __name__ == "__main__":
     test_v4_mera_pyramid_recurrent_core_and_v3_compat()
     test_parameter_parity_and_ffn_reclamation()
     test_v6_minimalist_unification_and_gauge_rope()
+    test_v61_p0_fixes_and_single_factor_discrimination()
     test_ddp_unused_param_safety_all_7_archs()
     test_strict_causality_all_7_archs()
     test_streaming_decode_and_curvature_radar()

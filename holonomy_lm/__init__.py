@@ -21,7 +21,7 @@ from .lie_ops import (
     wilson_loop_curvature,
     procrustes_so,
 )
-from .triton_gauge_kernel import flash_holonomy_quat_scan, flash_holonomy_scan, is_triton_enabled
+from .triton_gauge_kernel import flash_dual_key_scan, flash_holonomy_quat_scan, flash_holonomy_scan, is_triton_enabled
 from .gauge_layers import (
     RMSNorm,
     SwiGLUFFN,
@@ -34,6 +34,7 @@ from .gauge_layers import (
     CausalAttentionMixer,
 )
 from .models import (
+    ABLATION_ARCHS,
     ALL_ARCHS,
     ModelConfig,
     HolonomyLM,
@@ -75,6 +76,7 @@ __all__ = [
     "procrustes_so",
     "flash_holonomy_scan",
     "flash_holonomy_quat_scan",
+    "flash_dual_key_scan",
     "is_triton_enabled",
     "RMSNorm",
     "SwiGLUFFN",
@@ -85,6 +87,7 @@ __all__ = [
     "VariationalGaugeCoreBlock",
     "EquilibriumGaugeBlock",
     "CausalAttentionMixer",
+    "ABLATION_ARCHS",
     "ALL_ARCHS",
     "ModelConfig",
     "HolonomyLM",
