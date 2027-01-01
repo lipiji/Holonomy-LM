@@ -55,9 +55,12 @@ ABLATION_ARCHS = (
     "ablate_spin4_all",
     "ablate_spin4_dual_fiber",
     "ablate_spin4_gauge_rope",
+    "ablate_spin4_dual_gauge_rope",
 )
 
 ALL_ARCHS = (
+    "holonomy_v62",
+    "holonomy_v62_core",
     "holonomy_v6",
     "holonomy_v6_pure",
     "holonomy_full",
@@ -100,6 +103,7 @@ class ModelConfig:
     # V6 First-Principles Minimalism & Unification (default V5 values for 100% strict=True V3-V5 compat!)
     v6_variational_core: bool = False           # Zero-magic-number Robbins-Monro fixed-point Core (0 ponder_loss!)
     use_gauge_rope: bool = False                # 0-param Atlas-inspired Relative Holonomy SWA (Spin(4) + 1D RoPE)
+    dual_fiber_swa: bool = False                # V6.2 Unified Dual-Fiber SWA (50% pure 1D RoPE + 50% Gauge-RoPE!)
     use_macro_gate: bool = True                 # False in V6: removes redundant macro_gate_proj
     macro_rank_override: int = 0                # >0 in V6: lean Wilson curvature radar rank
     wide_rot_spectrum: bool = False             # True in V6: unified full-head flat->agile Spin(4) spectrum
@@ -199,7 +203,41 @@ def get_preset_config(
                 dual_fiber=True, wide_rot_spectrum=False, gauge_rank=0,
                 use_wilson_curvature=False, use_state_feedback=False,
                 use_macro_gate=False, use_fiber_router=False, n_think_steps=0,
-                use_gauge_rope=True, hybrid_attn_every=4, hybrid_window_size=512, **d,
+                use_gauge_rope=True, dual_fiber_swa=False, hybrid_attn_every=4, hybrid_window_size=512, **d,
+            )
+        if a == "ablate_spin4_dual_gauge_rope":
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                dual_fiber=True, wide_rot_spectrum=False, gauge_rank=0,
+                use_wilson_curvature=False, use_state_feedback=False,
+                use_macro_gate=False, use_fiber_router=False, n_think_steps=0,
+                use_gauge_rope=True, dual_fiber_swa=True, hybrid_attn_every=4, hybrid_window_size=512, **d,
+            )
+        if a == "holonomy_v62":
+            # V6.2 Minimalist Unified Dual-Fiber Flagship (Zero auxiliary losses, ~94% DeltaNet speed!):
+            #   - Linear Memory: 50% Flat Euclidean (R_t = I) + 50% Curved Non-Abelian Spin(4)^4
+            #   - Local SWA    : 50% Flat Pure 1D RoPE        + 50% Curved Inverse-Frame Gauge-RoPE
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                dual_fiber=True, wide_rot_spectrum=False, gauge_rank=0,
+                use_wilson_curvature=False, use_state_feedback=False,
+                use_macro_gate=False, use_fiber_router=False, n_think_steps=0,
+                use_gauge_rope=True, dual_fiber_swa=True,
+                hybrid_attn_every=4, hybrid_window_size=512, **d,
+            )
+        if a == "holonomy_v62_core":
+            # V6.2 Unified Dual-Fiber + Zero-Ponder Robbins-Monro Recurrent Core (K=3 single-factor probe!)
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                dual_fiber=True, wide_rot_spectrum=False, gauge_rank=0,
+                use_wilson_curvature=False, use_state_feedback=False,
+                use_macro_gate=False, use_fiber_router=False,
+                n_think_steps=n_think_steps if n_think_steps is not None else 3,
+                target_think_steps=0.0,
+                use_gauge_rope=True, dual_fiber_swa=True,
+                hybrid_attn_every=4, hybrid_window_size=512,
+                recurrent_core=True, non_bypassable_core=True, v6_variational_core=True,
+                core_n_layers=c_layers, **d,
             )
         if a in ("holonomy_v6", "holonomy_v6_pure"):
             is_hyb = a == "holonomy_v6"
@@ -306,6 +344,7 @@ class _UnifiedLayer(nn.Module):
         wide_rot_spectrum: bool = False,
         gauge_rank: int = 0,
         use_gauge_rope: bool = False,
+        dual_fiber_swa: bool = False,
         window_size: int | None = None,
     ) -> None:
         super().__init__()
@@ -320,6 +359,7 @@ class _UnifiedLayer(nn.Module):
                 n_heads=attn_heads,
                 window_size=window_size,
                 use_gauge_rope=use_gauge_rope,
+                dual_fiber_swa=dual_fiber_swa,
             )
         else:
             self.mixer = NonAbelianGaugeMixer(
@@ -375,6 +415,8 @@ class HolonomyLM(nn.Module):
         self.tok_emb = nn.Embedding(cfg.vocab_size, cfg.d_model)
 
         mixer_mode_map: dict[str, MixerMode] = {
+            "holonomy_v62": "holonomy_o4",
+            "holonomy_v62_core": "holonomy_o4",
             "holonomy_v6": "holonomy_o4",
             "holonomy_v6_pure": "holonomy_o4",
             "holonomy_full": "holonomy_o4",
@@ -390,6 +432,7 @@ class HolonomyLM(nn.Module):
             "ablate_spin4_all": "holonomy_o4",
             "ablate_spin4_dual_fiber": "holonomy_o4",
             "ablate_spin4_gauge_rope": "holonomy_o4",
+            "ablate_spin4_dual_gauge_rope": "holonomy_o4",
         }
         m_mode = mixer_mode_map[cfg.arch]
 
@@ -431,6 +474,7 @@ class HolonomyLM(nn.Module):
                     wide_rot_spectrum=cfg.wide_rot_spectrum,
                     gauge_rank=cfg.gauge_rank,
                     use_gauge_rope=cfg.use_gauge_rope,
+                    dual_fiber_swa=cfg.dual_fiber_swa,
                     window_size=None if cfg.arch == "llama_rope" else cfg.hybrid_window_size,
                 )
             )

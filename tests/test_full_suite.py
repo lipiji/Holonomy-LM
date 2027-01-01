@@ -27,6 +27,7 @@ if str(ROOT) not in sys.path:
 from data.pretrain_data import prepare_pretrain_shards, verify_disjoint_shards
 from data.tokenizer import HolonomyTokenizer
 from holonomy_lm.gauge_layers import (
+    CausalAttentionMixer,
     CurvatureGuidedEquilibriumBlock,
     NonBypassableGaugeCoreBlock,
     RecurrentGaugeCoreBlock,
@@ -42,7 +43,13 @@ from holonomy_lm.lie_ops import (
     spin4_to_matrix,
 )
 from holonomy_lm.models import ABLATION_ARCHS, ALL_ARCHS, HolonomyLM, ModelConfig, build_model, get_preset_config
-from holonomy_lm.triton_gauge_kernel import flash_dual_key_scan, flash_holonomy_quat_scan, flash_holonomy_scan
+from holonomy_lm.triton_gauge_kernel import (
+    flash_dual_key_scan,
+    flash_holonomy_quat_scan,
+    flash_holonomy_scan,
+    flash_quaternion_prefix_product,
+    flash_quaternion_prefix_product_pair,
+)
 
 
 def _load_arena_mod():
@@ -838,8 +845,124 @@ def _ddp_worker(rank: int, world_size: int, port: int, result_queue, arch: str =
         dist.destroy_process_group()
 
 
+def test_v62_dual_fiber_swa_and_quat_prefix_adjoint() -> None:
+    """Verify V6.2 Unified Dual-Fiber Architecture & Exact Analytical Quaternion Prefix Scan Adjoint:
+      1. Exact forward & reverse-adjoint backward (dq, dq_init) of flash_quaternion_prefix_product
+         against lie_ops.quaternion_prefix_product autograd (odd N=13, non-unit inputs, with/without q_init).
+      2. Dual-Fiber SWA head isolation: Flat heads (0..H/2-1) have EXACT 0.00e+00 sensitivity to
+         arbitrary Spin(4) gauge_frame_step perturbations while Curved heads (H/2..H-1) transform!
+      3. Exact O(1) streaming decode, chunked prefill, gradient checkpointing, & 0-extra-param parity
+         for `ablate_spin4_dual_gauge_rope`, `holonomy_v62`, and `holonomy_v62_core`.
+    """
+    torch.manual_seed(6201)
+
+    # 1. Exact analytical reverse-adjoint verification (CPU reference identical to Triton GPU kernel!)
+    max_pref_err = 0.0
+    for use_init in (False, True):
+        B, T, N = 2, 37, 13
+        q0 = torch.randn(B, T, N, 4) * 1.3 + 0.2  # intentionally non-unit to test full Jacobian!
+        qi0 = (torch.randn(B, N, 4) * 1.1 + 0.3) if use_init else None
+        wQ = torch.randn(B, T, N, 4)
+
+        qa = q0.clone().requires_grad_(True)
+        qia = qi0.clone().requires_grad_(True) if use_init else None
+        Qa = quaternion_prefix_product(qa, qia)
+        (Qa * wQ).sum().backward()
+
+        qb = q0.clone().requires_grad_(True)
+        qib = qi0.clone().requires_grad_(True) if use_init else None
+        Qb = flash_quaternion_prefix_product(qb, qib, force_pytorch=True)
+        (Qb * wQ).sum().backward()
+
+        err = max((Qa - Qb).abs().max().item(), (qa.grad - qb.grad).abs().max().item())
+        rel = max(
+            (Qa - Qb).abs().max().item() / max(Qa.abs().max().item(), 1.0),
+            (qa.grad - qb.grad).abs().max().item() / max(qa.grad.abs().max().item(), 1.0),
+        )
+        if use_init:
+            err = max(err, (qia.grad - qib.grad).abs().max().item())
+            rel = max(rel, (qia.grad - qib.grad).abs().max().item() / max(qia.grad.abs().max().item(), 1.0))
+        max_pref_err = max(max_pref_err, rel)
+        assert err < 5e-5 and rel < 5e-6, f"V6.2 quat prefix adjoint mismatch (use_init={use_init}): abs={err}, rel={rel}"
+
+    # Verify pair wrapper exactness
+    qL0, qR0 = torch.randn(2, 23, 12, 4), torch.randn(2, 23, 12, 4)
+    qLi, qRi = torch.randn(2, 12, 4), torch.randn(2, 12, 4)
+    QL_p, QR_p = flash_quaternion_prefix_product_pair(qL0, qR0, qLi, qRi, force_pytorch=True)
+    pair_err = max(
+        (QL_p - quaternion_prefix_product(qL0, qLi)).abs().max().item(),
+        (QR_p - quaternion_prefix_product(qR0, qRi)).abs().max().item(),
+    )
+    assert pair_err < 1e-5, f"V6.2 pair prefix mismatch: {pair_err}"
+
+    # 2. Verify Dual-Fiber SWA Flat-Head 0.00e+00 isolation vs Curved-Head Gauge-RoPE activity!
+    swa = CausalAttentionMixer(d_model=256, n_heads=4, window_size=64, use_gauge_rope=True, dual_fiber_swa=True)
+    swa.eval()
+    assert swa.h_flat == 2 and swa.h_curved == 2
+    x_s = torch.randn(2, 19, 256)
+    gs_id = (
+        torch.tensor([1.0, 0.0, 0.0, 0.0]).view(1, 1, 1, 4).expand(2, 19, 16, 4).clone(),
+        torch.tensor([1.0, 0.0, 0.0, 0.0]).view(1, 1, 1, 4).expand(2, 19, 16, 4).clone(),
+    )
+    gs_rnd = (qexp(torch.randn(2, 19, 16, 3) * 0.9), qexp(torch.randn(2, 19, 16, 3) * 0.9))
+    with torch.no_grad():
+        _, c_id = swa(x_s, gauge_frame_step=gs_id)
+        _, c_rnd = swa(x_s, gauge_frame_step=gs_rnd)
+        flat_k_diff = (c_id[0][:, :swa.h_flat] - c_rnd[0][:, :swa.h_flat]).abs().max().item()
+        curv_k_diff = (c_id[0][:, swa.h_flat:] - c_rnd[0][:, swa.h_flat:]).abs().max().item()
+    assert flat_k_diff == 0.0, f"Dual-Fiber SWA flat heads leaked Spin(4) rotation: {flat_k_diff}"
+    assert curv_k_diff > 0.1, f"Dual-Fiber SWA curved heads did not apply Gauge-RoPE: {curv_k_diff}"
+
+    # 3. Verify exact 0-extra-param parity, O(1) streaming, chunked prefill & grad_checkpointing on V6.2!
+    m_df = build_model("ablate_spin4_dual_fiber", preset="small", vocab_size=50304)
+    m_dg = build_model("ablate_spin4_dual_gauge_rope", preset="small", vocab_size=50304)
+    assert m_df.num_parameters() == m_dg.num_parameters(), "Dual-Fiber Gauge-RoPE must add 0 params!"
+
+    for arch in ("holonomy_v62", "holonomy_v62_core"):
+        m_v = build_model(arch, preset="tiny", vocab_size=320, use_checkpoint=False)
+        m_v.eval()
+        x = torch.randint(0, 320, (2, 27))
+        with torch.no_grad():
+            l_par = m_v(x)["logits"]
+            c_s, outs = None, []
+            for t in range(x.shape[1]):
+                o_t = m_v(x[:, t : t + 1], caches=c_s, return_aux=True)
+                c_s = o_t["caches"]
+                outs.append(o_t["logits"])
+            err_s = (l_par - torch.cat(outs, dim=1)).abs().max().item()
+            assert err_s < 1e-4, f"{arch} O(1) stream mismatch: {err_s}"
+
+            c_c, couts = None, []
+            for s0, s1 in ((0, 9), (9, 18), (18, 27)):
+                o_c = m_v(x[:, s0:s1], caches=c_c, return_aux=True)
+                c_c = o_c["caches"]
+                couts.append(o_c["logits"])
+            err_c = (l_par - torch.cat(couts, dim=1)).abs().max().item()
+            assert err_c < 1e-4, f"{arch} chunked stream mismatch: {err_c}"
+
+        m_v.train()
+        m_v.cfg.use_checkpoint = False
+        if m_v.eq_block is not None:
+            m_v.eq_block.train_call_cnt.zero_()
+        m_v(x, labels=x)["loss"].backward()
+        g0 = {n: p.grad.detach().clone() for n, p in m_v.named_parameters() if p.grad is not None}
+        m_v.zero_grad(set_to_none=True)
+        m_v.cfg.use_checkpoint = True
+        if m_v.eq_block is not None:
+            m_v.eq_block.train_call_cnt.zero_()
+        m_v(x, labels=x)["loss"].backward()
+        gdiff = max((p.grad.detach() - g0[n]).abs().max().item() for n, p in m_v.named_parameters() if p.grad is not None)
+        assert gdiff < 1e-5, f"{arch} grad_ckpt mismatch: {gdiff}"
+
+    print(
+        f"[PASS] V6.2 Unified Dual-Fiber & QuatPrefix Adjoint verified: "
+        f"prefix_adj_err={max_pref_err:.2e} | flat_swa_leak={flat_k_diff:.1e} | curv_swa_act={curv_k_diff:.2f} | "
+        f"stream_err={err_s:.2e} | ckpt_err={gdiff:.2e} | 0-extra-params={m_dg.num_parameters():,}"
+    )
+
+
 def test_real_ddp_allreduce() -> None:
-    for arch in ("holonomy_v6", "holonomy_full"):
+    for arch in ("holonomy_v62", "holonomy_v62_core", "holonomy_v6"):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
@@ -859,10 +982,11 @@ if __name__ == "__main__":
     test_parameter_parity_and_ffn_reclamation()
     test_v6_minimalist_unification_and_gauge_rope()
     test_v61_p0_fixes_and_single_factor_discrimination()
+    test_v62_dual_fiber_swa_and_quat_prefix_adjoint()
     test_ddp_unused_param_safety_all_7_archs()
     test_strict_causality_all_7_archs()
     test_streaming_decode_and_curvature_radar()
     test_dynamic_niah_task_generator()
     test_sft_prompt_masking()
     test_real_ddp_allreduce()
-    print("\nALL HOLONOMY-LM V6 TESTS PASSED!")
+    print("\nALL HOLONOMY-LM V6.2 TESTS PASSED!")

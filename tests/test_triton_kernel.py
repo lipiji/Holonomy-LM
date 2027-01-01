@@ -17,11 +17,13 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from holonomy_lm.lie_ops import qexp, spin4_to_matrix
+from holonomy_lm.lie_ops import qexp, quaternion_prefix_product, spin4_to_matrix
 from holonomy_lm.triton_gauge_kernel import (
     flash_dual_key_scan,
     flash_holonomy_quat_scan,
     flash_holonomy_scan,
+    flash_quaternion_prefix_product,
+    flash_quaternion_prefix_product_pair,
     is_triton_enabled,
 )
 
@@ -129,6 +131,61 @@ def main() -> None:
     )
     assert dk_err < 5e-3, f"Triton V6.1 Dual-Key mismatch: {dk_err}"
     print(f"[PASS] Triton V6.1 Dual-Key (ablate_dual_key) exact match vs PyTorch: worst_err={dk_err:.2e}")
+
+    # Verify V6.2 Fused Triton Quaternion Prefix Product Scan (Forward + Exact S^3 Adjoint Backward!)
+    pref_worst = 0.0
+    for use_init in (False, True):
+        B_p, T_p, N_p = 3, 53, 13
+        qp0 = torch.randn(B_p, T_p, N_p, 4, device=dev) * 1.2 + 0.25
+        qip0 = (torch.randn(B_p, N_p, 4, device=dev) * 1.1 + 0.2) if use_init else None
+        wQp = torch.randn(B_p, T_p, N_p, 4, device=dev)
+
+        qp_tr = qp0.clone().requires_grad_(True)
+        qip_tr = qip0.clone().requires_grad_(True) if use_init else None
+        Qp_tr = flash_quaternion_prefix_product(qp_tr, qip_tr, force_pytorch=False)
+        (Qp_tr * wQp).sum().backward()
+
+        qp_ref = qp0.clone().requires_grad_(True)
+        qip_ref = qip0.clone().requires_grad_(True) if use_init else None
+        Qp_ref = quaternion_prefix_product(qp_ref, qip_ref)
+        (Qp_ref * wQp).sum().backward()
+
+        err_p = max((Qp_tr - Qp_ref).abs().max().item(), (qp_tr.grad - qp_ref.grad).abs().max().item())
+        if use_init:
+            err_p = max(err_p, (qip_tr.grad - qip_ref.grad).abs().max().item())
+        pref_worst = max(pref_worst, err_p)
+        assert err_p < 5e-4, f"Triton V6.2 QuatPrefix mismatch (use_init={use_init}): {err_p}"
+    print(f"[PASS] Triton V6.2 QuatPrefix Scan (fwd+bwd, odd N=13, init=F/T) exact vs Hillis-Steele: worst_err={pref_worst:.2e}")
+
+    # Benchmark V6.2 Fused Triton Prefix Scan Pair vs PyTorch Hillis-Steele at real training shape (B=16, T=1024, N=24)!
+    qL_b = F.normalize(torch.randn(16, 1024, 24, 4, device=dev), dim=-1).requires_grad_(True)
+    qR_b = F.normalize(torch.randn(16, 1024, 24, 4, device=dev), dim=-1).requires_grad_(True)
+
+    def _time_p(fn, n_warm=3, n_rep=10) -> float:
+        for _ in range(n_warm):
+            fn()
+        torch.cuda.synchronize(dev)
+        t0 = time.perf_counter()
+        for _ in range(n_rep):
+            fn()
+        torch.cuda.synchronize(dev)
+        return (time.perf_counter() - t0) / float(n_rep) * 1000.0
+
+    def _run_hs():
+        QL = quaternion_prefix_product(qL_b)
+        QR = quaternion_prefix_product(qR_b)
+        (QL.sum() + QR.sum()).backward()
+
+    def _run_tr_pref():
+        QL, QR = flash_quaternion_prefix_product_pair(qL_b, qR_b)
+        (QL.sum() + QR.sum()).backward()
+
+    ms_hs = _time_p(_run_hs)
+    ms_trp = _time_p(_run_tr_pref)
+    print(
+        f"[BENCH V6.2 QuatPrefix B=16 T=1024 N=24] "
+        f"PyTorch Hillis-Steele={ms_hs:.2f}ms | Triton-Fused={ms_trp:.2f}ms ({ms_hs / max(ms_trp, 1e-6):.1f}x speedup!)"
+    )
 
     # ------------------------------------------------------------------
     # 2. GPU End-to-End Speedup Benchmark (incl. spin4_to_matrix overhead!)

@@ -55,6 +55,7 @@ def build_optimizer(model: nn.Module, lr: float, weight_decay: float, device: to
             or "bias" in name
             or "log_" in name
             or "step_scale" in name
+            or "step_logit" in name
             or "fb_weight" in name
             or "curv_weight" in name
             or "anchor_scale" in name
@@ -224,7 +225,7 @@ def main() -> None:
             f"=== BASE PRETRAIN [{args.arch} | {args.preset}] ===\n"
             f"  params={n_params:,} | d_k={raw_cfg.d_k} | d_v={raw_cfg.d_v} | d_ff={raw_cfg.d_ff} | dual_fiber={raw_cfg.dual_fiber} | gauge_rank={raw_cfg.gauge_rank} | triton={triton_active}\n"
             f"  mera={raw_cfg.use_mera_pyramid}{tuple(raw_cfg.mera_scales) if raw_cfg.use_mera_pyramid else ''} | "
-            f"v6_core={raw_cfg.v6_variational_core} | gauge_rope={raw_cfg.use_gauge_rope} | core_idx={getattr(unwrap_model(model), 'core_indices', [])}\n"
+            f"v6_core={raw_cfg.v6_variational_core} | gauge_rope={raw_cfg.use_gauge_rope} | dual_swa={raw_cfg.dual_fiber_swa} | core_idx={getattr(unwrap_model(model), 'core_indices', [])}\n"
             f"  world_size={ctx.world_size} | device={ctx.device} | bf16={amp_enabled}\n"
             f"  data={data_dir} ({meta['tokenizer']}, train_toks={meta['train_tokens']:,})\n"
             f"  seq_len={args.seq_len} | eff_tokens/step={eff_tokens_per_step:,} | wilson_w={args.wilson_weight} | ponder_w={args.ponder_weight}"

@@ -348,7 +348,21 @@ class VarExecBlindTask:
         )
 
 
+class VarExecBlindShortTask(VarExecBlindTask):
+    """V6.2 Shorter-Horizon Blind Non-Commutative Execution (train_L=8 -> eval L=8,16,24,48).
+
+    Clears the extreme L=24 sparse-terminal credit-assignment cliff so architectures that truly
+    learn non-Abelian register composition separate cleanly on All-4 EM and Order-Swap EM!
+    """
+
+    name = "var_exec_blind_short"
+
+    def default_lengths(self):
+        return 8, [8, 16, 24, 48]
+
+
 TASKS = {
+    "var_exec_blind_short": VarExecBlindShortTask,
     "var_exec_blind": VarExecBlindTask,
     "var_exec": VarExecTask,
     "dyck_scope": DyckScopeTask,
@@ -464,13 +478,13 @@ def main() -> None:
                         m = tgt != -100
                         corr += int((preds[m] == tgt[m]).sum().item())
                         tot += int(m.sum().item())
-                        if tname == "var_exec_blind":
+                        if tname in ("var_exec_blind", "var_exec_blind_short"):
                             for b_i in range(inp.shape[0]):
                                 mb = m[b_i]
                                 em_hits += int((preds[b_i][mb] == tgt[b_i][mb]).all().item())
                                 em_tot += 1
                     eval_accs[L] = round(100.0 * corr / max(tot, 1), 2)
-                    if tname == "var_exec_blind":
+                    if tname in ("var_exec_blind", "var_exec_blind_short"):
                         exact_all4[L] = round(100.0 * em_hits / max(em_tot, 1), 2)
                         srng = random.Random(args.seed + 30000 + L)
                         ia, ya, ib, yb = task.sample_order_swap_pairs(min(128, args.batch_size * 2), L, srng, device)
@@ -485,7 +499,7 @@ def main() -> None:
                             both_ok += int(ok_a and ok_b)
                         order_swap_em[L] = round(100.0 * both_ok / max(ia.shape[0], 1), 2)
             print("    [OOD EVAL] " + " | ".join(f"L={L}: {eval_accs[L]:5.1f}%" for L in eval_lengths))
-            if tname == "var_exec_blind":
+            if tname in ("var_exec_blind", "var_exec_blind_short"):
                 print("    [ALL-4 EM] " + " | ".join(f"L={L}: {exact_all4[L]:5.1f}%" for L in eval_lengths))
                 print("    [SWAP  EM] " + " | ".join(f"L={L}: {order_swap_em[L]:5.1f}%" for L in eval_lengths))
             tt_scaling = {}

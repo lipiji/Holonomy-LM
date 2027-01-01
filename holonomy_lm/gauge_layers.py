@@ -26,12 +26,13 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.checkpoint import checkpoint
 
-from .lie_ops import qconj, qexp, quaternion_chunk_product, quaternion_prefix_product, spin4_act
+from .lie_ops import qconj, qexp, quaternion_chunk_product, spin4_act
 from .triton_gauge_kernel import (
     _quat_apply_rows_torch,
     flash_dual_key_scan,
     flash_holonomy_quat_scan,
     flash_holonomy_scan,
+    flash_quaternion_prefix_product_pair,
 )
 
 MixerMode = Literal["holonomy_o4", "holonomy_so4", "abelian_so2", "dual_key_deltanet", "deltanet", "mamba_ssm"]
@@ -1538,7 +1539,7 @@ def _apply_spin4_gauge_frame(
 
 
 class CausalAttentionMixer(nn.Module):
-    """Llama-style RoPE + optional V6 Gauge-RoPE Relative Holonomy + Flash-SDPA with exact KV Cache."""
+    """Llama-style RoPE + optional V6/V6.2 (Dual-Fiber) Gauge-RoPE Relative Holonomy + Flash-SDPA with exact KV Cache."""
 
     def __init__(
         self,
@@ -1546,6 +1547,7 @@ class CausalAttentionMixer(nn.Module):
         n_heads: int,
         window_size: int | None = None,
         use_gauge_rope: bool = False,
+        dual_fiber_swa: bool = False,
     ) -> None:
         super().__init__()
         self.d_model = d_model
@@ -1553,6 +1555,9 @@ class CausalAttentionMixer(nn.Module):
         self.d_head = d_model // n_heads
         self.window_size = window_size
         self.use_gauge_rope = bool(use_gauge_rope)
+        self.dual_fiber_swa = bool(dual_fiber_swa) and self.use_gauge_rope and (n_heads >= 2)
+        self.h_flat = (n_heads // 2) if self.dual_fiber_swa else 0
+        self.h_curved = n_heads - self.h_flat
         self.gauge_rot_dim = (self.d_head // 8) * 4 if self.use_gauge_rope else 0
         self.qkv = nn.Linear(d_model, 3 * d_model, bias=False)
         self.o_proj = nn.Linear(d_model, d_model, bias=False)
@@ -1577,16 +1582,40 @@ class CausalAttentionMixer(nn.Module):
             qL_step, qR_step = gauge_frame_step  # type: ignore[misc]
             Q_init_L = cache[3] if (cache is not None and len(cache) >= 5) else None
             Q_init_R = cache[4] if (cache is not None and len(cache) >= 5) else None
-            Q_L = quaternion_prefix_product(qL_step, Q_init_L)  # (B, T, N_src, 4)
-            Q_R = quaternion_prefix_product(qR_step, Q_init_R)
+            # V6.2: Single-launch fused Triton quaternion prefix scan (O(1) autograd HBM, exact S^3 adjoint!)
+            Q_L, Q_R = flash_quaternion_prefix_product_pair(qL_step, qR_step, Q_init_L, Q_init_R)
             Q_last_L = Q_L[:, -1].detach()
             Q_last_R = Q_R[:, -1].detach()
 
             d_rope = self.d_head - self.gauge_rot_dim
-            q_rope, q_gauge = q[..., :d_rope], q[..., d_rope:]
-            k_rope, k_gauge = k[..., :d_rope], k[..., d_rope:]
-            q = torch.cat([apply_rope(q_rope, pos_offset=pos_offset), _apply_spin4_gauge_frame(q_gauge, Q_L, Q_R)], dim=-1)
-            k = torch.cat([apply_rope(k_rope, pos_offset=pos_offset), _apply_spin4_gauge_frame(k_gauge, Q_L, Q_R)], dim=-1)
+            if self.h_flat > 0:
+                # V6.2 Unified Dual-Fiber SWA:
+                #   - First h_flat = H//2 heads : 100% pure 1D RoPE (flat Euclidean verbatim lookup fiber!)
+                #   - Last h_curved = H - h_flat: 50% 1D RoPE + 50% Inverse-Frame Spin(4) Gauge-RoPE!
+                q_flat = apply_rope(q[:, :self.h_flat], pos_offset=pos_offset)
+                k_flat = apply_rope(k[:, :self.h_flat], pos_offset=pos_offset)
+                q_c, k_c = q[:, self.h_flat:], k[:, self.h_flat:]
+                q_curv = torch.cat(
+                    [
+                        apply_rope(q_c[..., :d_rope], pos_offset=pos_offset),
+                        _apply_spin4_gauge_frame(q_c[..., d_rope:], Q_L, Q_R),
+                    ],
+                    dim=-1,
+                )
+                k_curv = torch.cat(
+                    [
+                        apply_rope(k_c[..., :d_rope], pos_offset=pos_offset),
+                        _apply_spin4_gauge_frame(k_c[..., d_rope:], Q_L, Q_R),
+                    ],
+                    dim=-1,
+                )
+                q = torch.cat([q_flat, q_curv], dim=1)
+                k = torch.cat([k_flat, k_curv], dim=1)
+            else:
+                q_rope, q_gauge = q[..., :d_rope], q[..., d_rope:]
+                k_rope, k_gauge = k[..., :d_rope], k[..., d_rope:]
+                q = torch.cat([apply_rope(q_rope, pos_offset=pos_offset), _apply_spin4_gauge_frame(q_gauge, Q_L, Q_R)], dim=-1)
+                k = torch.cat([apply_rope(k_rope, pos_offset=pos_offset), _apply_spin4_gauge_frame(k_gauge, Q_L, Q_R)], dim=-1)
         else:
             q = apply_rope(q, pos_offset=pos_offset)
             k = apply_rope(k, pos_offset=pos_offset)

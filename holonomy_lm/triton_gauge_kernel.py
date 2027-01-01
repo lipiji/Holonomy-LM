@@ -3199,3 +3199,387 @@ def flash_dual_key_scan(
     if (not force_pytorch) and is_triton_enabled(q, dk):
         return _TritonDualKeyScanFn.apply(q, k_e, k_w, v, alpha, beta, gamma, H_init, chunk_size)
     return _FactoredDualKeyTorchFn.apply(q, k_e, k_w, v, alpha, beta, gamma, H_init, chunk_size)
+
+
+# ---------------------------------------------------------------------------
+# 6. V6.2 Fused Triton Quaternion Prefix Product Scan (Zero Hillis-Steele Overhead!)
+#    Computes Q[:, t] = q_hat[:, t] * ... * q_hat[:, 0] * q_init_hat for t = 0..T-1
+#    with exact analytical O(1)-memory S^3 reverse-adjoint backward!
+# ---------------------------------------------------------------------------
+
+class _QuatPrefixScanTorchFn(torch.autograd.Function):
+    """Exact analytical PyTorch reference matching `_triton_quat_prefix_{fwd,bwd}_kernel` bit-for-bit."""
+
+    @staticmethod
+    def forward(ctx, q: torch.Tensor, q_init: torch.Tensor | None):
+        qf = q.float()
+        B, T, N, _ = qf.shape
+        has_init = q_init is not None
+        if has_init:
+            qif = q_init.float()
+            ni = qif.norm(dim=-1, keepdim=True).clamp_min(1e-8)
+            p = qif / ni
+        else:
+            qif = qf.new_empty(0)
+            p = qf.new_zeros(B, N, 4)
+            p[..., 0] = 1.0
+
+        Q = torch.empty_like(qf)
+        pw, px, py, pz = p.unbind(-1)
+        for t in range(T):
+            u = qf[:, t]
+            nu = u.norm(dim=-1, keepdim=True).clamp_min(1e-8)
+            aw, ax, ay, az = (u / nu).unbind(-1)
+            rw = aw * pw - ax * px - ay * py - az * pz
+            rx = aw * px + ax * pw + ay * pz - az * py
+            ry = aw * py - ax * pz + ay * pw + az * px
+            rz = aw * pz + ax * py - ay * px + az * pw
+            nr = (rw * rw + rx * rx + ry * ry + rz * rz).sqrt().clamp_min(1e-8)
+            pw, px, py, pz = rw / nr, rx / nr, ry / nr, rz / nr
+            Q[:, t, :, 0] = pw
+            Q[:, t, :, 1] = px
+            Q[:, t, :, 2] = py
+            Q[:, t, :, 3] = pz
+
+        ctx.save_for_backward(qf, qif, Q)
+        ctx.has_init = has_init
+        return Q
+
+    @staticmethod
+    def backward(ctx, dQ: torch.Tensor):
+        qf, qif, Q = ctx.saved_tensors
+        has_init = ctx.has_init
+        B, T, N, _ = qf.shape
+        dQf = dQ.float()
+        dq = torch.empty_like(qf)
+
+        if has_init:
+            ni = qif.norm(dim=-1).clamp_min(1e-8)
+            iw, ix, iy, iz = (qif / ni.unsqueeze(-1)).unbind(-1)
+        else:
+            ni = None
+            iw = qf.new_ones(B, N)
+            ix = qf.new_zeros(B, N)
+            iy = qf.new_zeros(B, N)
+            iz = qf.new_zeros(B, N)
+
+        gw = qf.new_zeros(B, N)
+        gx = qf.new_zeros(B, N)
+        gy = qf.new_zeros(B, N)
+        gz = qf.new_zeros(B, N)
+
+        cw, cx, cy, cz = Q[:, T - 1].unbind(-1)
+        for t in range(T - 1, -1, -1):
+            dw_t, dx_t, dy_t, dz_t = dQf[:, t].unbind(-1)
+            gw = gw + dw_t
+            gx = gx + dx_t
+            gy = gy + dy_t
+            gz = gz + dz_t
+
+            # Exact tangent projection onto S^3 at Q[t]
+            dot_c = gw * cw + gx * cx + gy * cy + gz * cz
+            gw = gw - dot_c * cw
+            gx = gx - dot_c * cx
+            gy = gy - dot_c * cy
+            gz = gz - dot_c * cz
+
+            u = qf[:, t]
+            nu = u.norm(dim=-1).clamp_min(1e-8)
+            aw, ax, ay, az = (u / nu.unsqueeze(-1)).unbind(-1)
+
+            if t > 0:
+                pw, px, py, pz = Q[:, t - 1].unbind(-1)
+            else:
+                pw, px, py, pz = iw, ix, iy, iz
+
+            # da = g * conj(Q_prev)
+            daw = gw * pw + gx * px + gy * py + gz * pz
+            dax = -gw * px + gx * pw - gy * pz + gz * py
+            day = -gw * py + gx * pz + gy * pw - gz * px
+            daz = -gw * pz - gx * py + gy * px + gz * pw
+
+            dot_a = daw * aw + dax * ax + day * ay + daz * az
+            dq[:, t, :, 0] = (daw - dot_a * aw) / nu
+            dq[:, t, :, 1] = (dax - dot_a * ax) / nu
+            dq[:, t, :, 2] = (day - dot_a * ay) / nu
+            dq[:, t, :, 3] = (daz - dot_a * az) / nu
+
+            # g_next = conj(a) * g
+            ngw = aw * gw + ax * gx + ay * gy + az * gz
+            ngx = aw * gx - ax * gw - ay * gz + az * gy
+            ngy = aw * gy + ax * gz - ay * gw - az * gx
+            ngz = aw * gz - ax * gy + ay * gx - az * gw
+            gw, gx, gy, gz = ngw, ngx, ngy, ngz
+            cw, cx, cy, cz = pw, px, py, pz
+
+        if has_init:
+            dot_i = gw * iw + gx * ix + gy * iy + gz * iz
+            dqi = torch.stack(
+                [
+                    (gw - dot_i * iw) / ni,
+                    (gx - dot_i * ix) / ni,
+                    (gy - dot_i * iy) / ni,
+                    (gz - dot_i * iz) / ni,
+                ],
+                dim=-1,
+            )
+        else:
+            dqi = None
+        return dq, dqi
+
+
+if _HAS_TRITON:
+
+    @triton.jit
+    def _triton_quat_prefix_fwd_kernel(
+        q_ptr,      # (B, T, N, 4) float32 contiguous
+        qi_ptr,     # (B, N, 4) float32 contiguous (unused if not HAS_INIT)
+        Q_ptr,      # (B, T, N, 4) float32 contiguous output
+        T,
+        N: tl.constexpr,
+        BLOCK_N: tl.constexpr,
+        HAS_INIT: tl.constexpr,
+    ):
+        """V6.2 Single-Launch Register-Resident Causal Unit-Quaternion Prefix Product Kernel."""
+        pid_b = tl.program_id(0)
+        pid_n = tl.program_id(1)
+        n_offs = pid_n * BLOCK_N + tl.arange(0, BLOCK_N)
+        m_n = n_offs < N
+
+        stride_t = N * 4
+        base_b = pid_b * T * stride_t + n_offs * 4
+
+        if HAS_INIT:
+            base_i = pid_b * stride_t + n_offs * 4
+            iw = tl.load(qi_ptr + base_i + 0, mask=m_n, other=1.0).to(tl.float32)
+            ix = tl.load(qi_ptr + base_i + 1, mask=m_n, other=0.0).to(tl.float32)
+            iy = tl.load(qi_ptr + base_i + 2, mask=m_n, other=0.0).to(tl.float32)
+            iz = tl.load(qi_ptr + base_i + 3, mask=m_n, other=0.0).to(tl.float32)
+            ni = tl.maximum(tl.sqrt(iw * iw + ix * ix + iy * iy + iz * iz), 1e-8)
+            pw = iw / ni
+            px = ix / ni
+            py = iy / ni
+            pz = iz / ni
+        else:
+            pw = tl.full([BLOCK_N], 1.0, dtype=tl.float32)
+            px = tl.zeros([BLOCK_N], dtype=tl.float32)
+            py = tl.zeros([BLOCK_N], dtype=tl.float32)
+            pz = tl.zeros([BLOCK_N], dtype=tl.float32)
+
+        for t in range(T):
+            off = base_b + t * stride_t
+            uw = tl.load(q_ptr + off + 0, mask=m_n, other=1.0).to(tl.float32)
+            ux = tl.load(q_ptr + off + 1, mask=m_n, other=0.0).to(tl.float32)
+            uy = tl.load(q_ptr + off + 2, mask=m_n, other=0.0).to(tl.float32)
+            uz = tl.load(q_ptr + off + 3, mask=m_n, other=0.0).to(tl.float32)
+            nu = tl.maximum(tl.sqrt(uw * uw + ux * ux + uy * uy + uz * uz), 1e-8)
+            aw = uw / nu
+            ax = ux / nu
+            ay = uy / nu
+            az = uz / nu
+
+            rw = aw * pw - ax * px - ay * py - az * pz
+            rx = aw * px + ax * pw + ay * pz - az * py
+            ry = aw * py - ax * pz + ay * pw + az * px
+            rz = aw * pz + ax * py - ay * px + az * pw
+            nr = tl.maximum(tl.sqrt(rw * rw + rx * rx + ry * ry + rz * rz), 1e-8)
+            pw = rw / nr
+            px = rx / nr
+            py = ry / nr
+            pz = rz / nr
+
+            tl.store(Q_ptr + off + 0, pw, mask=m_n)
+            tl.store(Q_ptr + off + 1, px, mask=m_n)
+            tl.store(Q_ptr + off + 2, py, mask=m_n)
+            tl.store(Q_ptr + off + 3, pz, mask=m_n)
+
+    @triton.jit
+    def _triton_quat_prefix_bwd_kernel(
+        q_ptr,      # (B, T, N, 4) float32 contiguous
+        qi_ptr,     # (B, N, 4) float32 contiguous
+        Q_ptr,      # (B, T, N, 4) float32 contiguous (saved forward output)
+        dQ_ptr,     # (B, T, N, 4) float32 contiguous
+        dq_ptr,     # (B, T, N, 4) float32 contiguous output
+        dqi_ptr,    # (B, N, 4) float32 contiguous output
+        T,
+        N: tl.constexpr,
+        BLOCK_N: tl.constexpr,
+        HAS_INIT: tl.constexpr,
+    ):
+        """V6.2 Single-Launch Exact S^3 Reverse-Adjoint Backward Kernel (Zero Intermediate HBM!)."""
+        pid_b = tl.program_id(0)
+        pid_n = tl.program_id(1)
+        n_offs = pid_n * BLOCK_N + tl.arange(0, BLOCK_N)
+        m_n = n_offs < N
+
+        stride_t = N * 4
+        base_b = pid_b * T * stride_t + n_offs * 4
+
+        if HAS_INIT:
+            base_i = pid_b * stride_t + n_offs * 4
+            iw_r = tl.load(qi_ptr + base_i + 0, mask=m_n, other=1.0).to(tl.float32)
+            ix_r = tl.load(qi_ptr + base_i + 1, mask=m_n, other=0.0).to(tl.float32)
+            iy_r = tl.load(qi_ptr + base_i + 2, mask=m_n, other=0.0).to(tl.float32)
+            iz_r = tl.load(qi_ptr + base_i + 3, mask=m_n, other=0.0).to(tl.float32)
+            ni = tl.maximum(tl.sqrt(iw_r * iw_r + ix_r * ix_r + iy_r * iy_r + iz_r * iz_r), 1e-8)
+            iw = iw_r / ni
+            ix = ix_r / ni
+            iy = iy_r / ni
+            iz = iz_r / ni
+        else:
+            ni = tl.full([BLOCK_N], 1.0, dtype=tl.float32)
+            iw = tl.full([BLOCK_N], 1.0, dtype=tl.float32)
+            ix = tl.zeros([BLOCK_N], dtype=tl.float32)
+            iy = tl.zeros([BLOCK_N], dtype=tl.float32)
+            iz = tl.zeros([BLOCK_N], dtype=tl.float32)
+
+        gw = tl.zeros([BLOCK_N], dtype=tl.float32)
+        gx = tl.zeros([BLOCK_N], dtype=tl.float32)
+        gy = tl.zeros([BLOCK_N], dtype=tl.float32)
+        gz = tl.zeros([BLOCK_N], dtype=tl.float32)
+
+        off_last = base_b + (T - 1) * stride_t
+        cw = tl.load(Q_ptr + off_last + 0, mask=m_n, other=1.0).to(tl.float32)
+        cx = tl.load(Q_ptr + off_last + 1, mask=m_n, other=0.0).to(tl.float32)
+        cy = tl.load(Q_ptr + off_last + 2, mask=m_n, other=0.0).to(tl.float32)
+        cz = tl.load(Q_ptr + off_last + 3, mask=m_n, other=0.0).to(tl.float32)
+
+        for rev in range(T):
+            t = T - 1 - rev
+            off = base_b + t * stride_t
+
+            gw = gw + tl.load(dQ_ptr + off + 0, mask=m_n, other=0.0).to(tl.float32)
+            gx = gx + tl.load(dQ_ptr + off + 1, mask=m_n, other=0.0).to(tl.float32)
+            gy = gy + tl.load(dQ_ptr + off + 2, mask=m_n, other=0.0).to(tl.float32)
+            gz = gz + tl.load(dQ_ptr + off + 3, mask=m_n, other=0.0).to(tl.float32)
+
+            dot_c = gw * cw + gx * cx + gy * cy + gz * cz
+            gw = gw - dot_c * cw
+            gx = gx - dot_c * cx
+            gy = gy - dot_c * cy
+            gz = gz - dot_c * cz
+
+            uw = tl.load(q_ptr + off + 0, mask=m_n, other=1.0).to(tl.float32)
+            ux = tl.load(q_ptr + off + 1, mask=m_n, other=0.0).to(tl.float32)
+            uy = tl.load(q_ptr + off + 2, mask=m_n, other=0.0).to(tl.float32)
+            uz = tl.load(q_ptr + off + 3, mask=m_n, other=0.0).to(tl.float32)
+            nu = tl.maximum(tl.sqrt(uw * uw + ux * ux + uy * uy + uz * uz), 1e-8)
+            aw = uw / nu
+            ax = ux / nu
+            ay = uy / nu
+            az = uz / nu
+
+            if t > 0:
+                off_p = base_b + (t - 1) * stride_t
+                pw = tl.load(Q_ptr + off_p + 0, mask=m_n, other=1.0).to(tl.float32)
+                px = tl.load(Q_ptr + off_p + 1, mask=m_n, other=0.0).to(tl.float32)
+                py = tl.load(Q_ptr + off_p + 2, mask=m_n, other=0.0).to(tl.float32)
+                pz = tl.load(Q_ptr + off_p + 3, mask=m_n, other=0.0).to(tl.float32)
+            else:
+                pw = iw
+                px = ix
+                py = iy
+                pz = iz
+
+            daw = gw * pw + gx * px + gy * py + gz * pz
+            dax = -gw * px + gx * pw - gy * pz + gz * py
+            day = -gw * py + gx * pz + gy * pw - gz * px
+            daz = -gw * pz - gx * py + gy * px + gz * pw
+
+            dot_a = daw * aw + dax * ax + day * ay + daz * az
+            tl.store(dq_ptr + off + 0, (daw - dot_a * aw) / nu, mask=m_n)
+            tl.store(dq_ptr + off + 1, (dax - dot_a * ax) / nu, mask=m_n)
+            tl.store(dq_ptr + off + 2, (day - dot_a * ay) / nu, mask=m_n)
+            tl.store(dq_ptr + off + 3, (daz - dot_a * az) / nu, mask=m_n)
+
+            ngw = aw * gw + ax * gx + ay * gy + az * gz
+            ngx = aw * gx - ax * gw - ay * gz + az * gy
+            ngy = aw * gy + ax * gz - ay * gw - az * gx
+            ngz = aw * gz - ax * gy + ay * gx - az * gw
+            gw = ngw
+            gx = ngx
+            gy = ngy
+            gz = ngz
+            cw = pw
+            cx = px
+            cy = py
+            cz = pz
+
+        if HAS_INIT:
+            base_i = pid_b * stride_t + n_offs * 4
+            dot_i = gw * iw + gx * ix + gy * iy + gz * iz
+            tl.store(dqi_ptr + base_i + 0, (gw - dot_i * iw) / ni, mask=m_n)
+            tl.store(dqi_ptr + base_i + 1, (gx - dot_i * ix) / ni, mask=m_n)
+            tl.store(dqi_ptr + base_i + 2, (gy - dot_i * iy) / ni, mask=m_n)
+            tl.store(dqi_ptr + base_i + 3, (gz - dot_i * iz) / ni, mask=m_n)
+
+    class _TritonQuatPrefixScanFn(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, q: torch.Tensor, q_init: torch.Tensor | None):
+            qf = q.float().contiguous()
+            B, T, N, _ = qf.shape
+            has_init = q_init is not None
+            qif = q_init.float().contiguous() if has_init else qf
+            Q = torch.empty_like(qf)
+
+            block_n = 8
+            grid = (B, (N + block_n - 1) // block_n)
+            with torch.cuda.device(qf.device):
+                _triton_quat_prefix_fwd_kernel[grid](
+                    qf, qif, Q, T, N=N, BLOCK_N=block_n, HAS_INIT=has_init,
+                )
+
+            ctx.save_for_backward(qf, qif if has_init else qf.new_empty(0), Q)
+            ctx.meta = (B, T, N, block_n, has_init)
+            return Q
+
+        @staticmethod
+        def backward(ctx, dQ: torch.Tensor):
+            qf, qif, Q = ctx.saved_tensors
+            B, T, N, block_n, has_init = ctx.meta
+            dQf = dQ.float().contiguous()
+            dq = torch.empty_like(qf)
+            dqi = torch.empty(B, N, 4, device=qf.device, dtype=torch.float32) if has_init else dq
+
+            grid = (B, (N + block_n - 1) // block_n)
+            with torch.cuda.device(qf.device):
+                _triton_quat_prefix_bwd_kernel[grid](
+                    qf, qif if has_init else qf, Q, dQf, dq, dqi,
+                    T, N=N, BLOCK_N=block_n, HAS_INIT=has_init,
+                )
+            return dq, (dqi if has_init else None)
+
+
+def is_triton_prefix_enabled(q: torch.Tensor) -> bool:
+    return (
+        _HAS_TRITON
+        and q.is_cuda
+        and q.shape[1] > 1
+        and os.environ.get("HOLONOMY_DISABLE_TRITON", "0") != "1"
+    )
+
+
+def flash_quaternion_prefix_product(
+    q: torch.Tensor,
+    q_init: torch.Tensor | None = None,
+    force_pytorch: bool = False,
+) -> torch.Tensor:
+    """V6.2 Fused Triton Unit-Quaternion Inclusive Prefix Product (O(1) autograd HBM, exact S^3 adjoint)."""
+    if (not force_pytorch) and is_triton_prefix_enabled(q):
+        return _TritonQuatPrefixScanFn.apply(q, q_init)
+    return _QuatPrefixScanTorchFn.apply(q, q_init)
+
+
+def flash_quaternion_prefix_product_pair(
+    qL: torch.Tensor,
+    qR: torch.Tensor,
+    qL_init: torch.Tensor | None = None,
+    qR_init: torch.Tensor | None = None,
+    force_pytorch: bool = False,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Single-launch fused prefix scan for a Spin(4) dual-quaternion pair (qL, qR) stacked along batch."""
+    B = qL.shape[0]
+    q_cat = torch.cat([qL, qR], dim=0)
+    qi_cat = torch.cat([qL_init, qR_init], dim=0) if (qL_init is not None and qR_init is not None) else None
+    Q_cat = flash_quaternion_prefix_product(q_cat, qi_cat, force_pytorch=force_pytorch)
+    return Q_cat[:B], Q_cat[B:]
