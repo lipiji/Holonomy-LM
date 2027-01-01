@@ -1,0 +1,32 @@
+[PASS] quaternion_chunk_product (err=3.58e-07), spin4_to_matrix (err=1.79e-07), & V6 quaternion_prefix_product (err=5.07e-07, stream=3.65e-07)
+[PASS] Flash-Holonomy V3 O(16) Full exact adjoint (T=53, dk=16, C=16): worst_err=7.15e-07
+[PASS] Flash-Holonomy V3 Dual-Fiber exact adjoint (T=53, dk=16, C=16): worst_err=5.96e-07
+[PASS] Flash-Holonomy V3 DeltaNet   exact adjoint (T=53, dk=16, C=16): worst_err=8.34e-07
+[PASS] Flash-Holonomy V3 Mamba      exact adjoint (T=53, dk=16, C=16): worst_err=4.77e-07
+[PASS] Flash-Holonomy V5 Quat-Direct O(16) Full exact adjoint (0 R/dR HBM!): worst_err=8.34e-07
+[PASS] Flash-Holonomy V5 Quat-Direct Dual-Fiber exact adjoint (0 R/dR HBM!): worst_err=9.54e-07
+[PASS] Non-Collapsing Curvature Thinking (after 40 AdamW steps): lo=1.330 < hi=2.329 (gap=+0.999) | V5 Core curv gap=+2.524 | TT-Scale K=1->6 depths: [0.15, 0.31, 0.46, 0.92]
+[PASS] V4.5 Non-Bypassable Core (base=[5, 6], tiny=[1, 2]) + 2-layer Core O(1) stream (err=4.77e-07) + K1/K3 delta=0.093 + V3/V4 strict=True compat!
+[PASS] V6/V3 Param & FFN parity (small, holonomy_full=57.71M, d_ff=1792): {'holonomy_v6': '57.98M (+0.47%, d_ff=1856)', 'deltanet_hybrid': '58.07M (+0.62%, d_ff=1920)', 'mamba_hybrid': '58.03M (+0.56%, d_ff=1920)', 'llama_rope': '57.75M (+0.06%, d_ff=1920)'}
+[PASS] V6/V3 Param & FFN parity (base, holonomy_full=135.75M, d_ff=2432): {'holonomy_v6': '136.46M (+0.52%, d_ff=2496)', 'deltanet_hybrid': '136.34M (+0.43%, d_ff=2560)', 'mamba_hybrid': '136.23M (+0.35%, d_ff=2560)', 'llama_rope': '135.97M (+0.16%, d_ff=2496)'}
+[PASS] V6/V3 Param & FFN parity (medium, holonomy_full=343.17M, d_ff=3200): {'holonomy_v6': '343.38M (+0.06%, d_ff=3264)', 'deltanet_hybrid': '343.06M (-0.03%, d_ff=3328)', 'mamba_hybrid': '342.69M (-0.14%, d_ff=3328)', 'llama_rope': '343.84M (+0.20%, d_ff=3392)'}
+[PASS] V6 First-Principles Unification verified: 0 ponder_loss, MERA=(32,64,128), Gauge-RoPE O(1) stream err=4.77e-07, chunk err=2.38e-07, ckpt grad err=0.00e+00, RM K=1..8 depths=[1.0, 1.366, 1.609, 1.792, 2.06, 2.256]
+[PASS] V6.1 P0/P1 Fixes Verified: Gauge-RoPE prefix err=1.49e-07 | train-EMA leak=0.0e+00 | DualKey grad=7.15e-07 (stream=9.54e-07) | SO(2) comm=0.0e+00 vs Spin(4)=0.014 | PAD-mask=exact | disjoint_overlap=0 | 6-way small parity={'ablate_deltanet': '57.28M(+0.57%,dff=1856)', 'ablate_dual_key': '57.09M(+0.22%,dff=1792)', 'ablate_abelian_so2': '56.83M(-0.23%,dff=1792)', 'ablate_spin4_all': '56.84M(-0.20%,dff=1792)', 'ablate_spin4_dual_fiber': '56.96M(+0.00%,dff=1792)', 'ablate_spin4_gauge_rope': '56.96M(+0.00%,dff=1792)', 'ablate_spin4_dual_gauge_rope': '56.96M(+0.00%,dff=1792)'}
+[PASS] V6.2 Unified Dual-Fiber & QuatPrefix Adjoint verified: prefix_adj_err=6.71e-07 | flat_swa_leak=0.0e+00 | curv_swa_act=3.76 | stream_err=1.67e-06 | ckpt_err=0.00e+00 | 0-extra-params=56,957,820
+[PASS] V3 DDP safety verified across ALL 18 archs x (ckpt=False/True) x (T=16/40)!
+[PASS] Strict causality verified across ALL 18 V3 archs (0 future leakage!)
+[PASS] V3 Dual-Fiber O(1) streaming decode exact (err=8.34e-07) & generate()/diagnose_curvature() OK!
+[PASS] DynamicNIAHTask verified across L=128..2048!
+[PASS] SFT exact prompt masking verified (prompt_len=16, resp_len=3)
+[PASS] Real 2-process DDP All-Reduce (holonomy_v62 + grad_ckpt): diff=0.00e+00
+[PASS] Real 2-process DDP All-Reduce (holonomy_v62_core + grad_ckpt): diff=0.00e+00
+[PASS] Real 2-process DDP All-Reduce (holonomy_v6 + grad_ckpt): diff=0.00e+00
+[PASS] Triton V5 Quat-Direct (O(16) Full) exact match vs PyTorch: worst_err=1.67e-06
+[PASS] Triton V5 Quat-Direct (Dual-Fiber) exact match vs PyTorch: worst_err=1.91e-06
+[PASS] Triton V5 Quat-Direct (DeltaNet  ) exact match vs PyTorch: worst_err=1.07e-06
+[PASS] Triton V5 Quat-Direct (Mamba     ) exact match vs PyTorch: worst_err=1.19e-06
+[PASS] Triton V6.1 Dual-Key (ablate_dual_key) exact match vs PyTorch: worst_err=9.54e-07
+[PASS] Triton V6.2 QuatPrefix Scan (fwd+bwd, odd N=13, init=F/T) exact vs Hillis-Steele: worst_err=2.48e-05
+[BENCH V6.2 QuatPrefix B=16 T=1024 N=24] PyTorch Hillis-Steele=29.52ms | Triton-Fused=1.40ms (21.0x speedup!)
+[BENCH small B=4 T=1024 m=12] DeltaNet=4.14ms | V3.5-Matrix(incl. spin4)=10.29ms | V5-QuatDirect=5.35ms (1.92x faster vs V3.5, 1.29x of DeltaNet!)
+[BENCH base  B=4 T=1024 m=16] DeltaNet=4.24ms | V3.5-Matrix(incl. spin4)=11.89ms | V5-QuatDirect=5.51ms (2.16x faster vs V3.5, 1.30x of DeltaNet!)

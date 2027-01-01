@@ -1,0 +1,16 @@
+{
+  "mode": "base_eval",
+  "arch": "ablate_spin4_all",
+  "params": 56841984,
+  "ckpt": "runs/v61_ablation/lm_small_ablate_spin4_all/base_latest.pt",
+  "ood_ppls": {
+    "1024": 107.056,
+    "4096": 103.711
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {}
+}
