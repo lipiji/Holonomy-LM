@@ -14,8 +14,8 @@ LM_PRESET="${LM_PRESET:-small}"
 WIKI_DIR="${WIKI_DIR:-data_cache/wikitext103_bpe}"
 
 if [ ! -f "${WIKI_DIR}/val.bin" ]; then
-    echo ">>> Preparing WikiText-103 BPE validation shard -> ${WIKI_DIR} ..."
-    python scripts/prepare_data.py --dataset wikitext103 --max-tokens 12000000 --out-dir "${WIKI_DIR}"
+    echo ">>> Preparing official WikiText-103 validation+test BPE shard (~1.4 MB, 2s) -> ${WIKI_DIR} ..."
+    python scripts/prepare_data.py --dataset wikitext103_val --max-tokens 1000000 --out-dir "${WIKI_DIR}"
 fi
 
 ARCHS=(

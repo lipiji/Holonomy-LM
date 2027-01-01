@@ -42,6 +42,8 @@ LM_DATA_DIR="${LM_DATA_DIR:-data_cache/general_code_mix_disjoint_150m_bpe}"
 WIKI_DIR="${WIKI_DIR:-data_cache/wikitext103_bpe}"
 V61_ROOT="${V61_ROOT:-runs/v61_ablation}"
 OUT_ROOT="${OUT_ROOT:-runs/v62_verify}"
+RUN_STAGE0="${RUN_STAGE0:-1}"
+RUN_STAGE1="${RUN_STAGE1:-1}"
 
 # Keep identical global batch = 65,536 tokens/step as V6.1!
 LM_BS="${LM_BS:-$(( 64 / NUM_GPUS ))}"
@@ -59,10 +61,13 @@ echo "  LM Batch      : bs=${LM_BS}/gpu x accum=${LM_ACCUM} x ${NUM_GPUS} GPUs =
 echo "  Disjoint Data : ${LM_DATA_DIR}"
 echo "========================================================================"
 
-echo ">>> [Stage 0] Running V6.2 Verification Suite & Triton Prefix Scan Benchmark..."
-CUDA_VISIBLE_DEVICES="${GPU_LIST[0]}" python tests/test_full_suite.py
-CUDA_VISIBLE_DEVICES="${GPU_LIST[0]}" python tests/test_triton_kernel.py
+if [ "${RUN_STAGE0}" = "1" ]; then
+    echo ">>> [Stage 0] Running V6.2 Verification Suite & Triton Prefix Scan Benchmark..."
+    CUDA_VISIBLE_DEVICES="${GPU_LIST[0]}" python tests/test_full_suite.py
+    CUDA_VISIBLE_DEVICES="${GPU_LIST[0]}" python tests/test_triton_kernel.py
+fi
 
+if [ "${RUN_STAGE1}" = "1" ]; then
 # Stage 1: Fast Parallel Arena on the decisive comparison subset!
 #   - `ablate_spin4_dual_gauge_rope` across ALL 7 tasks (incl. mqar_overwrite, s5_lm, dyck_scope, var_exec_blind_short!)
 #   - `ablate_deltanet`, `ablate_abelian_so2`, `ablate_spin4_dual_fiber`, `holonomy_v62_core` on `var_exec_blind_short`!
@@ -119,6 +124,7 @@ while [ "${j_idx}" -lt "${#JOBS[@]}" ]; do
         echo "  [Done] ${names[${i}]} finished!"
     done
 done
+fi
 
 # Stage 2: Train ONLY `ablate_spin4_dual_gauge_rope` on the EXACT SAME disjoint 150M shard (~6-7 min on 8 GPUs!)
 echo "========================================================================"
@@ -128,8 +134,8 @@ if [ ! -f "${LM_DATA_DIR}/meta.json" ]; then
     python scripts/prepare_data.py --dataset general_code_mix --max-tokens 150000000 --out-dir "${LM_DATA_DIR}"
 fi
 if [ ! -f "${WIKI_DIR}/val.bin" ]; then
-    echo ">>> Preparing WikiText-103 BPE validation shard -> ${WIKI_DIR} ..."
-    python scripts/prepare_data.py --dataset wikitext103 --max-tokens 12000000 --out-dir "${WIKI_DIR}"
+    echo ">>> Preparing official WikiText-103 validation+test BPE shard (~1.4 MB, 2s) -> ${WIKI_DIR} ..."
+    python scripts/prepare_data.py --dataset wikitext103_val --max-tokens 1000000 --out-dir "${WIKI_DIR}"
 fi
 
 V62_LM_DIR="${V61_ROOT}/lm_${LM_PRESET}_ablate_spin4_dual_gauge_rope"

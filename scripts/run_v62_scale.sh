@@ -77,7 +77,7 @@ Path('${OUT_ROOT}/data_audit.json').write_text(json.dumps(rep, indent=2), encodi
 "
 
 if [ ! -f "${WIKI_DIR}/val.bin" ]; then
-    python scripts/prepare_data.py --dataset wikitext103 --max-tokens 12000000 --out-dir "${WIKI_DIR}"
+    python scripts/prepare_data.py --dataset wikitext103_val --max-tokens 1000000 --out-dir "${WIKI_DIR}"
 fi
 
 CKPT_FLAG=()

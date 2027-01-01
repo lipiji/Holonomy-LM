@@ -26,7 +26,7 @@ def main() -> None:
         "--dataset",
         type=str,
         default="fineweb_edu",
-        choices=["fineweb_edu", "wikitext103", "tinystories", "python_code", "general_code_mix", "local", "synthetic"],
+        choices=["fineweb_edu", "wikitext103", "wikitext103_val", "tinystories", "python_code", "general_code_mix", "local", "synthetic"],
     )
     p.add_argument("--data-path", type=str, default=None, help="Path to local text file if --dataset local")
     p.add_argument("--max-tokens", type=int, default=100_000_000)

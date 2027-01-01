@@ -36,6 +36,14 @@ _DIRECT_PARQUET_URLS = {
     "python_code": [
         "datasets/iamtarun/python_code_instructions_18k_alpaca/resolve/main/data/train-00000-of-00001-8b6e212f3e1ece96.parquet",
     ],
+    "wikitext103_val": [
+        "datasets/Salesforce/wikitext/resolve/main/wikitext-103-raw-v1/validation-00000-of-00001.parquet",
+        "datasets/Salesforce/wikitext/resolve/main/wikitext-103-raw-v1/test-00000-of-00001.parquet",
+    ],
+    "wikitext103": [
+        "datasets/Salesforce/wikitext/resolve/main/wikitext-103-raw-v1/train-00000-of-00002.parquet",
+        "datasets/Salesforce/wikitext/resolve/main/wikitext-103-raw-v1/train-00001-of-00002.parquet",
+    ],
 }
 
 
@@ -43,7 +51,7 @@ def _download_file(url: str, dst: Path) -> Path:
     import requests
 
     dst.parent.mkdir(parents=True, exist_ok=True)
-    if dst.exists() and dst.stat().st_size > 1024 * 1024:
+    if dst.exists() and dst.stat().st_size > 32 * 1024:
         print(f"  [Cache] Reusing existing {dst.name} ({dst.stat().st_size / (1024**2):.1f} MB)", flush=True)
         return dst
 
@@ -100,11 +108,28 @@ def _iter_direct_parquet(dataset_name: str, cache_dir: Path) -> Iterator[str]:
                 for ins, out in zip(ins_list, out_list):
                     if out:
                         yield f"# Task: {ins or ''}\n{out}\n"
+        elif dataset_name in ("wikitext103", "wikitext103_val"):
+            # Group WikiText-103 lines into full coherent Wikipedia articles (delimited by top-level `= Title =`)
+            buf: list[str] = []
+            for batch in pf.iter_batches(batch_size=4096, columns=["text"]):
+                for line in batch.column("text").to_pylist():
+                    if not line:
+                        continue
+                    s = line.strip()
+                    if not s:
+                        continue
+                    if s.startswith("= ") and s.endswith(" =") and not s.startswith("= ="):
+                        if buf:
+                            yield "\n".join(buf) + "\n"
+                            buf = []
+                    buf.append(line.rstrip("\n"))
+            if buf:
+                yield "\n".join(buf) + "\n"
 
 
 def _iter_hf_texts(dataset_name: str, code_every: int = 8, cache_dir: Path | None = None) -> Iterator[str]:
-    # Prefer direct Parquet streaming for fineweb_edu / python_code / general_code_mix (immune to 429 API limits!)
-    if cache_dir is not None and dataset_name in ("fineweb_edu", "python_code", "general_code_mix"):
+    # Prefer direct Parquet streaming (immune to 429 API limits & requires NO `datasets` package!)
+    if cache_dir is not None and dataset_name in ("fineweb_edu", "python_code", "general_code_mix", "wikitext103", "wikitext103_val"):
         try:
             import pyarrow.parquet  # noqa: F401
             import requests  # noqa: F401
@@ -113,7 +138,7 @@ def _iter_hf_texts(dataset_name: str, code_every: int = 8, cache_dir: Path | Non
             has_direct = False
 
         if has_direct:
-            if dataset_name in ("fineweb_edu", "python_code"):
+            if dataset_name in ("fineweb_edu", "python_code", "wikitext103", "wikitext103_val"):
                 yield from _iter_direct_parquet(dataset_name, cache_dir)
                 return
             if dataset_name == "general_code_mix":
@@ -325,6 +350,19 @@ def _iter_disjoint_source_docs(
                 yield ("train", web_txt)
         return
 
+    if dataset_name == "wikitext103_val":
+        for doc in _iter_hf_texts("wikitext103_val", cache_dir=cache_dir):
+            yield ("val", doc)
+        return
+
+    if dataset_name == "wikitext103" and cache_dir is not None and _can_direct_parquet():
+        # Official WikiText-103 held-out validation + test -> val; official train -> train (zero overlap!)
+        for doc in _iter_direct_parquet("wikitext103_val", cache_dir):
+            yield ("val", doc)
+        for doc in _iter_direct_parquet("wikitext103", cache_dir):
+            yield ("train", doc)
+        return
+
     seen_val: set[bytes] = set()
     for txt in _iter_hf_texts(dataset_name, code_every=code_every, cache_dir=cache_dir):
         h = _doc_hash(txt)
@@ -414,8 +452,12 @@ def prepare_pretrain_shards(
     else:
         raw_cache = out / "_raw_parquet"
         flush_every = 2_000_000
-        target_val = min(max(16_384, int(max_tokens * val_ratio)), max_tokens // 5)
-        target_train = max_tokens - target_val
+        if dataset_name == "wikitext103_val":
+            target_train = 0
+            target_val = max_tokens
+        else:
+            target_val = min(max(16_384, int(max_tokens * val_ratio)), max_tokens // 5)
+            target_train = max_tokens - target_val
         report_every = max(5_000_000, max_tokens // 20)
         next_report = report_every
         tr_buf = []
