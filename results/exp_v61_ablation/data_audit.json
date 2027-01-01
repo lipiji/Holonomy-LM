@@ -1,0 +1,8 @@
+{
+  "train_docs_checked": 176594,
+  "val_docs_checked": 3032,
+  "val_doc_tokens_checked": 2996445,
+  "exact_doc_overlap": 0,
+  "train_sha256": "e65906d2d6ca0bfd5c1dcd60b8b79e48e68b526667505e3b445b97b544b2a714",
+  "val_sha256": "864bfd8028cd3979c38415d89f4e54056b01fffd92c24f36cd0b6322470de01c"
+}

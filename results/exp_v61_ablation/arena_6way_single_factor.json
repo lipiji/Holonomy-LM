@@ -1,0 +1,588 @@
+{
+  "device": "cuda",
+  "preset": "tiny",
+  "tasks": {
+    "var_exec_blind": {
+      "train_len": 24,
+      "eval_lengths": [
+        24,
+        64,
+        128
+      ],
+      "archs": {
+        "ablate_deltanet": {
+          "params": 5158680,
+          "train_time_s": 99.18,
+          "eval_acc_pct": {
+            "24": 14.94,
+            "64": 13.18,
+            "128": 13.33
+          },
+          "exact_all4_pct": {
+            "24": 0.2,
+            "64": 0.0,
+            "128": 0.0
+          },
+          "order_swap_em_pct": {
+            "24": 0.0,
+            "64": 0.0,
+            "128": 0.0
+          },
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_dual_key": {
+          "params": 5322520,
+          "train_time_s": 106.5,
+          "eval_acc_pct": {
+            "24": 16.65,
+            "64": 13.87,
+            "128": 13.72
+          },
+          "exact_all4_pct": {
+            "24": 0.0,
+            "64": 0.2,
+            "128": 0.0
+          },
+          "order_swap_em_pct": {
+            "24": 0.0,
+            "64": 0.0,
+            "128": 0.0
+          },
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_abelian_so2": {
+          "params": 5251200,
+          "train_time_s": 109.27,
+          "eval_acc_pct": {
+            "24": 11.91,
+            "64": 12.79,
+            "128": 11.52
+          },
+          "exact_all4_pct": {
+            "24": 0.2,
+            "64": 0.0,
+            "128": 0.0
+          },
+          "order_swap_em_pct": {
+            "24": 0.0,
+            "64": 0.0,
+            "128": 0.0
+          },
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_all": {
+          "params": 5415680,
+          "train_time_s": 110.81,
+          "eval_acc_pct": {
+            "24": 14.7,
+            "64": 14.84,
+            "128": 12.26
+          },
+          "exact_all4_pct": {
+            "24": 0.2,
+            "64": 0.0,
+            "128": 0.0
+          },
+          "order_swap_em_pct": {
+            "24": 0.0,
+            "64": 0.0,
+            "128": 0.0
+          },
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_dual_fiber": {
+          "params": 5287180,
+          "train_time_s": 108.56,
+          "eval_acc_pct": {
+            "24": 17.09,
+            "64": 14.45,
+            "128": 14.75
+          },
+          "exact_all4_pct": {
+            "24": 0.2,
+            "64": 0.0,
+            "128": 0.0
+          },
+          "order_swap_em_pct": {
+            "24": 0.0,
+            "64": 0.0,
+            "128": 0.0
+          },
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_gauge_rope": {
+          "params": 5287180,
+          "train_time_s": 168.24,
+          "eval_acc_pct": {
+            "24": 16.75,
+            "64": 14.75,
+            "128": 13.67
+          },
+          "exact_all4_pct": {
+            "24": 0.2,
+            "64": 0.0,
+            "128": 0.0
+          },
+          "order_swap_em_pct": {
+            "24": 0.0,
+            "64": 0.0,
+            "128": 0.0
+          },
+          "tt_scaling_acc_pct": {}
+        }
+      }
+    },
+    "var_exec": {
+      "train_len": 24,
+      "eval_lengths": [
+        24,
+        64,
+        128,
+        256
+      ],
+      "archs": {
+        "ablate_deltanet": {
+          "params": 5158680,
+          "train_time_s": 127.24,
+          "eval_acc_pct": {
+            "24": 98.14,
+            "64": 93.43,
+            "128": 92.32,
+            "256": 89.75
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_dual_key": {
+          "params": 5322520,
+          "train_time_s": 138.73,
+          "eval_acc_pct": {
+            "24": 58.4,
+            "64": 49.4,
+            "128": 46.55,
+            "256": 44.38
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_abelian_so2": {
+          "params": 5251200,
+          "train_time_s": 142.61,
+          "eval_acc_pct": {
+            "24": 81.4,
+            "64": 74.89,
+            "128": 73.17,
+            "256": 71.23
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_all": {
+          "params": 5415680,
+          "train_time_s": 147.72,
+          "eval_acc_pct": {
+            "24": 95.36,
+            "64": 87.45,
+            "128": 84.95,
+            "256": 83.61
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_dual_fiber": {
+          "params": 5287180,
+          "train_time_s": 142.21,
+          "eval_acc_pct": {
+            "24": 96.14,
+            "64": 89.12,
+            "128": 88.45,
+            "256": 85.67
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_gauge_rope": {
+          "params": 5287180,
+          "train_time_s": 208.35,
+          "eval_acc_pct": {
+            "24": 98.0,
+            "64": 92.13,
+            "128": 90.99,
+            "256": 88.57
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        }
+      }
+    },
+    "dyck_scope": {
+      "train_len": 48,
+      "eval_lengths": [
+        48,
+        128,
+        256,
+        512
+      ],
+      "archs": {
+        "ablate_deltanet": {
+          "params": 5156632,
+          "train_time_s": 153.24,
+          "eval_acc_pct": {
+            "48": 100.0,
+            "128": 99.76,
+            "256": 98.88,
+            "512": 97.47
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_dual_key": {
+          "params": 5320472,
+          "train_time_s": 164.56,
+          "eval_acc_pct": {
+            "48": 99.99,
+            "128": 99.71,
+            "256": 98.93,
+            "512": 98.18
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_abelian_so2": {
+          "params": 5249152,
+          "train_time_s": 170.56,
+          "eval_acc_pct": {
+            "48": 100.0,
+            "128": 99.9,
+            "256": 99.18,
+            "512": 98.48
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_all": {
+          "params": 5413632,
+          "train_time_s": 179.34,
+          "eval_acc_pct": {
+            "48": 100.0,
+            "128": 99.88,
+            "256": 99.34,
+            "512": 98.83
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_dual_fiber": {
+          "params": 5285132,
+          "train_time_s": 180.56,
+          "eval_acc_pct": {
+            "48": 100.0,
+            "128": 99.94,
+            "256": 99.67,
+            "512": 99.42
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_gauge_rope": {
+          "params": 5285132,
+          "train_time_s": 225.97,
+          "eval_acc_pct": {
+            "48": 100.0,
+            "128": 99.73,
+            "256": 99.1,
+            "512": 98.17
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        }
+      }
+    },
+    "s5_lm": {
+      "train_len": 12,
+      "eval_lengths": [
+        12,
+        32,
+        64,
+        128,
+        256
+      ],
+      "archs": {
+        "ablate_deltanet": {
+          "params": 5187352,
+          "train_time_s": 73.94,
+          "eval_acc_pct": {
+            "12": 89.27,
+            "32": 37.72,
+            "64": 19.52,
+            "128": 10.15,
+            "256": 5.52
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_dual_key": {
+          "params": 5351192,
+          "train_time_s": 81.22,
+          "eval_acc_pct": {
+            "12": 76.71,
+            "32": 30.21,
+            "64": 15.94,
+            "128": 8.3,
+            "256": 4.63
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_abelian_so2": {
+          "params": 5279872,
+          "train_time_s": 91.92,
+          "eval_acc_pct": {
+            "12": 95.62,
+            "32": 48.25,
+            "64": 24.27,
+            "128": 12.62,
+            "256": 6.7
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_all": {
+          "params": 5444352,
+          "train_time_s": 98.81,
+          "eval_acc_pct": {
+            "12": 96.78,
+            "32": 50.55,
+            "64": 25.73,
+            "128": 13.24,
+            "256": 7.04
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_dual_fiber": {
+          "params": 5315852,
+          "train_time_s": 100.32,
+          "eval_acc_pct": {
+            "12": 96.19,
+            "32": 49.51,
+            "64": 25.09,
+            "128": 13.02,
+            "256": 6.99
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_gauge_rope": {
+          "params": 5315852,
+          "train_time_s": 136.27,
+          "eval_acc_pct": {
+            "12": 95.75,
+            "32": 52.03,
+            "64": 26.34,
+            "128": 14.05,
+            "256": 7.29
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        }
+      }
+    },
+    "mqar_overwrite": {
+      "train_len": 96,
+      "eval_lengths": [
+        96,
+        256,
+        512,
+        1024
+      ],
+      "archs": {
+        "ablate_deltanet": {
+          "params": 5177112,
+          "train_time_s": 173.39,
+          "eval_acc_pct": {
+            "96": 98.98,
+            "256": 99.27,
+            "512": 99.4,
+            "1024": 99.07
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_dual_key": {
+          "params": 5340952,
+          "train_time_s": 168.02,
+          "eval_acc_pct": {
+            "96": 99.93,
+            "256": 84.14,
+            "512": 68.83,
+            "1024": 50.3
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_abelian_so2": {
+          "params": 5269632,
+          "train_time_s": 178.12,
+          "eval_acc_pct": {
+            "96": 21.87,
+            "256": 21.95,
+            "512": 20.2,
+            "1024": 18.69
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_all": {
+          "params": 5434112,
+          "train_time_s": 187.48,
+          "eval_acc_pct": {
+            "96": 21.52,
+            "256": 22.48,
+            "512": 20.4,
+            "1024": 17.11
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_dual_fiber": {
+          "params": 5305612,
+          "train_time_s": 185.96,
+          "eval_acc_pct": {
+            "96": 99.58,
+            "256": 99.3,
+            "512": 98.94,
+            "1024": 98.94
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_gauge_rope": {
+          "params": 5305612,
+          "train_time_s": 242.33,
+          "eval_acc_pct": {
+            "96": 44.46,
+            "256": 47.43,
+            "512": 43.28,
+            "1024": 38.22
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        }
+      }
+    },
+    "dynamic_niah": {
+      "train_len": 128,
+      "eval_lengths": [
+        128,
+        512,
+        1024,
+        2048
+      ],
+      "archs": {
+        "ablate_deltanet": {
+          "params": 5168920,
+          "train_time_s": 294.57,
+          "eval_acc_pct": {
+            "128": 71.85,
+            "512": 47.0,
+            "1024": 46.48,
+            "2048": 46.7
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_dual_key": {
+          "params": 5332760,
+          "train_time_s": 224.79,
+          "eval_acc_pct": {
+            "128": 35.5,
+            "512": 14.6,
+            "1024": 13.55,
+            "2048": 10.62
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_abelian_so2": {
+          "params": 5261440,
+          "train_time_s": 230.61,
+          "eval_acc_pct": {
+            "128": 72.53,
+            "512": 47.56,
+            "1024": 47.02,
+            "2048": 46.7
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_all": {
+          "params": 5425920,
+          "train_time_s": 251.72,
+          "eval_acc_pct": {
+            "128": 71.36,
+            "512": 46.88,
+            "1024": 46.09,
+            "2048": 45.85
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_dual_fiber": {
+          "params": 5297420,
+          "train_time_s": 236.62,
+          "eval_acc_pct": {
+            "128": 71.8,
+            "512": 47.27,
+            "1024": 46.61,
+            "2048": 46.26
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "ablate_spin4_gauge_rope": {
+          "params": 5297420,
+          "train_time_s": 302.13,
+          "eval_acc_pct": {
+            "128": 71.58,
+            "512": 47.31,
+            "1024": 46.36,
+            "2048": 46.22
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "tt_scaling_acc_pct": {}
+        }
+      }
+    }
+  }
+}
