@@ -47,7 +47,7 @@ _DIRECT_PARQUET_URLS = {
 }
 
 
-def _download_file(url: str, dst: Path) -> Path:
+def _download_file(url: str, dst: Path, max_retries: int = 10) -> Path:
     import requests
 
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -55,31 +55,68 @@ def _download_file(url: str, dst: Path) -> Path:
         print(f"  [Cache] Reusing existing {dst.name} ({dst.stat().st_size / (1024**2):.1f} MB)", flush=True)
         return dst
 
-    headers = {}
+    base_headers = {}
     hf_tok = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
     if hf_tok:
-        headers["Authorization"] = f"Bearer {hf_tok}"
+        base_headers["Authorization"] = f"Bearer {hf_tok}"
 
     tmp = dst.with_suffix(".part")
-    print(f"  [Download] {url} -> {dst.name} ...", flush=True)
     t0 = time.perf_counter()
-    with requests.get(url, headers=headers, stream=True, timeout=60) as r:
-        r.raise_for_status()
-        total = int(r.headers.get("Content-Length", 0))
-        done = 0
-        next_rep = 100 * 1024 * 1024
-        with tmp.open("wb") as f:
-            for chunk in r.iter_content(chunk_size=4 * 1024 * 1024):
-                if not chunk:
-                    continue
-                f.write(chunk)
-                done += len(chunk)
-                if done >= next_rep:
-                    dt = max(time.perf_counter() - t0, 1e-3)
-                    spd = (done / (1024**2)) / dt
-                    pct = f" ({100.0 * done / total:4.1f}%)" if total > 0 else ""
-                    print(f"    downloaded {done / (1024**2):7.1f} MB{pct} | {spd:5.1f} MB/s", flush=True)
-                    next_rep += 100 * 1024 * 1024
+    total = 0
+
+    for attempt in range(1, max_retries + 1):
+        done = tmp.stat().st_size if tmp.exists() else 0
+        headers = dict(base_headers)
+        if done > 0:
+            headers["Range"] = f"bytes={done}-"
+            print(
+                f"  [Resume {attempt}/{max_retries}] {dst.name} from {done / (1024**2):.1f} MB ...",
+                flush=True,
+            )
+        else:
+            print(f"  [Download {attempt}/{max_retries}] {url} -> {dst.name} ...", flush=True)
+
+        try:
+            with requests.get(url, headers=headers, stream=True, timeout=(30, 120)) as r:
+                if r.status_code == 416 and done > 32 * 1024:
+                    break
+                r.raise_for_status()
+                if r.status_code == 206:
+                    cr = r.headers.get("Content-Range", "")
+                    if "/" in cr and cr.rsplit("/", 1)[-1].isdigit():
+                        total = int(cr.rsplit("/", 1)[-1])
+                    else:
+                        total = done + int(r.headers.get("Content-Length", 0))
+                    mode = "ab"
+                else:
+                    done = 0
+                    total = int(r.headers.get("Content-Length", 0))
+                    mode = "wb"
+
+                next_rep = ((done // (100 * 1024 * 1024)) + 1) * 100 * 1024 * 1024
+                with tmp.open(mode) as f:
+                    for chunk in r.iter_content(chunk_size=1024 * 1024):
+                        if not chunk:
+                            continue
+                        f.write(chunk)
+                        done += len(chunk)
+                        if done >= next_rep:
+                            dt = max(time.perf_counter() - t0, 1e-3)
+                            spd = (done / (1024**2)) / dt
+                            pct = f" ({100.0 * done / total:4.1f}%)" if total > 0 else ""
+                            print(f"    downloaded {done / (1024**2):7.1f} MB{pct} | {spd:5.1f} MB/s", flush=True)
+                            next_rep += 100 * 1024 * 1024
+
+            if total > 0 and done < total:
+                raise IOError(f"Incomplete download: {done} < {total} bytes")
+            break
+        except Exception as exc:
+            if attempt >= max_retries:
+                raise
+            wait_s = min(30, 3 * attempt)
+            print(f"  [Warn] Download interrupted ({type(exc).__name__}: {exc}); retrying in {wait_s}s ...", flush=True)
+            time.sleep(wait_s)
+
     tmp.replace(dst)
     dt = max(time.perf_counter() - t0, 1e-3)
     print(f"  [Download OK] {dst.name}: {dst.stat().st_size / (1024**2):.1f} MB in {dt:.1f}s", flush=True)
@@ -450,7 +487,7 @@ def prepare_pretrain_shards(
         arr[-n_val:].tofile(val_bin)
         n_train = n_total - n_val
     else:
-        raw_cache = out / "_raw_parquet"
+        raw_cache = out.parent / "_shared_raw_parquet"
         flush_every = 2_000_000
         if dataset_name == "wikitext103_val":
             target_train = 0
@@ -538,7 +575,6 @@ def prepare_pretrain_shards(
             raise RuntimeError(f"Prepared 0 validation tokens for dataset='{dataset_name}'; aborting without empty shards.")
         train_tmp.replace(train_bin)
         val_tmp.replace(val_bin)
-        shutil.rmtree(raw_cache, ignore_errors=True)
 
     train_sha = _sha256_file(train_bin)
     val_sha = _sha256_file(val_bin)
