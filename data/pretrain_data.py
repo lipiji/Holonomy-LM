@@ -467,7 +467,9 @@ def prepare_pretrain_shards(
         t0 = time.perf_counter()
 
         code_every = 8 if max_tokens >= 300_000_000 else 3
-        with train_bin.open("wb") as f_tr, val_bin.open("wb") as f_va:
+        train_tmp = out / "train.bin.tmp"
+        val_tmp = out / "val.bin.tmp"
+        with train_tmp.open("wb") as f_tr, val_tmp.open("wb") as f_va:
             for split, txt in _iter_disjoint_source_docs(
                 dataset_name, val_ratio=val_ratio, code_every=code_every, cache_dir=raw_cache
             ):
@@ -530,6 +532,12 @@ def prepare_pretrain_shards(
                 n_val += len(va_buf)
                 va_buf.clear()
 
+        if n_val == 0:
+            train_tmp.unlink(missing_ok=True)
+            val_tmp.unlink(missing_ok=True)
+            raise RuntimeError(f"Prepared 0 validation tokens for dataset='{dataset_name}'; aborting without empty shards.")
+        train_tmp.replace(train_bin)
+        val_tmp.replace(val_bin)
         shutil.rmtree(raw_cache, ignore_errors=True)
 
     train_sha = _sha256_file(train_bin)

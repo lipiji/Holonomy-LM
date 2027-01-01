@@ -45,12 +45,18 @@ OUT_ROOT="${OUT_ROOT:-runs/v62_verify}"
 RUN_STAGE0="${RUN_STAGE0:-1}"
 RUN_STAGE1="${RUN_STAGE1:-1}"
 
-# Keep identical global batch = 65,536 tokens/step as V6.1!
-LM_BS="${LM_BS:-$(( 64 / NUM_GPUS ))}"
-if [ "${LM_BS}" -lt 4 ]; then LM_BS=4; fi
-if [ "${LM_BS}" -gt 16 ]; then LM_BS=16; fi
-LM_ACCUM="${LM_ACCUM:-$(( (65536 + NUM_GPUS * LM_BS * 1024 - 1) / (NUM_GPUS * LM_BS * 1024) ))}"
+# Auto-match EXACT V6.1 global token budget per step (detect V6.1 world_size so 4-GPU vs 8-GPU is 100% fair!)
+# V6.1 ran bs=16/gpu x world_size x 1024 tokens/step (e.g. 8 GPUs -> 131,072 tok/step -> 288.4M tokens in 2200 steps!)
+V61_GLOBAL_TOK=65536
+if [ -f "${V61_ROOT}/lm_${LM_PRESET}_ablate_deltanet/base_results.json" ]; then
+    V61_WS=$(python -c "import json; d=json.load(open('${V61_ROOT}/lm_${LM_PRESET}_ablate_deltanet/base_results.json')); print(int(d.get('world_size', 4)))" 2>/dev/null || echo 4)
+    V61_GLOBAL_TOK=$(( V61_WS * 16 * 1024 ))
+fi
+TARGET_GLOBAL_TOK="${TARGET_GLOBAL_TOK:-${V61_GLOBAL_TOK}}"
+LM_BS="${LM_BS:-16}"
+LM_ACCUM="${LM_ACCUM:-$(( (TARGET_GLOBAL_TOK + NUM_GPUS * LM_BS * 1024 - 1) / (NUM_GPUS * LM_BS * 1024) ))}"
 if [ "${LM_ACCUM}" -lt 1 ]; then LM_ACCUM=1; fi
+RUN_STAGE2="${RUN_STAGE2:-1}"
 
 mkdir -p "${OUT_ROOT}/arena_parts"
 
@@ -133,11 +139,13 @@ echo "========================================================================"
 if [ ! -f "${LM_DATA_DIR}/meta.json" ]; then
     python scripts/prepare_data.py --dataset general_code_mix --max-tokens 150000000 --out-dir "${LM_DATA_DIR}"
 fi
-if [ ! -f "${WIKI_DIR}/val.bin" ]; then
-    echo ">>> Preparing official WikiText-103 validation+test BPE shard (~1.4 MB, 2s) -> ${WIKI_DIR} ..."
+if [ ! -s "${WIKI_DIR}/val.bin" ]; then
+    echo ">>> Preparing official WikiText-103 validation+test BPE shard (~1.3 MB, ~10s) -> ${WIKI_DIR} ..."
+    rm -f "${WIKI_DIR}/val.bin" "${WIKI_DIR}/train.bin" "${WIKI_DIR}/meta.json"
     python scripts/prepare_data.py --dataset wikitext103_val --max-tokens 1000000 --out-dir "${WIKI_DIR}"
 fi
 
+if [ "${RUN_STAGE2}" = "1" ]; then
 V62_LM_DIR="${V61_ROOT}/lm_${LM_PRESET}_ablate_spin4_dual_gauge_rope"
 mkdir -p "${V62_LM_DIR}"
 if [ "${NUM_GPUS}" -gt 1 ]; then
@@ -163,6 +171,7 @@ CUDA_VISIBLE_DEVICES="${GPU_LIST[0]}" python scripts/eval_suite.py \
     --eval-lengths 512 1024 2048 4096 \
     --batch-size 4 --bf16 --device cuda \
     --out "${V62_LM_DIR}/eval_disjoint_id.json"
+fi
 
 # Stage 3: Backfill Zero-Shot WikiText-103 across ALL 7 checkpoints (existing 6 V6.1 + new V6.2)!
 echo "========================================================================"

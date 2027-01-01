@@ -13,8 +13,9 @@ OUT_ROOT="${OUT_ROOT:-runs/v61_ablation}"
 LM_PRESET="${LM_PRESET:-small}"
 WIKI_DIR="${WIKI_DIR:-data_cache/wikitext103_bpe}"
 
-if [ ! -f "${WIKI_DIR}/val.bin" ]; then
-    echo ">>> Preparing official WikiText-103 validation+test BPE shard (~1.4 MB, 2s) -> ${WIKI_DIR} ..."
+if [ ! -s "${WIKI_DIR}/val.bin" ]; then
+    echo ">>> Preparing official WikiText-103 validation+test BPE shard (~1.3 MB, ~10s) -> ${WIKI_DIR} ..."
+    rm -f "${WIKI_DIR}/val.bin" "${WIKI_DIR}/train.bin" "${WIKI_DIR}/meta.json"
     python scripts/prepare_data.py --dataset wikitext103_val --max-tokens 1000000 --out-dir "${WIKI_DIR}"
 fi
 

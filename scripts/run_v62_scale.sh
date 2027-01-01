@@ -76,7 +76,8 @@ assert rep['exact_doc_overlap'] == 0, f'Overlap detected: {rep}'
 Path('${OUT_ROOT}/data_audit.json').write_text(json.dumps(rep, indent=2), encoding='utf-8')
 "
 
-if [ ! -f "${WIKI_DIR}/val.bin" ]; then
+if [ ! -s "${WIKI_DIR}/val.bin" ]; then
+    rm -f "${WIKI_DIR}/val.bin" "${WIKI_DIR}/train.bin" "${WIKI_DIR}/meta.json"
     python scripts/prepare_data.py --dataset wikitext103_val --max-tokens 1000000 --out-dir "${WIKI_DIR}"
 fi
 
