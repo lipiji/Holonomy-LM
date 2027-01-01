@@ -46,8 +46,50 @@ _DIRECT_PARQUET_URLS = {
     ],
 }
 
+# Verified Aliyun China CDN mirrors on ModelScope (cdn-lfs-cn-1.modelscope.cn, zero overseas Xet redirects!)
+_MODELSCOPE_PARQUET_URLS = {
+    "fineweb_edu": [
+        "https://modelscope.cn/datasets/AI-ModelScope/fineweb-edu/resolve/master/sample/10BT/000_00000.parquet",
+        "https://modelscope.cn/datasets/AI-ModelScope/fineweb-edu/resolve/master/sample/10BT/001_00000.parquet",
+        "https://modelscope.cn/datasets/AI-ModelScope/fineweb-edu/resolve/master/sample/10BT/002_00000.parquet",
+        "https://modelscope.cn/datasets/AI-ModelScope/fineweb-edu/resolve/master/sample/10BT/003_00000.parquet",
+        "https://modelscope.cn/datasets/AI-ModelScope/fineweb-edu/resolve/master/sample/10BT/004_00000.parquet",
+        "https://modelscope.cn/datasets/AI-ModelScope/fineweb-edu/resolve/master/sample/10BT/005_00000.parquet",
+    ],
+    "wikitext103_val": [
+        "https://modelscope.cn/datasets/Salesforce/wikitext/resolve/master/wikitext-103-raw-v1/validation-00000-of-00001.parquet",
+        "https://modelscope.cn/datasets/Salesforce/wikitext/resolve/master/wikitext-103-raw-v1/test-00000-of-00001.parquet",
+    ],
+    "wikitext103": [
+        "https://modelscope.cn/datasets/Salesforce/wikitext/resolve/master/wikitext-103-raw-v1/train-00000-of-00002.parquet",
+        "https://modelscope.cn/datasets/Salesforce/wikitext/resolve/master/wikitext-103-raw-v1/train-00001-of-00002.parquet",
+    ],
+}
 
-def _download_file(url: str, dst: Path, max_retries: int = 10) -> Path:
+
+def _build_candidate_urls(dataset_name: str, idx: int, rel_path: str) -> list[str]:
+    """Build ordered multi-mirror candidate URLs (prioritizes ModelScope CN CDN when using China mirrors)."""
+    endpoint = os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
+    use_ms_env = os.environ.get("USE_MODELSCOPE_MIRROR", "auto").lower()
+    is_cn_mirror = ("hf-mirror" in endpoint) or ("sufy" in endpoint) or (use_ms_env in ("1", "true", "yes"))
+
+    urls: list[str] = []
+    ms_list = _MODELSCOPE_PARQUET_URLS.get(dataset_name)
+    ms_url = ms_list[idx] if (ms_list and idx < len(ms_list)) else None
+
+    if is_cn_mirror and ms_url and use_ms_env not in ("0", "false", "no"):
+        urls.append(ms_url)
+    urls.append(f"{endpoint}/{rel_path}")
+    for alt_ep in ("https://hf-cdn.sufy.com", "https://hf-mirror.com", "https://huggingface.co"):
+        cand = f"{alt_ep}/{rel_path}"
+        if cand not in urls:
+            urls.append(cand)
+    if ms_url and ms_url not in urls and use_ms_env not in ("0", "false", "no"):
+        urls.append(ms_url)
+    return urls
+
+
+def _download_file(url: str | list[str], dst: Path, max_retries: int = 10) -> Path:
     import requests
 
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -55,29 +97,30 @@ def _download_file(url: str, dst: Path, max_retries: int = 10) -> Path:
         print(f"  [Cache] Reusing existing {dst.name} ({dst.stat().st_size / (1024**2):.1f} MB)", flush=True)
         return dst
 
-    base_headers = {}
+    cand_urls = [url] if isinstance(url, str) else list(url)
     hf_tok = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
-    if hf_tok:
-        base_headers["Authorization"] = f"Bearer {hf_tok}"
 
     tmp = dst.with_suffix(".part")
     t0 = time.perf_counter()
     total = 0
 
     for attempt in range(1, max_retries + 1):
+        cur_url = cand_urls[(attempt - 1) % len(cand_urls)]
         done = tmp.stat().st_size if tmp.exists() else 0
-        headers = dict(base_headers)
+        headers = {}
+        if hf_tok and ("modelscope.cn" not in cur_url):
+            headers["Authorization"] = f"Bearer {hf_tok}"
         if done > 0:
             headers["Range"] = f"bytes={done}-"
             print(
-                f"  [Resume {attempt}/{max_retries}] {dst.name} from {done / (1024**2):.1f} MB ...",
+                f"  [Resume {attempt}/{max_retries}] {dst.name} from {done / (1024**2):.1f} MB via {cur_url} ...",
                 flush=True,
             )
         else:
-            print(f"  [Download {attempt}/{max_retries}] {url} -> {dst.name} ...", flush=True)
+            print(f"  [Download {attempt}/{max_retries}] {cur_url} -> {dst.name} ...", flush=True)
 
         try:
-            with requests.get(url, headers=headers, stream=True, timeout=(30, 120)) as r:
+            with requests.get(cur_url, headers=headers, stream=True, timeout=(25, 90)) as r:
                 if r.status_code == 416 and done > 32 * 1024:
                     break
                 r.raise_for_status()
@@ -113,8 +156,8 @@ def _download_file(url: str, dst: Path, max_retries: int = 10) -> Path:
         except Exception as exc:
             if attempt >= max_retries:
                 raise
-            wait_s = min(30, 3 * attempt)
-            print(f"  [Warn] Download interrupted ({type(exc).__name__}: {exc}); retrying in {wait_s}s ...", flush=True)
+            wait_s = min(20, 2 * attempt)
+            print(f"  [Warn] Mirror interrupted ({type(exc).__name__}: {exc}); switching mirror in {wait_s}s ...", flush=True)
             time.sleep(wait_s)
 
     tmp.replace(dst)
@@ -126,12 +169,11 @@ def _download_file(url: str, dst: Path, max_retries: int = 10) -> Path:
 def _iter_direct_parquet(dataset_name: str, cache_dir: Path) -> Iterator[str]:
     import pyarrow.parquet as pq
 
-    endpoint = os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
     rel_urls = _DIRECT_PARQUET_URLS[dataset_name]
 
     for idx, rel in enumerate(rel_urls):
-        url = f"{endpoint}/{rel}"
-        local_p = _download_file(url, cache_dir / f"{dataset_name}_{idx:03d}.parquet")
+        urls = _build_candidate_urls(dataset_name, idx, rel)
+        local_p = _download_file(urls, cache_dir / f"{dataset_name}_{idx:03d}.parquet")
         pf = pq.ParquetFile(local_p)
         if dataset_name == "fineweb_edu":
             for batch in pf.iter_batches(batch_size=2048, columns=["text"]):
