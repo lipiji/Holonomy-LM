@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sys
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from unittest import SkipTest
 
@@ -20,6 +21,7 @@ if str(ROOT) not in sys.path:
 
 from holonomy_lm.lie_ops import qexp, quaternion_prefix_product, spin4_to_matrix
 from holonomy_lm.triton_gauge_kernel import (
+    capture_v7_scan,
     flash_closed_loop_spin4_scan,
     flash_dual_key_scan,
     flash_holonomy_quat_scan,
@@ -61,6 +63,53 @@ def test_v7_triton_zero_generator():
         torch.testing.assert_close(q, unit)
     (ql.sum() + qr.sum()).backward()
     torch.testing.assert_close(gen.grad, torch.full_like(gen, 2.0))
+
+
+def test_v7_triton_long_adjoint():
+    """Compare both Triton variants with the FP32 reference at the LM sequence length."""
+    if not torch.cuda.is_available():
+        raise SkipTest("CUDA unavailable")
+    rng = torch.Generator(device="cuda").manual_seed(731)
+    shape = (2, 1024, 13)  # exercises masked lanes in the last block as well
+
+    def randn(*suffix):
+        return torch.randn(*shape, *suffix, generator=rng, device="cuda")
+
+    # Moderate nonzero feedback keeps this a numerical parity test, separate
+    # from measurements of runaway amplification on actual training batches.
+    inputs = (randn(6) * 0.15, F.normalize(randn(4), dim=-1),
+              F.normalize(randn(4), dim=-1), randn() * 0.1)
+    if not is_triton_prefix_enabled(inputs[0]):
+        raise SkipTest("Triton unavailable or disabled")
+    weights = tuple(randn(4) / shape[1] ** 0.5 for _ in range(4))
+
+    def run(force_pytorch, capture):
+        args = tuple(x.clone().requires_grad_() for x in inputs)
+        events = {}
+        with capture_v7_scan(events.__setitem__) if capture else nullcontext():
+            outputs = flash_closed_loop_spin4_scan(*args, force_pytorch=force_pytorch)
+        if not force_pytorch:
+            _require_triton_result(outputs[0])
+        grads = torch.autograd.grad(outputs, args, weights)
+        trace = events["backward"]["adjoint"] if capture else None
+        return (*outputs, *grads), trace
+
+    ref, ref_trace = run(True, True)
+    bare, _ = run(False, False)
+    observed, trace = run(False, True)
+    for got, original, expected in zip(observed, bare, ref):
+        torch.testing.assert_close(got, original, atol=1e-5, rtol=1e-5)
+        torch.testing.assert_close(got, expected, atol=2e-4, rtol=1e-3)
+        torch.testing.assert_close(original, expected, atol=2e-4, rtol=1e-3)
+    torch.testing.assert_close(trace, ref_trace, atol=2e-4, rtol=1e-3)
+
+    # A bad incoming gradient should first affect the carry of this transition,
+    # then propagate to earlier tokens in the same batch and block only.
+    weights[3][1, 765, -1, 2] = float("nan")
+    _, bad_trace = run(False, True)
+    expected_bad = torch.zeros_like(trace, dtype=torch.bool)
+    expected_bad[1, :766, -1] = True
+    assert torch.equal(~torch.isfinite(bad_trace), expected_bad)
 
 
 def main() -> None:
@@ -228,6 +277,8 @@ def main() -> None:
 
     # Verify V7-Continuous Fused Triton Closed-Loop Spin(4) Scan (Forward + Exact Reverse-Adjoint Backward!)
     test_v7_triton_zero_generator()
+    test_v7_triton_long_adjoint()
+    print("[PASS] Triton V7 T=1024 outputs, gradients and adjoint trace vs PyTorch")
     cl_worst = 0.0
     for use_init in (False, True):
         B_c, T_c, N_c = 3, 47, 13
@@ -338,4 +389,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--v7-long-only"]:
+        test_v7_triton_long_adjoint()
+        print("[PASS] V7-C T=1024 forward, exact reverse sweep and carry trace")
+    else:
+        main()

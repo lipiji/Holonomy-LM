@@ -18,6 +18,7 @@ import json
 import math
 import sys
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import torch
@@ -159,6 +160,9 @@ def main() -> None:
     p.add_argument("--batch-size", type=int, default=8, help="Per-GPU micro batch size")
     p.add_argument("--grad-accum", type=int, default=4)
     p.add_argument("--steps", type=int, default=5000)
+    p.add_argument("--stop-at-step", type=int, help="Absolute cutoff; --steps still controls the LR schedule")
+    p.add_argument("--diag-v7-every", type=int, default=0, help="Check every update, report geometry every N steps")
+    p.add_argument("--diag-replay", type=Path, help="Replay one saved V7 failure directory with the original ranks")
     p.add_argument("--eval-every", type=int, default=500)
     p.add_argument("--lr", type=float, default=5e-4)
     p.add_argument("--weight-decay", type=float, default=0.1)
@@ -177,7 +181,25 @@ def main() -> None:
     if min(args.steps, args.eval_every, args.grad_accum, args.batch_size) < 1:
         p.error("steps, eval-every, grad-accum and batch-size must be positive")
 
+    if args.stop_at_step is not None and not 1 <= args.stop_at_step <= args.steps:
+        p.error("stop-at-step must be within the original schedule")
+    if args.diag_v7_every < 0 or (args.diag_replay and (not args.diag_v7_every or args.resume)):
+        p.error("replay requires positive --diag-v7-every and no --resume")
+    if args.diag_v7_every:
+        if args.arch not in ("v7_closed_c", "v7_closed_c_g0") or args.compile or args.grad_checkpoint:
+            p.error("V7 diagnostics require eager closed C/C0 without checkpoint recomputation")
+        if args.diag_replay:
+            args.resume = str(args.diag_replay / "pre_step.pt")
+        if Path(args.out_dir).exists() and any(Path(args.out_dir).iterdir()):
+            p.error("V7 diagnostics require an empty output directory")
     ctx = init_distributed(args.device)
+    try:
+        _train(args, ctx)
+    finally:
+        cleanup_distributed(ctx)
+
+
+def _train(args, ctx):
     seed_everything(args.seed, ctx.rank)
     out_dir = Path(args.out_dir)
     if ctx.is_master:
@@ -185,6 +207,8 @@ def main() -> None:
 
     # Resolve or auto-prepare data directory (rank 0 prepares, others wait at barrier)
     data_dir = Path(args.data_dir) if args.data_dir else (ROOT / "data_cache" / args.dataset)
+    if args.diag_v7_every and not (data_dir / "meta.json").exists():
+        raise FileNotFoundError(f"Diagnostics require existing training shards at {data_dir}")
     if ctx.is_master and not (data_dir / "meta.json").exists():
         tok = HolonomyTokenizer(byte_level=args.byte_level, hf_tokenizer=args.hf_tokenizer)
         print(f"[Rank 0] Shards not found in {data_dir}; preparing dataset='{args.dataset}' ({tok.name})...")
@@ -208,6 +232,12 @@ def main() -> None:
     start_step, prior_seconds, history = 0, 0.0, []
     if args.resume:
         ckpt = torch.load(args.resume, map_location="cpu", weights_only=False)
+        if args.diag_replay:
+            keys = ("arch", "preset", "seq_len", "batch_size", "grad_accum", "steps", "seed", "lr", "bf16",
+                    "weight_decay", "wilson_weight", "ponder_weight", "think_steps")
+            if (ckpt["world_size"] != ctx.world_size or ckpt["config"] != model.cfg.to_dict()
+                    or any(getattr(args, k) != ckpt["args"][k] for k in keys)):
+                raise ValueError("Replay requires matching training arguments and world size")
         if args.run_id and (ckpt.get("run_id") != args.run_id or ckpt.get("world_size") != ctx.world_size
                             or ckpt.get("target_steps") != args.steps or "optimizer" not in ckpt):
             raise ValueError("Incompatible V7 training checkpoint")
@@ -242,8 +272,8 @@ def main() -> None:
         if "optimizer" in ckpt:
             opt.load_state_dict(ckpt["optimizer"])
             sched.load_state_dict(ckpt["scheduler"])
-            history = ckpt["history"]
-            prior_seconds = ckpt["train_time_s"]
+            history = ckpt.get("history", [])
+            prior_seconds = ckpt.get("train_time_s", 0.0)
         del ckpt
     amp_enabled = args.bf16 and ctx.device.type == "cuda"
     amp_dtype = torch.bfloat16 if amp_enabled else torch.float32
@@ -266,31 +296,52 @@ def main() -> None:
         )
 
     data_iter = training_batches(train_loader, start_step * args.grad_accum)
+    end_step = start_step + 1 if args.diag_replay else (args.stop_at_step or args.steps)
+    diag = None
+    if args.diag_v7_every:
+        from holonomy_lm.v7_diagnostics import V7Diagnostics
+        if end_step <= start_step or end_step > args.steps:
+            raise ValueError("No diagnostic steps left to run")
+        diag = V7Diagnostics(args, ctx, model, opt, sched, start_step, end_step, eff_tokens_per_step)
     t0 = time.perf_counter()
     model.train()
 
-    for step in range(start_step + 1, args.steps + 1):
+    for step in range(start_step + 1, end_step + 1):
         opt.zero_grad(set_to_none=True)
+        if diag:
+            diag.begin(step, data_iter)
         ce_accum = 0.0
         w_accum = 0.0
 
         for micro in range(args.grad_accum):
-            x, y = next(data_iter)
+            x, y = diag.batches[micro] if diag else next(data_iter)
 
             x = x.to(ctx.device, non_blocking=True)
             y = y.to(ctx.device, non_blocking=True)
             sync_ctx = model.no_sync() if (ctx.distributed and micro < args.grad_accum - 1) else torch.enable_grad()
             with sync_ctx:
-                with torch.amp.autocast(device_type=ctx.device.type, dtype=amp_dtype, enabled=amp_enabled):
+                with (diag.capture(micro) if diag else nullcontext()), torch.amp.autocast(
+                    device_type=ctx.device.type, dtype=amp_dtype, enabled=amp_enabled
+                ):
                     out = model(x, labels=y, wilson_weight=args.wilson_weight, ponder_weight=args.ponder_weight)
                     loss = out["loss"] / args.grad_accum
+                if diag:
+                    diag.forward(loss, out)
                 loss.backward()
+                if diag:
+                    diag.backward()
             ce_accum += out["ce_loss"].item() / args.grad_accum
             w_accum += out["wilson_loss"].item() / args.grad_accum
 
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        if diag:
+            diag.before_clip()
+        norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        if diag:
+            diag.after_clip(norm)
         opt.step()
         sched.step()
+        if diag:
+            diag.finish(ce_accum)
 
         if step in (1, args.steps) or step % max(1, min(100, args.eval_every)) == 0:
             g_ce = all_reduce_mean(ce_accum, ctx)
@@ -314,7 +365,9 @@ def main() -> None:
                     "tok_s": round(tok_s, 1),
                 })
 
-        if step % args.eval_every == 0 or step == args.steps:
+        # Diagnostic runs publish their own evidence, never suite checkpoints
+        # or rank-zero-only validation jobs while the other ranks are waiting.
+        if not diag and (step % args.eval_every == 0 or step == args.steps):
             barrier(ctx)
             train_seconds = prior_seconds + time.perf_counter() - t0
             if ctx.is_master:
@@ -365,8 +418,6 @@ def main() -> None:
             model.train()
             barrier(ctx)
             t0 = time.perf_counter() - (train_seconds - prior_seconds)
-
-    cleanup_distributed(ctx)
 
 
 if __name__ == "__main__":

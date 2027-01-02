@@ -20,6 +20,10 @@ Key V3 Systems Breakthroughs over V2:
 from __future__ import annotations
 
 import os
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 import torch
 
 _HAS_TRITON = False
@@ -3637,6 +3641,31 @@ def _qexp_bwd_f32_stable(
     return sinc * dqx + c_rad * vx, sinc * dqy + c_rad * vy, sinc * dqz + c_rad * vz
 
 
+_ScanObserver = Callable[[str, dict[str, torch.Tensor]], None]
+_v7_observer: ContextVar[_ScanObserver | None] = ContextVar("v7_scan_observer", default=None)
+
+
+@contextmanager
+def capture_v7_scan(callback: _ScanObserver) -> Iterator[None]:
+    """Observe scans started in this scope, including their subsequent backward.
+
+    The callback receives detached FP32 views, which must be treated as read-only.
+    The backward event includes the incoming output gradients and a (B,T,N)
+    trace of the largest absolute carry component across the L/R quaternions.
+    Index t is the carry sent to the previous frame by transition t, so the
+    first failure in reverse sweep order has the largest nonfinite t.
+    """
+    token = _v7_observer.set(callback)
+    try:
+        yield
+    finally:
+        _v7_observer.reset(token)
+
+
+def _observe_v7(callback: _ScanObserver, event: str, **tensors: torch.Tensor) -> None:
+    callback(event, {key: value.detach() for key, value in tensors.items()})
+
+
 class _ClosedLoopSpin4TorchFn(torch.autograd.Function):
     """Exact analytical PyTorch reference matching `_triton_closed_loop_spin4_{fwd,bwd}_kernel` bit-for-bit."""
 
@@ -3737,6 +3766,10 @@ class _ClosedLoopSpin4TorchFn(torch.autograd.Function):
 
         ctx.save_for_backward(gf, uf, pf, gfb, cLi, cRi, CL_out, CR_out)
         ctx.has_init = has_init
+        ctx.observer = _v7_observer.get()
+        if ctx.observer is not None:
+            _observe_v7(ctx.observer, "forward", gen=gf, u_hat=uf, p_hat=pf, gamma_fb=gfb,
+                        qL=qL_out, qR=qR_out, CL=CL_out, CR=CR_out)
         return qL_out, qR_out, CL_out, CR_out
 
     @staticmethod
@@ -3754,6 +3787,7 @@ class _ClosedLoopSpin4TorchFn(torch.autograd.Function):
         du = gf.new_empty(B, T, N, 4)
         dp = gf.new_empty(B, T, N, 4)
         dgfb = gf.new_empty(B, T, N)
+        adjoint = gf.new_empty(B, T, N) if ctx.observer is not None else None
 
         if has_init:
             nLi = cLi.norm(dim=-1).clamp_min(1e-8)
@@ -3904,6 +3938,9 @@ class _ClosedLoopSpin4TorchFn(torch.autograd.Function):
 
             gLw, gLx, gLy, gLz = ngLw, ngLx, ngLy, ngLz
             gRw, gRx, gRy, gRz = ngRw, ngRx, ngRy, ngRz
+            if adjoint is not None:
+                carry = torch.stack((gLw, gLx, gLy, gLz, gRw, gRx, gRy, gRz), dim=-1)
+                adjoint[:, t] = carry.abs().amax(dim=-1)
 
         if has_init:
             dot_iL = gLw * iLw + gLx * iLx + gLy * iLy + gLz * iLz
@@ -3929,6 +3966,9 @@ class _ClosedLoopSpin4TorchFn(torch.autograd.Function):
         else:
             dcLi = dcRi = None
 
+        if ctx.observer is not None:
+            _observe_v7(ctx.observer, "backward", adjoint=adjoint, dCL=dCLf, dCR=dCRf,
+                        dqL=dqLf, dqR=dqRf, dgen=dgen, dgamma_fb=dgfb)
         return dgen, du, dp, dgfb, dcLi, dcRi
 
 
@@ -4111,10 +4151,12 @@ if _HAS_TRITON:
         dgfb_ptr,   # (B, T, N)    f32 out
         dcLi_ptr,   # (B, N, 4)    f32 out
         dcRi_ptr,   # (B, N, 4)    f32 out
+        adjoint_ptr,  # (B, T, N) f32 out, diagnostics only
         T,
         N: tl.constexpr,
         BLOCK_N: tl.constexpr,
         HAS_INIT: tl.constexpr,
+        CAPTURE: tl.constexpr,
     ):
         """V7-Continuous Single-Launch Exact Reverse-Adjoint Backward Kernel (Zero Intermediate HBM!)."""
         pid_b = tl.program_id(0)
@@ -4368,6 +4410,14 @@ if _HAS_TRITON:
             gRy = ngRy
             gRz = ngRz
 
+            if CAPTURE:
+                # Default tl.maximum can discard a NaN in just one component.
+                has_nan = ((gLw != gLw) | (gLx != gLx) | (gLy != gLy) | (gLz != gLz)
+                           | (gRw != gRw) | (gRx != gRx) | (gRy != gRy) | (gRz != gRz))
+                peak_l = tl.maximum(tl.maximum(tl.abs(gLw), tl.abs(gLx)), tl.maximum(tl.abs(gLy), tl.abs(gLz)))
+                peak_r = tl.maximum(tl.maximum(tl.abs(gRw), tl.abs(gRx)), tl.maximum(tl.abs(gRy), tl.abs(gRz)))
+                tl.store(adjoint_ptr + o1, tl.where(has_nan, float("nan"), tl.maximum(peak_l, peak_r)), mask=m_n)
+
         if HAS_INIT:
             bi4 = pid_b * st4 + n_offs * 4
             dot_iL = gLw * iLw + gLx * iLx + gLy * iLy + gLz * iLz
@@ -4422,6 +4472,10 @@ if _HAS_TRITON:
                 CL, CR,
             )
             ctx.meta = (B, T, N, block_n, has_init)
+            ctx.observer = _v7_observer.get()
+            if ctx.observer is not None:
+                _observe_v7(ctx.observer, "forward", gen=gf, u_hat=uf, p_hat=pf, gamma_fb=gfb,
+                            qL=qL, qR=qR, CL=CL, CR=CR)
             return qL, qR, CL, CR
 
         @staticmethod
@@ -4440,6 +4494,8 @@ if _HAS_TRITON:
             dgfb = torch.empty_like(gfb)
             dcLi = torch.empty(B, N, 4, device=gf.device, dtype=torch.float32) if has_init else du
             dcRi = torch.empty(B, N, 4, device=gf.device, dtype=torch.float32) if has_init else dp
+            capture = ctx.observer is not None
+            adjoint = torch.empty_like(gfb) if capture else dgfb  # unused pointer when CAPTURE=False
 
             grid = (B, (N + block_n - 1) // block_n)
             with torch.cuda.device(gf.device):
@@ -4448,9 +4504,12 @@ if _HAS_TRITON:
                     cLi if has_init else uf,
                     cRi if has_init else pf,
                     CL, CR, dqLf, dqRf, dCLf, dCRf,
-                    dgen, du, dp, dgfb, dcLi, dcRi,
-                    T, N=N, BLOCK_N=block_n, HAS_INIT=has_init,
+                    dgen, du, dp, dgfb, dcLi, dcRi, adjoint,
+                    T, N=N, BLOCK_N=block_n, HAS_INIT=has_init, CAPTURE=capture,
                 )
+            if capture:
+                _observe_v7(ctx.observer, "backward", adjoint=adjoint, dCL=dCLf, dCR=dCRf,
+                            dqL=dqLf, dqR=dqRf, dgen=dgen, dgamma_fb=dgfb)
             return dgen, du, dp, dgfb, (dcLi if has_init else None), (dcRi if has_init else None)
 
 

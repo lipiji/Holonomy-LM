@@ -22,7 +22,8 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from holonomy_lm.models import build_model, get_preset_config
+from holonomy_lm.lie_ops import pool_so4_geometry
+from holonomy_lm.models import V7_ARCHS, build_model, get_preset_config
 
 
 class VarExecTask:
@@ -795,6 +796,8 @@ def _causal_metrics(model, batch) -> dict[str, float | int | None]:
         stats["counter_cond_target_em_pct"] = em(opposite, ycf)
         same_flips = int((correct & _exact_hits(same, ycf)).sum().item())
         opp_flips = int((correct & _exact_hits(opposite, ycf)).sum().item())
+        stats["same_cond_flip_count"] = same_flips
+        stats["counter_cond_flip_count"] = opp_flips
         stats["same_cond_flip_em_pct"] = round(100.0 * same_flips / eligible, 2) if eligible else None
         stats["counter_cond_flip_em_pct"] = round(100.0 * opp_flips / eligible, 2) if eligible else None
         stats["flip_gap_pp"] = round(100.0 * (opp_flips - same_flips) / eligible, 2) if eligible else None
@@ -819,6 +822,41 @@ def _save_summary(out_path: Path, summary: dict) -> None:
         tmp_path.unlink(missing_ok=True)
 
 
+def _feedback_seed(seed):
+    # Change the low 32 bits used by the CPU generator even for a 64-bit seed.
+    return (seed ^ 0x9E3779B9) & 0xFFFFFFFF
+
+
+def _arena_model(arch, preset, vocab_size, seed, align_v7_init):
+    """Use the seeded A baseline for shared parameters, even in a C-only run."""
+    if not align_v7_init:
+        return build_model(arch, preset=preset, vocab_size=vocab_size)
+    with torch.random.fork_rng(devices=[]):
+        torch.random.default_generator.manual_seed(seed)
+        reference = build_model("v7_open_a", preset=preset, vocab_size=vocab_size)
+        if arch == "v7_open_a":
+            return reference
+        # An independent stream prevents the extra B/C/C0 projections from
+        # reusing A's subsequent FFN draws. Preserve the intentional C0 bias.
+        torch.random.default_generator.manual_seed(_feedback_seed(seed))
+        model = build_model(arch, preset=preset, vocab_size=vocab_size)
+    missing, unexpected = model.load_state_dict(reference.state_dict(), strict=False)
+    if unexpected or not missing or any(".mixer.cl_" not in k for k in missing):
+        raise ValueError(f"Unexpected V7 parameter mismatch: {missing=}, {unexpected=}")
+    return model
+
+
+def _train_schedule(train_lengths, steps, seed):
+    """One length per batch, balanced across shuffled blocks without padding."""
+    rng = random.Random(seed + 60000)
+    block = list(train_lengths)
+    schedule = []
+    while len(schedule) < steps:
+        rng.shuffle(block)
+        schedule.extend(block)
+    return schedule[:steps]
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="5-Way State-Tracking & OOD Extrapolation Arena")
     p.add_argument("--task", type=str, default="all", choices=["all", *TASKS.keys()])
@@ -833,8 +871,18 @@ def main() -> None:
     p.add_argument("--bf16", action="store_true")
     p.add_argument("--device", type=str, default="auto", choices=["auto", "cuda", "cpu"])
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--course", choices=["1", "2", "4", "mix"],
+                   help="Independent short training run on cond_a5 or dyn_alias_quad (mix = 1..4)")
+    p.add_argument("--align-v7-init", action="store_true",
+                   help="Match all shared V7 tensors to the same-seed A initialization")
     p.add_argument("--out", type=str, default="runs/arena_results.json")
     args = p.parse_args()
+    if min(args.steps, args.batch_size, args.eval_batches) < 1:
+        p.error("steps, batch-size and eval-batches must be positive")
+    if args.course and args.task not in ("cond_a5", "dyn_alias_quad"):
+        p.error("--course requires --task cond_a5 or --task dyn_alias_quad")
+    if args.align_v7_init and not set(args.archs).issubset(V7_ARCHS):
+        p.error("--align-v7-init requires V7 architectures")
 
     device = torch.device("cuda" if (args.device == "auto" and torch.cuda.is_available()) or args.device == "cuda" else "cpu")
     amp_enabled = args.bf16 and device.type == "cuda"
@@ -842,14 +890,24 @@ def main() -> None:
     task_list = list(TASKS.keys()) if args.task == "all" else [args.task]
     summary = {k: v for k, v in vars(args).items() if k != "out"}
     summary.update(device=str(device), tasks={})
+    if args.align_v7_init:
+        summary["feedback_seed"] = _feedback_seed(args.seed)
 
     for tname in task_list:
         task = TASKS[tname]()
         train_len, eval_lengths = task.default_lengths()
+        if args.course:
+            train_len = "mix" if args.course == "mix" else int(args.course)
+            eval_lengths = [1, 2, 4, 8, 16]
+        train_lengths = [1, 2, 3, 4] if train_len == "mix" else [train_len]
+        schedule = _train_schedule(train_lengths, args.steps, args.seed)
+        # Probe every in-distribution evaluation length plus shared L=4/8 anchors.
+        causal_lengths = {*train_lengths, 4, 8} if args.course else {train_len, eval_lengths[min(1, len(eval_lengths) - 1)]}
         terminal_only = tname in TERMINAL_QUERY_TASKS
         v62_d_ff = get_preset_config("holonomy_v62", args.preset, vocab_size=task.vocab_size).d_ff
         print(f"\n{'='*80}\nARENA: {tname} | train_L={train_len} -> eval_L={eval_lengths}\n{'='*80}")
         t_res = {"train_len": train_len, "eval_lengths": eval_lengths, "archs": {}}
+        t_res["train_steps_by_length"] = {L: schedule.count(L) for L in train_lengths}
         t_res["end_metric"] = "terminal_queries_em" if terminal_only else "last_label_accuracy"
         if tname == "dyn_alias_quad":
             t_res["quadruplet_filter"] = "final_branch_xor_distinct_states"
@@ -857,7 +915,7 @@ def main() -> None:
         for arch in args.archs:
             torch.manual_seed(args.seed)
             rng = random.Random(args.seed)
-            model = build_model(arch, preset=args.preset, vocab_size=task.vocab_size).to(device)
+            model = _arena_model(arch, args.preset, task.vocab_size, args.seed, args.align_v7_init).to(device)
             decay_p, no_decay_p = [], []
             for pname, pval in model.named_parameters():
                 if not pval.requires_grad:
@@ -893,8 +951,8 @@ def main() -> None:
             print(f"\n>>> [{arch}] params={model.num_parameters():,}")
             t0 = _sync_time(device)
             model.train()
-            for st in range(1, args.steps + 1):
-                inp, tgt = task.sample_batch(args.batch_size, train_len, rng, device)
+            for st, batch_len in enumerate(schedule, start=1):
+                inp, tgt = task.sample_batch(args.batch_size, batch_len, rng, device)
                 with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
                     eff_wilson = args.wilson_weight if inp.shape[1] >= 24 else 0.0
                     out = model(inp, wilson_weight=eff_wilson)
@@ -907,7 +965,7 @@ def main() -> None:
                         loss = loss + args.ponder_weight * out["ponder_loss"]
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=bool(args.course))
                 opt.step()
                 sched.step()
                 if st in (1, args.steps // 2, args.steps):
@@ -924,25 +982,25 @@ def main() -> None:
             order_swap_em = {}
             quadruplet_em = {}
             causal_interventions = {}
-            v7_geom_report = {}
+            geom_by_length = {}
+            need_v7_aux = getattr(model.cfg, "closed_loop_mode", "none") == "closed_loop_c"
 
             with torch.no_grad():
                 for L in eval_lengths:
                     erng = random.Random(args.seed + 10000 + L)
                     counts = torch.zeros(6, device=device, dtype=torch.long)
-                    for b_idx in range(args.eval_batches):
+                    batch_geometry = []
+                    for _ in range(args.eval_batches):
                         inp, tgt = task.sample_batch(args.batch_size, L, erng, device)
-                        need_v7_aux = (
-                            b_idx == 0
-                            and L == train_len
-                            and getattr(model.cfg, "closed_loop_mode", "none") == "closed_loop_c"
-                        )
                         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
                             out_e = model(inp, return_aux=need_v7_aux)
                             logits = out_e["logits"]
-                        if need_v7_aux and "v7_geom_stats" in out_e:
-                            v7_geom_report = out_e["v7_geom_stats"]
+                        if need_v7_aux:
+                            batch_geometry.append(out_e["v7_geom_stats"])
                         counts += _batch_counts(logits.argmax(-1), tgt, terminal_only)
+                        del out_e
+                    if batch_geometry:
+                        geom_by_length[L] = pool_so4_geometry(batch_geometry)
 
                     corr, tot, end_corr, end_tot, tail_corr, tail_tot = counts.tolist()
                     eval_accs[L] = round(100.0 * corr / max(tot, 1), 2)
@@ -962,7 +1020,10 @@ def main() -> None:
                         both_ok = _exact_hits(pa, ya) & _exact_hits(pb, yb)
                         order_swap_em[L] = round(100.0 * both_ok.sum().item() / len(both_ok), 2)
 
-                    if tname == "dyn_alias_quad":
+                    if tname == "dyn_alias_quad" and L < 2:
+                        # A final conditional alone has no preceding alias binding.
+                        quadruplet_em[L] = None
+                    elif tname == "dyn_alias_quad":
                         qrng = random.Random(args.seed + 40000 + L)
                         q_batches = task.sample_quadruplet_batches(min(64, args.batch_size), L, qrng, device)
                         all_ok = torch.ones(q_batches[0][0].shape[0], dtype=torch.bool, device=device)
@@ -972,12 +1033,13 @@ def main() -> None:
                             all_ok &= _exact_hits(qp, qt)
                         quadruplet_em[L] = round(100.0 * all_ok.sum().item() / len(all_ok), 2)
 
-                    if tname == "cond_a5" and L in (train_len, eval_lengths[min(1, len(eval_lengths) - 1)]):
+                    if tname == "cond_a5" and L in causal_lengths:
                         crng = random.Random(args.seed + 50000 + L)
                         batch = task.sample_causal_swap_benchmark(min(128, args.batch_size * 2), L, crng, device)
                         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
                             causal_interventions[str(L)] = _causal_metrics(model, batch)
 
+            v7_geom_report = pool_so4_geometry(list(geom_by_length.values()))
             print("    [OOD EVAL] " + " | ".join(f"L={L}: {eval_accs[L]:5.1f}%" for L in eval_lengths))
             if tail_q4_accs:
                 print("    [TAIL  Q4] " + " | ".join(f"L={L}: {pct:5.1f}%" for L, pct in tail_q4_accs.items()))
@@ -986,7 +1048,10 @@ def main() -> None:
             if order_swap_em:
                 print("    [SWAP  EM] " + " | ".join(f"L={L}: {order_swap_em[L]:5.1f}%" for L in eval_lengths))
             if quadruplet_em:
-                print("    [QUAD  EM] " + " | ".join(f"L={L}: {quadruplet_em[L]:5.1f}%" for L in eval_lengths))
+                print("    [QUAD  EM] " + " | ".join(
+                    f"L={L}: {pct:5.1f}%" if pct is not None else f"L={L}: N/A"
+                    for L, pct in quadruplet_em.items()
+                ))
             if causal_interventions:
                 for lk, cv in causal_interventions.items():
                     print(f"    [CAUSAL SO(4) L={lk}] " + " | ".join(
@@ -1004,7 +1069,7 @@ def main() -> None:
             tt_scaling = {}
             if model.eq_block is not None:
                 # Evaluate Zero-CoT Test-Time Compute Scaling K = 1, 2, 3, 4, 6, 8 at train_len & max OOD length!
-                probe_lens = [train_len] if train_len == eval_lengths[-1] else [train_len, eval_lengths[-1]]
+                probe_lens = list(dict.fromkeys([max(train_lengths), eval_lengths[-1]]))
                 for pL in probe_lens:
                     tt_l = {}
                     for K_test in (1, 2, 3, 4, 6, 8):
@@ -1038,6 +1103,7 @@ def main() -> None:
                 "order_swap_em_pct": order_swap_em,
                 "quadruplet_em_pct": quadruplet_em,
                 "causal_interventions": causal_interventions,
+                "v7_geom_by_length": geom_by_length,
                 "v7_geom_stats": v7_geom_report,
                 "tt_scaling_acc_pct": tt_scaling,
             }

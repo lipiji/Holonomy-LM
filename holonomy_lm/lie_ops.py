@@ -285,6 +285,112 @@ def so4_project_compatible(vL: torch.Tensor, vR: torch.Tensor, u_hat: torch.Tens
     return vL_p, vR_p
 
 
+def _feedback_read(
+    w: torch.Tensor,
+    p: torch.Tensor,
+    gamma: torch.Tensor,
+    intervention: dict | None,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Return the read vector, applied gamma and recipient derivative coefficient."""
+    if not intervention:
+        return w, gamma, gamma
+    mode = intervention.get("mode", "none")
+    mask = intervention.get("token_mask")
+    hit = torch.ones_like(gamma, dtype=torch.bool) if mask is None else mask.unsqueeze(-1)
+    if mode == "zero_gamma":
+        gamma = gamma.masked_fill(hit, 0)
+    elif mode in ("identity_frame", "swap_frame"):
+        # An external read still changes the angle, but its derivative w.r.t.
+        # the recipient's frame vanishes. Keep the actual step rotation.
+        external = p if mode == "identity_frame" else spin4_act(
+            intervention["donor_CL_prev"].to(p), intervention["donor_CR_prev"].to(p), p
+        )
+        return torch.where(hit.unsqueeze(-1), external, w), gamma, gamma.masked_fill(hit, 0)
+    return w, gamma, gamma
+
+
+def _local_stretch(
+    gen: torch.Tensor, u: torch.Tensor, w: torch.Tensor, local_gamma: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Rank-one tangent data for every token. Works for singular and reversed maps too."""
+    # b.x = u^T X w, where x=(xL,xR) encodes X in spin(4). These coordinates
+    # rescale the whole tangent metric by one common constant. For unit probes
+    # ||b|| = sqrt(2(1-z²)); computing it directly is stable even near |z|=1.
+    wc = qconj(w)
+    b = torch.cat((qmul(u, wc)[..., 1:], -qmul(wc, u)[..., 1:]), dim=-1)
+    kappa = local_gamma.abs() * gen.norm(dim=-1) * b.norm(dim=-1)
+    J = 1 + local_gamma * (gen * b).sum(-1)
+    sigma = (0.5 * ((4 * J + kappa.square()).clamp_min(0).sqrt() + kappa)).clamp_min(1)
+    return b, kappa, J, sigma
+
+
+@torch.no_grad()
+def v7_stretch_metrics(
+    gen: torch.Tensor, u_hat: torch.Tensor, p_hat: torch.Tensor, gamma_fb: torch.Tensor,
+    qL: torch.Tensor, qR: torch.Tensor, CL: torch.Tensor, CR: torch.Tensor,
+    *, intervention: dict | None = None,
+) -> dict[str, torch.Tensor]:
+    """Read-only frame diagnostics along an actual identity-initialized V7 scan.
+
+    Inputs and inclusive scan outputs have shape (B,T,N,d), except gamma_fb
+    (B,T,N). Returns FP64 per-step (B,T,N) metrics and per-trajectory (B,N)
+    ftle = log ||D_T ... D_1||_2 / T and gap = mean(log sigma_max) - ftle.
+    This differentiates only the frame dynamics at fixed token inputs. Supply
+    the matching intervention if qL/qR/CL/CR came from an intervened scan.
+    """
+    if gen.ndim != 4 or not gen.shape[1] or gen.shape[-1] != 6:
+        raise ValueError("gen must have shape (B,T,N,6) with T > 0")
+    B, T, N, _ = gen.shape
+    if gamma_fb.shape != (B, T, N) or any(
+        t.shape != (B, T, N, 4) for t in (u_hat, p_hat, qL, qR, CL, CR)
+    ):
+        raise ValueError("expected gamma_fb (B,T,N) and probes/rotations (B,T,N,4)")
+
+    gen, u, p = gen.double(), u_hat.double(), p_hat.double()
+    identity = gen.new_zeros(B, 1, N, 4)
+    identity[..., 0] = 1
+    prev_L = torch.cat((identity, F.normalize(CL[:, :-1].double(), dim=-1)), dim=1)
+    prev_R = torch.cat((identity, F.normalize(CR[:, :-1].double(), dim=-1)), dim=1)
+    w, gamma, local_gamma = _feedback_read(
+        spin4_act(prev_L, prev_R, p), p, gamma_fb.double(), intervention,
+    )
+    b, kappa, J, sigma = _local_stretch(gen, u, w, local_gamma)
+    log_sigma = sigma.log()
+
+    # X = dC C^T evolves by D = Ad_R + gamma gen b^T. Ad_R fixes gen,
+    # hence drops out of the local singular values, but NOT the product.
+    # Time-major storage gives a contiguous batch of 6x6 matrices per step.
+    a = (local_gamma.unsqueeze(-1) * gen).transpose(0, 1).contiguous()
+    steps = a.unsqueeze(-1) * b.transpose(0, 1).unsqueeze(-2)
+    for start, q in ((0, qL), (3, qR)):
+        q = F.normalize(q.double(), dim=-1)
+        adj = spin4_to_matrix(q, q)[..., 1:, 1:]
+        steps[..., start:start+3, start:start+3] += adj.transpose(0, 1)
+
+    # One scale for all six columns preserves their relative sizes and
+    # correlations. A single-vector power iteration can miss the top direction.
+    eye = torch.eye(6, device=gen.device, dtype=gen.dtype)
+    product = eye.expand(B * N, 6, 6)
+    log_scale = gen.new_zeros(B * N)
+    for step in steps.flatten(1, 2).unbind(0):
+        product = torch.bmm(step, product)
+        scale = torch.linalg.vector_norm(product, dim=(-1, -2))
+        log_scale += scale.log()
+        product = product / scale.clamp_min(torch.finfo(gen.dtype).tiny)[..., None, None]
+    # Never feed NaNs to the SVD solver. Keep the offending trajectory visible
+    # to the caller's non-finite guard without losing the rest of the batch.
+    valid = torch.isfinite(product).all(dim=(-1, -2))
+    safe = torch.where(valid[..., None, None], product, eye)
+    ftle = (log_scale + torch.linalg.svdvals(safe)[..., 0].log()) / T
+    ftle = ftle.masked_fill(~valid, float("nan")).view(B, N)
+    return {
+        "gamma_abs": gamma.abs(),
+        "A_norm": gen[..., :3].norm(dim=-1) + gen[..., 3:].norm(dim=-1),
+        "kappa": kappa, "J": J, "sigma_max": sigma, "log_sigma_max": log_sigma,
+        "ftle": ftle, "gap": log_sigma.mean(dim=1) - ftle,
+    }
+
+
 @torch.no_grad()
 def so4_geometric_compatibility_stats(
     vL: torch.Tensor,
@@ -307,6 +413,7 @@ def so4_geometric_compatibility_stats(
       - diffeo_cons_frac  : frac( |gamma| * ||A||_2 < 1 )          (conservative sufficient condition)
       - goldilocks_frac   : frac( |gamma| * ||A||_2 >= 1  AND  |gamma| * ||A^T u_hat||_2 < 1 )
       - jacobian_mean/std : tangent volume multiplier J = 1 + gamma * u_hat^T A C_{t-1} p_hat
+      - kappa, sigma_max, log_sigma_max : local rank-one norm and stretch diagnostics
     """
     vLf, vRf = vL.float(), vR.float()
     uf, pf = u_hat.float(), p_hat.float()
@@ -330,29 +437,12 @@ def so4_geometric_compatibility_stats(
     c_ratio = ((ATu_norm / A_op) * active).sum() / n_active.clamp_min(1)
     c_rand = ((ATu_rand_norm / A_op) * active).sum() / n_active.clamp_min(1)
 
-    # Read-port swaps keep the recipient's own state intact. The effective
-    # gamma controls the applied angle, but a fixed donor/identity read is
-    # independent of this recipient's C and has zero feedback derivative.
-    w = spin4_act(CL_prev.float(), CR_prev.float(), pf)
-    local_gamma = gfb
-    if intervention is not None:
-        mode = intervention.get("mode", "none")
-        mask = intervention.get("token_mask")
-        hit = torch.ones_like(gfb, dtype=torch.bool) if mask is None else mask.unsqueeze(-1)
-        if mode == "zero_gamma":
-            gfb = gfb.masked_fill(hit, 0)
-            local_gamma = gfb
-        elif mode in ("identity_frame", "swap_frame"):
-            external = pf if mode == "identity_frame" else spin4_act(
-                intervention["donor_CL_prev"].float(), intervention["donor_CR_prev"].float(), pf
-            )
-            w = torch.where(hit.unsqueeze(-1), external, w)
-            local_gamma = gfb.masked_fill(hit, 0)
-
-    # J = 1 + gamma * u^T A (C_{t-1} p) = 1 - gamma * (A u)^T (C_{t-1} p)
+    w, gfb, local_gamma = _feedback_read(
+        spin4_act(CL_prev.float(), CR_prev.float(), pf), pf, gfb, intervention,
+    )
     z = (uf * w).sum(dim=-1)
-    uACp = -(Au * w).sum(dim=-1)
-    J = 1.0 + local_gamma * uACp
+    _, kappa, J, sigma = _local_stretch(torch.cat((vLf, vRf), dim=-1), uf, w, local_gamma)
+    log_sigma = sigma.log()
 
     exact_lhs = local_gamma.abs() * ATu_norm
     cons_lhs = local_gamma.abs() * A_op
@@ -374,6 +464,12 @@ def so4_geometric_compatibility_stats(
         "jacobian_mean": J.mean(),
         "jacobian_std": J.std(unbiased=False),
         "jacobian_min": J.min(),
+        "kappa_mean": kappa.mean(),
+        "kappa_max": kappa.max(),
+        "sigma_max_mean": sigma.mean(),
+        "sigma_max_max": sigma.max(),
+        "log_sigma_max_mean": log_sigma.mean(),
+        "log_sigma_max_max": log_sigma.max(),
         "gamma_abs_mean": gfb.abs().mean(),
         "gamma_abs_max": gfb.abs().max(),
         "z_mean": z.mean(),
