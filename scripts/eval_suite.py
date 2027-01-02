@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from data.pretrain_data import MemmapLMDataset
+from data.pretrain_data import LMEvalStats, MemmapLMDataset
 from data.sft_data import SFTDataset, load_sft_records, make_sft_collator
 from data.tokenizer import HolonomyTokenizer
 from holonomy_lm.models import ALL_ARCHS, HolonomyLM, ModelConfig, build_model
@@ -56,28 +56,39 @@ def run_base_eval(args, device: torch.device) -> dict:
     amp_enabled = args.bf16 and device.type == "cuda"
     amp_dtype = torch.bfloat16 if amp_enabled else torch.float32
     val_bin = Path(args.data_dir) / "val.bin"
+    meta_path = val_bin.with_name("meta.json")
+    if meta_path.is_file() and ckpt.get("tokenizer_meta"):
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        saved = ckpt["tokenizer_meta"]
+        for key in ("tokenizer", "vocab_size", "byte_level", "hf_tokenizer"):
+            field = "name" if key == "tokenizer" else key
+            if key in meta and field in saved and meta[key] != saved[field]:
+                raise ValueError(f"Checkpoint and validation data disagree on {key}: {saved[field]} vs {meta[key]}")
 
     ppls = {}
+    eval_counts = {}
     think_means, think_hi, think_lo = [], [], []
     for L in args.eval_lengths:
         ds = MemmapLMDataset(val_bin, seq_len=L, stride=L)
+        stats = LMEvalStats()
+        eval_counts[L] = stats.counts()
         if len(ds) < 1:
             continue
         loader = DataLoader(ds, batch_size=min(args.batch_size, len(ds)), shuffle=False)
-        losses = []
         for idx, (x, y) in enumerate(loader):
             if idx >= args.eval_batches:
                 break
             x, y = x.to(device), y.to(device)
             with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
                 out = model(x, labels=y, wilson_weight=0.0, ponder_weight=0.0)
-            losses.append(out["ce_loss"].item())
+            stats.add(out["ce_loss"].item(), y)
             ts = out["think_stats"]
             think_means.append(ts["think_depth_mean"])
             think_hi.append(ts["think_depth_high_curv"])
             think_lo.append(ts["think_depth_low_curv"])
-        if losses:
-            ppls[L] = round(math.exp(min(sum(losses) / len(losses), 20.0)), 3)
+        if stats.targets:
+            ppls[L] = stats.perplexity()
+            eval_counts[L] = stats.counts()
 
     # Cross-Scale Wilson Curvature Anomaly Test: coherent validation text vs locally shuffled text
     curv_report = {}
@@ -110,15 +121,15 @@ def run_base_eval(args, device: torch.device) -> dict:
             tt_loader = DataLoader(ds_tt, batch_size=min(args.batch_size, len(ds_tt)), shuffle=False)
             tt_batches = [(x.to(device), y.to(device)) for idx, (x, y) in enumerate(tt_loader) if idx < args.eval_batches]
             for K_test in (1, 2, 3, 4, 6, 8):
-                k_losses, k_steps = [], []
+                k_stats, k_steps = LMEvalStats(), []
                 for bx, by in tt_batches:
                     with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
                         o_k = model(bx, labels=by, wilson_weight=0.0, ponder_weight=0.0, think_steps_override=K_test)
-                    k_losses.append(o_k["ce_loss"].item())
+                    k_stats.add(o_k["ce_loss"].item(), by)
                     k_steps.append(o_k["think_stats"]["think_depth_mean"])
-                if k_losses:
+                if k_stats.targets:
                     tt_scaling[str(K_test)] = {
-                        "ppl": round(math.exp(min(sum(k_losses) / len(k_losses), 20.0)), 3),
+                        "ppl": k_stats.perplexity(),
                         "avg_steps": round(sum(k_steps) / len(k_steps), 3),
                     }
 
@@ -140,6 +151,9 @@ def run_base_eval(args, device: torch.device) -> dict:
         "arch": model.cfg.arch,
         "params": model.num_parameters(),
         "ckpt": args.ckpt,
+        "checkpoint_step": ckpt.get("step"),
+        "eval_counts": eval_counts,
+        "eval_batch_limit": args.eval_batches,
         "ood_ppls": ppls,
         "avg_think_steps_used": round(avg_m, 3),
         "think_depth_high_curv": round(avg_hi, 3),
@@ -321,7 +335,7 @@ def main() -> None:
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
+    out_path.write_text(json.dumps(res, indent=2, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     print(f"\nSaved evaluation report to {out_path.resolve()}")
 
 

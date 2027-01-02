@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import torch
 import torch.nn.functional as F
 
@@ -292,6 +294,8 @@ def so4_geometric_compatibility_stats(
     CL_prev: torch.Tensor,
     CR_prev: torch.Tensor,
     gamma_fb: torch.Tensor,
+    *,
+    intervention: dict | None = None,
 ) -> dict[str, float]:
     """Compute exact V7-Continuous geometric compatibility, diffeomorphism & Jacobian diagnostics.
 
@@ -314,42 +318,93 @@ def so4_geometric_compatibility_stats(
     Au = so4_gen_act(vLf, vRf, uf)
     ATu_norm = Au.norm(dim=-1)
 
-    # Matched isotropic random-probe baseline on the exact same generators A
-    u_rand = F.normalize(torch.randn_like(uf), dim=-1, eps=1e-8)
+    # Repeatable, paired random directions. Diagnostics must not advance the
+    # caller's training or sampling RNG on CPU or CUDA.
+    rng = torch.Generator(device=uf.device).manual_seed(0)
+    probe = torch.randn(uf.shape, dtype=uf.dtype, device=uf.device, generator=rng)
+    u_rand = F.normalize(probe, dim=-1, eps=1e-8)
     ATu_rand_norm = so4_gen_act(vLf, vRf, u_rand).norm(dim=-1)
 
     active = A_op > 1e-5
-    if active.any():
-        c_ratio = float((ATu_norm[active] / A_op[active]).mean().item())
-        c_rand = float((ATu_rand_norm[active] / A_op[active]).mean().item())
-    else:
-        c_ratio = 0.0
-        c_rand = 0.0
+    n_active = active.sum()
+    c_ratio = ((ATu_norm / A_op) * active).sum() / n_active.clamp_min(1)
+    c_rand = ((ATu_rand_norm / A_op) * active).sum() / n_active.clamp_min(1)
 
-    # Exact tangent volume multiplier J = 1 + gamma * u^T A (C_{t-1} p) = 1 - gamma * (A u)^T (C_{t-1} p)
+    # Read-port swaps keep the recipient's own state intact. The effective
+    # gamma controls the applied angle, but a fixed donor/identity read is
+    # independent of this recipient's C and has zero feedback derivative.
     w = spin4_act(CL_prev.float(), CR_prev.float(), pf)
-    uACp = -(Au * w).sum(dim=-1)
-    J = 1.0 + gfb * uACp
+    local_gamma = gfb
+    if intervention is not None:
+        mode = intervention.get("mode", "none")
+        mask = intervention.get("token_mask")
+        hit = torch.ones_like(gfb, dtype=torch.bool) if mask is None else mask.unsqueeze(-1)
+        if mode == "zero_gamma":
+            gfb = gfb.masked_fill(hit, 0)
+            local_gamma = gfb
+        elif mode in ("identity_frame", "swap_frame"):
+            external = pf if mode == "identity_frame" else spin4_act(
+                intervention["donor_CL_prev"].float(), intervention["donor_CR_prev"].float(), pf
+            )
+            w = torch.where(hit.unsqueeze(-1), external, w)
+            local_gamma = gfb.masked_fill(hit, 0)
 
-    exact_lhs = gfb.abs() * ATu_norm
-    cons_lhs = gfb.abs() * A_op
+    # J = 1 + gamma * u^T A (C_{t-1} p) = 1 - gamma * (A u)^T (C_{t-1} p)
+    z = (uf * w).sum(dim=-1)
+    uACp = -(Au * w).sum(dim=-1)
+    J = 1.0 + local_gamma * uACp
+
+    exact_lhs = local_gamma.abs() * ATu_norm
+    cons_lhs = local_gamma.abs() * A_op
     exact_ok = exact_lhs < 1.0
     cons_ok = cons_lhs < 1.0
     goldilocks = (~cons_ok) & exact_ok
 
-    return {
-        "compat_ratio": round(c_ratio, 5),
-        "compat_ratio_rand": round(c_rand, 5),
-        "compat_alignment": round(c_rand - c_ratio, 5),
-        "diffeo_exact_lhs_mean": round(float(exact_lhs.mean().item()), 5),
-        "diffeo_cons_lhs_mean": round(float(cons_lhs.mean().item()), 5),
-        "diffeo_exact_frac": round(float(exact_ok.float().mean().item()), 5),
-        "diffeo_cons_frac": round(float(cons_ok.float().mean().item()), 5),
-        "goldilocks_frac": round(float(goldilocks.float().mean().item()), 5),
-        "jacobian_mean": round(float(J.mean().item()), 5),
-        "jacobian_std": round(float(J.std(unbiased=False).item()), 5),
-        "jacobian_min": round(float(J.min().item()), 5),
-        "gamma_abs_mean": round(float(gfb.abs().mean().item()), 5),
-        "gamma_abs_max": round(float(gfb.abs().max().item()), 5),
-        "z_std": round(float((uf * w).sum(dim=-1).std(unbiased=False).item()), 5),
+    # One device transfer for all scalars. Keep full precision for pooling.
+    stats = {
+        "active_count": n_active.float(),
+        "compat_ratio": c_ratio,
+        "compat_ratio_rand": c_rand,
+        "compat_alignment": c_rand - c_ratio,
+        "diffeo_exact_lhs_mean": exact_lhs.mean(),
+        "diffeo_cons_lhs_mean": cons_lhs.mean(),
+        "diffeo_exact_frac": exact_ok.float().mean(),
+        "diffeo_cons_frac": cons_ok.float().mean(),
+        "goldilocks_frac": goldilocks.float().mean(),
+        "jacobian_mean": J.mean(),
+        "jacobian_std": J.std(unbiased=False),
+        "jacobian_min": J.min(),
+        "gamma_abs_mean": gfb.abs().mean(),
+        "gamma_abs_max": gfb.abs().max(),
+        "z_mean": z.mean(),
+        "z_std": z.std(unbiased=False),
     }
+    result = dict(zip(stats, torch.stack(list(stats.values())).tolist()))
+    result["sample_count"] = J.numel()
+    return result
+
+
+def pool_so4_geometry(layers: list[dict[str, float]]) -> dict[str, float]:
+    """Pool generator samples, including between-layer variance and global extrema."""
+    if not layers:
+        return {}
+    pooled = {}
+    for key in layers[0]:
+        if key.endswith("_count"):
+            pooled[key] = sum(row[key] for row in layers)
+        elif key.endswith("_min"):
+            pooled[key] = min(row[key] for row in layers)
+        elif key.endswith("_max"):
+            pooled[key] = max(row[key] for row in layers)
+        elif not key.endswith("_std"):
+            weight = "active_count" if key.startswith("compat_") else "sample_count"
+            total = sum(row[weight] for row in layers)
+            pooled[key] = sum(row[key] * row[weight] for row in layers) / max(total, 1)
+    for name in ("jacobian", "z"):
+        mean, std = name + "_mean", name + "_std"
+        variance = sum(
+            row["sample_count"] * (row[std] ** 2 + (row[mean] - pooled[mean]) ** 2)
+            for row in layers
+        ) / pooled["sample_count"]
+        pooled[std] = math.sqrt(variance)
+    return pooled

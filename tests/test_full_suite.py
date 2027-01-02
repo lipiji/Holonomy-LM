@@ -962,7 +962,7 @@ def test_v62_dual_fiber_swa_and_quat_prefix_adjoint() -> None:
 
 
 def test_real_ddp_allreduce() -> None:
-    for arch in ("holonomy_v62", "holonomy_v62_core", "holonomy_v6"):
+    for arch in ("v7_closed_c", "holonomy_v62", "holonomy_v62_core", "holonomy_v6"):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]

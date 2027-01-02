@@ -391,6 +391,7 @@ class NonAbelianGaugeMixer(nn.Module):
         return_aux: bool = False,
         valid_mask: torch.Tensor | None = None,
         cl_intervention: dict | None = None,
+        compact_cache: bool = True,
     ) -> tuple[torch.Tensor, tuple, dict]:
         Batch, T, D = x.shape
         m, dk, r, dv = self.n_heads, self.d_k, self.n_blocks, self.d_v
@@ -487,11 +488,6 @@ class NonAbelianGaugeMixer(nn.Module):
                             donor_CR_prev=cl_intervention.get("donor_CR_prev"),
                             token_mask=cl_intervention.get("token_mask"),
                         )
-                        if return_aux:
-                            cl_prev_frames = (CL_prev.detach(), CR_prev.detach())
-                            v7_geom_stats = so4_geometric_compatibility_stats(
-                                gen[..., :3], gen[..., 3:], u_hat, p_hat, CL_prev, CR_prev, gamma_fb
-                            )
                     else:
                         qL, qR, CL_cum, CR_cum = flash_closed_loop_spin4_scan(
                             gen, u_hat, p_hat, gamma_fb, CL_init=CL_init, CR_init=CR_init
@@ -508,12 +504,18 @@ class NonAbelianGaugeMixer(nn.Module):
                                 cR0[..., 0] = 1.0
                             CL_prev = torch.cat([cL0, CL_cum[:, :-1]], dim=1) if T > 1 else cL0
                             CR_prev = torch.cat([cR0, CR_cum[:, :-1]], dim=1) if T > 1 else cR0
-                            cl_prev_frames = (CL_prev.detach(), CR_prev.detach())
-                            v7_geom_stats = so4_geometric_compatibility_stats(
-                                gen[..., :3], gen[..., 3:], u_hat, p_hat, CL_prev, CR_prev, gamma_fb
-                            )
+                    if return_aux:
+                        # Donors expose their own history, even when the read port was patched.
+                        cl_prev_frames = (CL_prev.detach(), CR_prev.detach())
+                        v7_geom_stats = so4_geometric_compatibility_stats(
+                            gen[..., :3], gen[..., 3:], u_hat, p_hat, CL_prev, CR_prev, gamma_fb,
+                            intervention=cl_intervention,
+                        )
                     CL_last = CL_cum[:, -1].detach()
                     CR_last = CR_cum[:, -1].detach()
+                    if compact_cache and T > 1:
+                        # detach() still aliases the full prefill. Even B=1 needs a copy.
+                        CL_last, CR_last = CL_last.clone(), CR_last.clone()
                 else:
                     qL = qexp(gen[..., :3])  # (B, T, m_hol * r, 4)
                     qR = qexp(gen[..., 3:])
@@ -617,6 +619,8 @@ class NonAbelianGaugeMixer(nn.Module):
             y_hol = y[:, :, self.m_stat :, :] * fw[:, :, 1:2].unsqueeze(-1)
             y = torch.cat([y_stat, y_hol], dim=2)
         out = self.out_proj(y.reshape(Batch, T, m * dv))
+        if compact_cache and T > 1:
+            new_conv_state = new_conv_state.clone()
         if CL_last is not None and CR_last is not None:
             return out, (new_conv_state, H_final, CL_last, CR_last), aux
         return out, (new_conv_state, H_final), aux
@@ -1679,6 +1683,7 @@ class CausalAttentionMixer(nn.Module):
         cache: tuple | None = None,
         gauge_frame_step: tuple[torch.Tensor, torch.Tensor] | None = None,
         gauge_frame_cum: tuple[torch.Tensor, torch.Tensor] | None = None,
+        compact_cache: bool = True,
     ) -> tuple[torch.Tensor, tuple]:
         B, T, D = x.shape
         q, k, v = self.qkv(x).view(B, T, 3, self.n_heads, self.d_head).unbind(dim=2)
@@ -1704,6 +1709,8 @@ class CausalAttentionMixer(nn.Module):
                 Q_L, Q_R = flash_quaternion_prefix_product_pair(qL_step, qR_step, Q_init_L, Q_init_R)
                 Q_last_L = Q_L[:, -1].detach()
                 Q_last_R = Q_R[:, -1].detach()
+                if compact_cache and T > 1:
+                    Q_last_L, Q_last_R = Q_last_L.clone(), Q_last_R.clone()
 
             d_rope = self.d_head - self.gauge_rot_dim
             if self.h_flat > 0:
@@ -1748,6 +1755,8 @@ class CausalAttentionMixer(nn.Module):
         if self.window_size is not None and k_all.shape[2] > self.window_size:
             k_keep = k_all[:, :, -self.window_size:]
             v_keep = v_all[:, :, -self.window_size:]
+            if compact_cache and T > 1:
+                k_keep, v_keep = k_keep.clone(), v_keep.clone()
         else:
             k_keep = k_all
             v_keep = v_all

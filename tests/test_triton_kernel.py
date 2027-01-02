@@ -9,6 +9,7 @@ from __future__ import annotations
 import sys
 import time
 from pathlib import Path
+from unittest import SkipTest
 
 import torch
 import torch.nn.functional as F
@@ -26,17 +27,51 @@ from holonomy_lm.triton_gauge_kernel import (
     flash_quaternion_prefix_product,
     flash_quaternion_prefix_product_pair,
     is_triton_enabled,
+    is_triton_prefix_enabled,
 )
+
+
+def _require_triton_result(tensor: torch.Tensor) -> None:
+    """Catch silent fallback before comparing two copies of the same reference."""
+    backend = type(tensor.grad_fn).__name__
+    if not backend.startswith("_Triton"):
+        raise RuntimeError(f"Expected a Triton scan, got {backend}")
+
+
+def test_v7_backend_guard_rejects_pytorch():
+    import pytest
+
+    gen = torch.zeros(1, 2, 1, 6, requires_grad=True)
+    unit = gen.new_tensor([1.0, 0.0, 0.0, 0.0]).expand(1, 2, 1, 4)
+    ql, *_ = flash_closed_loop_spin4_scan(gen, unit, unit, torch.ones(1, 2, 1), force_pytorch=True)
+    with pytest.raises(RuntimeError, match="Expected a Triton scan"):
+        _require_triton_result(ql)
+
+
+def test_v7_triton_zero_generator():
+    if not torch.cuda.is_available():
+        raise SkipTest("CUDA unavailable")
+    gen = torch.zeros(1, 2, 3, 6, device="cuda", requires_grad=True)
+    if not is_triton_prefix_enabled(gen):
+        raise SkipTest("Triton unavailable or disabled")
+    unit = gen.new_tensor([1.0, 0.0, 0.0, 0.0]).expand(1, 2, 3, 4)
+    ql, qr, cl, cr = flash_closed_loop_spin4_scan(gen, unit, unit, gen.new_ones(1, 2, 3))
+    _require_triton_result(ql)
+    for q in (ql, qr, cl, cr):
+        torch.testing.assert_close(q, unit)
+    (ql.sum() + qr.sum()).backward()
+    torch.testing.assert_close(gen.grad, torch.full_like(gen, 2.0))
 
 
 def main() -> None:
     if not torch.cuda.is_available():
-        print("[SKIP] No CUDA GPU detected locally — Triton V5 kernel will auto-verify on GPU server.")
+        print("[SKIP] No CUDA GPU detected. Triton kernels were not tested.")
         return
 
     dev = torch.device("cuda:0")
-    if not is_triton_enabled(torch.empty(1, device=dev), dk=16):
-        print("[SKIP] Triton not installed or HOLONOMY_NO_TRITON=1; using exact PyTorch factored engine.")
+    probe = torch.empty(1, 2, 1, 16, device=dev)
+    if not is_triton_enabled(probe, dk=16) or not is_triton_prefix_enabled(probe):
+        print("[SKIP] Triton unavailable or disabled by HOLONOMY_NO_TRITON / HOLONOMY_DISABLE_TRITON.")
         return
 
     torch.manual_seed(0)
@@ -73,6 +108,7 @@ def main() -> None:
         Y1, Hf1, Hp1 = flash_holonomy_quat_scan(
             q1, k1, v1, a1, b1, g1, qL1, qR1, H_init=H01, chunk_size=C, force_pytorch=False
         )
+        _require_triton_result(Y1)
         wY, wHf, wHp = torch.randn_like(Y1), torch.randn_like(Hf1), torch.randn_like(Hp1)
         ((Y1 * wY).sum() + (Hf1 * wHf).sum() + (Hp1 * wHp).sum()).backward()
 
@@ -118,6 +154,7 @@ def main() -> None:
     H0 = torch.randn(B, m, dk, dv, device=dev) * 0.25
     q1, ke1, kw1, v1, a1, b1, g1, H01 = [t.clone().requires_grad_(True) for t in (q0, ke0, kw0, v0, a0, b0, g0, H0)]
     Y1, Hf1, Hp1 = flash_dual_key_scan(q1, ke1, kw1, v1, a1, b1, g1, H_init=H01, chunk_size=C, force_pytorch=False)
+    _require_triton_result(Y1)
     wY, wHf, wHp = torch.randn_like(Y1), torch.randn_like(Hf1), torch.randn_like(Hp1)
     ((Y1 * wY).sum() + (Hf1 * wHf).sum() + (Hp1 * wHp).sum()).backward()
     q2, ke2, kw2, v2, a2, b2, g2, H02 = [t.clone().requires_grad_(True) for t in (q0, ke0, kw0, v0, a0, b0, g0, H0)]
@@ -144,6 +181,7 @@ def main() -> None:
         qp_tr = qp0.clone().requires_grad_(True)
         qip_tr = qip0.clone().requires_grad_(True) if use_init else None
         Qp_tr = flash_quaternion_prefix_product(qp_tr, qip_tr, force_pytorch=False)
+        _require_triton_result(Qp_tr)
         (Qp_tr * wQp).sum().backward()
 
         qp_ref = qp0.clone().requires_grad_(True)
@@ -189,6 +227,7 @@ def main() -> None:
     )
 
     # Verify V7-Continuous Fused Triton Closed-Loop Spin(4) Scan (Forward + Exact Reverse-Adjoint Backward!)
+    test_v7_triton_zero_generator()
     cl_worst = 0.0
     for use_init in (False, True):
         B_c, T_c, N_c = 3, 47, 13
@@ -208,6 +247,7 @@ def main() -> None:
         cLi1 = cLi0.clone().requires_grad_(True) if use_init else None
         cRi1 = cRi0.clone().requires_grad_(True) if use_init else None
         qL1, qR1, CL1, CR1 = flash_closed_loop_spin4_scan(gen1, u1, p1, gfb1, cLi1, cRi1, force_pytorch=False)
+        _require_triton_result(qL1)
         ((qL1 * wqL).sum() + (qR1 * wqR).sum() + (CL1 * wCL).sum() + (CR1 * wCR).sum()).backward()
 
         gen2 = gen0.clone().requires_grad_(True)
@@ -219,18 +259,19 @@ def main() -> None:
         qL2, qR2, CL2, CR2 = flash_closed_loop_spin4_scan(gen2, u2, p2, gfb2, cLi2, cRi2, force_pytorch=True)
         ((qL2 * wqL).sum() + (qR2 * wqR).sum() + (CL2 * wCL).sum() + (CR2 * wCR).sum()).backward()
 
-        err_c = max(
+        errors = [
             (qL1 - qL2).abs().max().item(), (qR1 - qR2).abs().max().item(),
             (CL1 - CL2).abs().max().item(), (CR1 - CR2).abs().max().item(),
             (gen1.grad - gen2.grad).abs().max().item(),
             (u1.grad - u2.grad).abs().max().item(),
             (p1.grad - p2.grad).abs().max().item(),
             (gfb1.grad - gfb2.grad).abs().max().item(),
-        )
+        ]
         if use_init:
-            err_c = max(err_c, (cLi1.grad - cLi2.grad).abs().max().item(), (cRi1.grad - cRi2.grad).abs().max().item())
-        cl_worst = max(cl_worst, err_c)
-        assert err_c < 1e-3, f"Triton V7 Closed-Loop mismatch (use_init={use_init}): {err_c}"
+            errors.extend([(cLi1.grad - cLi2.grad).abs().max().item(), (cRi1.grad - cRi2.grad).abs().max().item()])
+        # max() can silently discard a NaN that is not the first element.
+        assert all(e < 1e-3 for e in errors), f"Triton V7 Closed-Loop mismatch (use_init={use_init}): {errors}"
+        cl_worst = max(cl_worst, *errors)
     print(f"[PASS] Triton V7 Closed-Loop Spin(4) Scan (fwd+bwd, odd N=13, init=F/T) exact vs PyTorch: worst_err={cl_worst:.2e}")
 
     gen_b = (torch.randn(16, 1024, 24, 6, device=dev) * 0.3).requires_grad_(True)

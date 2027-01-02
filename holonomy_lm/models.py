@@ -48,6 +48,7 @@ from .gauge_layers import (
     SwiGLUFFN,
     VariationalGaugeCoreBlock,
 )
+from .lie_ops import pool_so4_geometry
 
 V7_ARCHS = (
     "v7_open_a",
@@ -118,7 +119,7 @@ class ModelConfig:
     gauge_rank: int = 0                         # >0 in V6: low-rank Lie-algebra connection factorization (reclaims FFN!)
     # V7-Continuous Closed-Loop State-Dependent Holonomy (default 'none' for 100% V3-V6.2 strict=True compat!)
     closed_loop_mode: str = "none"              # 'none' (Arch A) | 'frame_free_b' (Arch B) | 'closed_loop_c' (Arch C)
-    closed_loop_gamma_init: float = 0.05        # Initial bias of gamma_t (0.0 => exact V6.2 equivalence at init!)
+    closed_loop_gamma_init: float = 0.05        # 0.0 recovers the shared-weight, width-matched open-loop model.
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -225,8 +226,9 @@ def get_preset_config(
                 use_gauge_rope=True, dual_fiber_swa=True, hybrid_attn_every=4, hybrid_window_size=512, **d,
             )
         if a in ("v7_open_a", "v7_framefree_b", "v7_closed_c", "v7_closed_c_g0"):
-            # V7-Continuous Golden A / B / C Protocol (Strict Continuous Superset of V6.2!):
-            #   - v7_open_a      : Arch A (Open-loop V6.2 baseline, gamma == 0)
+            # V7-Continuous A/B/C uses the same FFN width in each arm. Stock
+            # holonomy_v62 may select a different width through parameter matching.
+            #   - v7_open_a      : Arch A (width-matched open-loop baseline)
             #   - v7_framefree_b : Arch B (Param-matched frame-free negative control z_t = u^T p)
             #   - v7_closed_c    : Arch C (True closed-loop z_t = u^T C_{t-1} p, gamma_0 = 0.05)
             #   - v7_closed_c_g0 : Arch C0 (True closed-loop with exact gamma_0 = 0.0 init ablation)
@@ -440,6 +442,7 @@ class _UnifiedLayer(nn.Module):
         gauge_frame_cum: tuple[torch.Tensor, torch.Tensor] | None = None,
         valid_mask: torch.Tensor | None = None,
         cl_intervention: dict | None = None,
+        compact_cache: bool = False,
     ):
         if self.layer_type == "attn":
             m_out, new_cache = self.mixer(
@@ -447,6 +450,7 @@ class _UnifiedLayer(nn.Module):
                 cache=cache,
                 gauge_frame_step=gauge_frame_step,
                 gauge_frame_cum=gauge_frame_cum,
+                compact_cache=compact_cache,
             )
             aux = {
                 "wilson_loss": x.new_tensor(0.0, dtype=torch.float32),
@@ -460,6 +464,7 @@ class _UnifiedLayer(nn.Module):
                 return_aux=return_aux,
                 valid_mask=valid_mask,
                 cl_intervention=cl_intervention,
+                compact_cache=compact_cache,
             )
         x = x + m_out
         x = x + self.ffn(self.norm2(x))
@@ -683,7 +688,12 @@ class HolonomyLM(nn.Module):
         think_steps_override: int | None = None,
         pad_token_id: int | None = None,
         cl_intervention: dict | None = None,
+        use_cache: bool = False,
     ) -> dict:
+        # return_aux retains the original API. Inference can request just the
+        # compact cache, without capturing a frame trace or running probes.
+        want_cache = use_cache or return_aux or caches is not None
+        use_checkpoint = self.cfg.use_checkpoint and not want_cache
         valid_mask = (input_ids != pad_token_id) if pad_token_id is not None else None
         x = self.tok_emb(input_ids)
         new_caches = []
@@ -730,7 +740,7 @@ class HolonomyLM(nn.Module):
                     "cache": layer_cache,
                     "return_aux": return_aux,
                     "n_steps_override": think_steps_override,
-                    "use_checkpoint": self.cfg.use_checkpoint,
+                    "use_checkpoint": use_checkpoint,
                     "valid_mask": valid_mask,
                 }
                 if is_v6_core:
@@ -780,7 +790,7 @@ class HolonomyLM(nn.Module):
                     cache=layer_cache,
                     return_aux=return_aux,
                     n_steps_override=think_steps_override,
-                    use_checkpoint=self.cfg.use_checkpoint,
+                    use_checkpoint=use_checkpoint,
                 )
                 new_caches.append(nc)
                 ponder_loss = eq_stats["ponder_loss"]
@@ -802,7 +812,7 @@ class HolonomyLM(nn.Module):
                         mera_stratum_maps[stratum].append(km)
                 continue
 
-            if self.cfg.use_checkpoint and self.training and layer_cache is None and not return_aux and cl_intervention is None:
+            if use_checkpoint and self.training and cl_intervention is None:
                 next_is_attn = bool(
                     self.cfg.use_gauge_rope
                     and (idx + 1 < len(self.layers))
@@ -876,6 +886,7 @@ class HolonomyLM(nn.Module):
                     gauge_frame_cum=gf_cum,
                     valid_mask=valid_mask,
                     cl_intervention=layer_interv,
+                    compact_cache=want_cache,
                 )
                 new_caches.append(nc)
                 if lyr.layer_type == "gauge":
@@ -961,17 +972,13 @@ class HolonomyLM(nn.Module):
             "think_stats": think_stats,
             "mean_rot_gate": sum(rot_gates) / max(len(rot_gates), 1) if rot_gates else 0.0,
         }
-        if caches is not None or return_aux:
+        if want_cache:
             out["caches"] = new_caches
         if cl_prev_frames_by_layer:
             out["cl_prev_frames"] = cl_prev_frames_by_layer
         if v7_geom_stats_by_layer:
             out["v7_geom_stats_by_layer"] = v7_geom_stats_by_layer
-            keys = list(next(iter(v7_geom_stats_by_layer.values())).keys())
-            out["v7_geom_stats"] = {
-                k: round(sum(d[k] for d in v7_geom_stats_by_layer.values()) / len(v7_geom_stats_by_layer), 5)
-                for k in keys
-            }
+            out["v7_geom_stats"] = pool_so4_geometry(list(v7_geom_stats_by_layer.values()))
 
         def _align_and_mean(maps: list[torch.Tensor]) -> torch.Tensor:
             max_c = max(m.shape[1] for m in maps)
@@ -1021,8 +1028,13 @@ class HolonomyLM(nn.Module):
     @torch.no_grad()
     def diagnose_v7_geometry(self, input_ids: torch.Tensor) -> dict:
         """Measure V7-Continuous geometric compatibility (||A^T u||_2 / ||A||_2), diffeo margin, & Jacobian."""
-        self.eval()
-        out = self.forward(input_ids, return_aux=True)
+        states = [(module, module.training) for module in self.modules()]
+        try:
+            self.eval()
+            out = self.forward(input_ids, return_aux=True)
+        finally:
+            for module, training in states:
+                module.training = training
         return {
             "mean": out.get("v7_geom_stats", {}),
             "by_layer": out.get("v7_geom_stats_by_layer", {}),
@@ -1054,9 +1066,10 @@ class HolonomyLM(nn.Module):
         repetition_penalty: float = 1.0,
     ) -> torch.Tensor:
         self.eval()
-        out = self.forward(prompt_ids, return_aux=True, think_steps_override=think_steps_override)
+        out = self.forward(prompt_ids, use_cache=True, think_steps_override=think_steps_override)
         caches = out["caches"]
         next_logits = out["logits"][:, -1, :]
+        del out
         generated = [prompt_ids]
         recent_tokens = prompt_ids.clone()
 

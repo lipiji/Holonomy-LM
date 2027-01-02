@@ -1665,14 +1665,20 @@ if _HAS_TRITON:
             return dq_out, dk_out, dv_out, da_out, db_out, dg_out, dR_out, dH0_out, None
 
 
+def _can_use_triton(tensor: torch.Tensor) -> bool:
+    """Both historical opt-out flags apply to memory, prefix and closed-loop scans."""
+    return (
+        _HAS_TRITON
+        and tensor.is_cuda
+        and os.environ.get("HOLONOMY_NO_TRITON") != "1"
+        and os.environ.get("HOLONOMY_DISABLE_TRITON") != "1"
+    )
+
+
 def is_triton_enabled(tensor: torch.Tensor, dk: int) -> bool:
     """Use fused Triton kernel on CUDA when Triton is installed and dk is a power-of-2 >= 4."""
-    if not _HAS_TRITON or not tensor.is_cuda:
-        return False
-    if os.environ.get("HOLONOMY_NO_TRITON", "0") == "1":
-        return False
     # V3.5 eliminates tl.dot completely -> supports dk = 4, 8, 16, 32!
-    return dk >= 4 and (dk & (dk - 1)) == 0
+    return _can_use_triton(tensor) and dk >= 4 and (dk & (dk - 1)) == 0
 
 
 def flash_holonomy_scan(
@@ -3551,12 +3557,7 @@ if _HAS_TRITON:
 
 
 def is_triton_prefix_enabled(q: torch.Tensor) -> bool:
-    return (
-        _HAS_TRITON
-        and q.is_cuda
-        and q.shape[1] > 1
-        and os.environ.get("HOLONOMY_DISABLE_TRITON", "0") != "1"
-    )
+    return _can_use_triton(q) and q.shape[1] > 1
 
 
 def flash_quaternion_prefix_product(
@@ -3603,7 +3604,10 @@ def flash_quaternion_prefix_product_pair(
 
 def _qexp_f32_stable(vx: torch.Tensor, vy: torch.Tensor, vz: torch.Tensor):
     th2 = vx * vx + vy * vy + vz * vz
-    th = torch.sqrt(th2.clamp_min(0.0))
+    # Autograd through cos(sqrt(th2)) would form 0/0 at the identity.
+    # cos(sqrt(tiny)) rounds to exactly 1. Keep the original th2 in the
+    # sinc polynomial so the imaginary-part derivative remains I at zero.
+    th = torch.sqrt(th2.clamp_min(torch.finfo(th2.dtype).tiny))
     sinc = torch.where(
         th > 0.05,
         torch.sin(th) / th.clamp_min(0.05),
@@ -3617,7 +3621,7 @@ def _qexp_bwd_f32_stable(
     dqw: torch.Tensor, dqx: torch.Tensor, dqy: torch.Tensor, dqz: torch.Tensor,
 ):
     th2 = vx * vx + vy * vy + vz * vz
-    th = torch.sqrt(th2.clamp_min(0.0))
+    th = torch.sqrt(th2.clamp_min(torch.finfo(th2.dtype).tiny))
     sinc = torch.where(
         th > 0.05,
         torch.sin(th) / th.clamp_min(0.05),

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import shutil
 import time
@@ -247,11 +248,13 @@ def _iter_hf_texts(dataset_name: str, code_every: int = 8, cache_dir: Path | Non
         for row in ds:
             if row.get("text"):
                 yield row["text"]
-    elif dataset_name == "wikitext103":
-        ds = load_dataset("Salesforce/wikitext", "wikitext-103-raw-v1", split="train", streaming=True)
-        for row in ds:
-            if row.get("text") and row["text"].strip():
-                yield row["text"]
+    elif dataset_name in ("wikitext103", "wikitext103_val"):
+        splits = ("validation", "test") if dataset_name == "wikitext103_val" else ("train",)
+        for split in splits:
+            ds = load_dataset("Salesforce/wikitext", "wikitext-103-raw-v1", split=split, streaming=True)
+            for row in ds:
+                if row.get("text") and row["text"].strip():
+                    yield row["text"]
     elif dataset_name == "tinystories":
         ds = load_dataset("roneneldan/TinyStories", split="train", streaming=True)
         for row in ds:
@@ -343,15 +346,17 @@ def verify_disjoint_shards(shard_dir: str | Path) -> dict:
         hashes: set[bytes] = set()
         n_docs = 0
         n_doc_toks = 0
-        for i in range(len(eos_pos) - 1):
-            a = int(eos_pos[i]) + 1
-            b = int(eos_pos[i + 1])
-            if b <= a:
-                continue
-            seg = np.asarray(arr[a:b], dtype=np_dtype)
-            hashes.add(hashlib.blake2b(seg.tobytes(), digest_size=16).digest())
-            n_docs += 1
-            n_doc_toks += b - a
+        # A shard starts with the first document, not a leading EOS. Ignore a
+        # possible truncated fragment after the last EOS.
+        a = 0
+        for end in eos_pos:
+            b = int(end)
+            if b > a:
+                seg = np.asarray(arr[a:b], dtype=np_dtype)
+                hashes.add(hashlib.blake2b(seg.tobytes(), digest_size=16).digest())
+                n_docs += 1
+                n_doc_toks += b - a
+            a = b + 1
         return hashes, n_docs, n_doc_toks
 
     tr_hashes, n_tr_docs, _ = _extract_doc_hashes(out / "train.bin")
@@ -640,6 +645,29 @@ def prepare_pretrain_shards(
     return out
 
 
+class LMEvalStats:
+    """Token-weighted cross entropy for unpadded, internally shifted LM windows."""
+
+    def __init__(self) -> None:
+        self.batches = self.windows = self.targets = 0
+        self.nll = 0.0
+
+    def add(self, mean_ce: float, labels: torch.Tensor) -> None:
+        if not math.isfinite(mean_ce):
+            raise ValueError("Non-finite validation loss")
+        n = labels.size(0) * (labels.size(1) - 1)
+        self.batches += 1
+        self.windows += labels.size(0)
+        self.targets += n
+        self.nll += mean_ce * n
+
+    def perplexity(self) -> float:
+        return round(math.exp(min(self.nll / self.targets, 20.0)), 3)
+
+    def counts(self) -> dict[str, int]:
+        return {"batches": self.batches, "windows": self.windows, "targets": self.targets}
+
+
 class MemmapLMDataset(Dataset):
     """Zero-copy uint16/uint32 memmap dataset returning (input_ids, labels) of length `seq_len`.
 
@@ -660,7 +688,11 @@ class MemmapLMDataset(Dataset):
         self.np_dtype = np.uint16 if dtype == "uint16" else np.uint32
         itemsize = np.dtype(self.np_dtype).itemsize
         self.n_tokens = self.bin_path.stat().st_size // itemsize
-        self.n_samples = max(1, (self.n_tokens - seq_len - 1) // self.stride)
+        if seq_len < 2 or self.stride < 1:
+            raise ValueError("LM windows need seq_len >= 2 and a positive stride")
+        # The loss shifts labels inside the window. The last complete window
+        # requires no extra token and must not wrap around to the beginning.
+        self.n_samples = max(0, 1 + (self.n_tokens - seq_len) // self.stride)
         self._mm: np.memmap | None = None
 
     def _get_mm(self) -> np.memmap:
@@ -672,8 +704,10 @@ class MemmapLMDataset(Dataset):
         return self.n_samples
 
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
+        if idx < 0 or idx >= self.n_samples:
+            raise IndexError(idx)
         mm = self._get_mm()
-        start = (idx * self.stride) % max(1, self.n_tokens - self.seq_len - 1)
+        start = idx * self.stride
         chunk = np.asarray(mm[start : start + self.seq_len], dtype=np.int64)
         ids = torch.from_numpy(chunk)
         return ids, ids.clone()
