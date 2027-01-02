@@ -1,0 +1,12 @@
+{
+  "reason": "stop_at_step",
+  "step": 400,
+  "target_steps": 2200,
+  "arch": "v7_closed_c",
+  "seed": 42,
+  "world_size": 4,
+  "valid_steps": 400,
+  "valid_tokens": 26214400,
+  "valid_seconds": 469.33802234136965,
+  "valid_tok_s": 55853.98742941211
+}
