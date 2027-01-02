@@ -1,0 +1,515 @@
+========================================================================
+Holonomy-LM V6.2 Scaling Law Showdown (Zero-Overlap Disjoint)
+  PRESET=base | GPUs=4 (2 3 6 7) | ARCHS=holonomy_v62 deltanet_hybrid llama_rope
+  DATA=data_cache/general_code_mix_disjoint_600m_bpe (600000000 tokens) | STEPS=9000
+  BATCH=4/gpu x accum=4 x 4 GPUs = 65536 tok/step | ckpt=0
+========================================================================
+[DATA AUDIT] {
+  "train_docs_checked": 622578,
+  "val_docs_checked": 11620,
+  "val_doc_tokens_checked": 11987061,
+  "exact_doc_overlap": 0,
+  "train_sha256": "00cd54e54e22b58286a40bf0a21ee996e186dd5e13c3196abc8b451a421a4ead",
+  "val_sha256": "f65468564f8561302fa7229ee9f28af301a08ff9bf90f5670849cdc4b45fce9e"
+}
+------------------------------------------------------------------------
+>>> [V6.2 Scale] holonomy_v62 (base, 4 GPUs, steps=9000)
+------------------------------------------------------------------------
+/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+[rank0]:[W101 20:32:15.317704887 ProcessGroupNCCL.cpp:5324] Guessing device ID based on global rank. This can cause a hang if rank to GPU mapping is heterogeneous. You can specify device_id in init_process_group()
+NCCL version 2.29.3+cuda12.9
+=== BASE PRETRAIN [holonomy_v62 | base] ===
+  params=135,955,560 | d_k=16 | d_v=48 | d_ff=2496 | dual_fiber=True | gauge_rank=0 | triton=True
+  mera=False | v6_core=False | gauge_rope=True | dual_swa=True | core_idx=[5]
+  world_size=4 | device=cuda:0 | bf16=True
+  data=data_cache/general_code_mix_disjoint_600m_bpe (tiktoken-gpt2, train_toks=588,000,000)
+  seq_len=1024 | eff_tokens/step=65,536 | wilson_w=0.0 | ponder_w=0.0
+  step     1/9000 | ce=10.9814 (ppl=58773.41) | wilson=0.0000 | lr=1.78e-06 |     3160 tok/s | VRAM=  7658MB
+  step   100/9000 | ce=7.0616 (ppl=1166.30) | wilson=0.0000 | lr=8.98e-05 |    27611 tok/s | VRAM=  8696MB
+  step   200/9000 | ce=6.0785 (ppl=436.38) | wilson=0.0000 | lr=1.79e-04 |    29867 tok/s | VRAM=  8696MB
+  step   300/9000 | ce=5.6406 (ppl=281.64) | wilson=0.0000 | lr=2.68e-04 |    31332 tok/s | VRAM=  8696MB
+  step   400/9000 | ce=5.2816 (ppl=196.69) | wilson=0.0000 | lr=3.56e-04 |    31022 tok/s | VRAM=  8696MB
+  step   500/9000 | ce=4.9500 (ppl=141.18) | wilson=0.0000 | lr=4.00e-04 |    32365 tok/s | VRAM=  8696MB
+  step   600/9000 | ce=4.7417 (ppl=114.63) | wilson=0.0000 | lr=4.00e-04 |    32818 tok/s | VRAM=  8696MB
+  step   700/9000 | ce=4.5679 (ppl= 96.35) | wilson=0.0000 | lr=3.99e-04 |    32658 tok/s | VRAM=  8696MB
+  step   800/9000 | ce=4.5214 (ppl= 91.96) | wilson=0.0000 | lr=3.99e-04 |    33328 tok/s | VRAM=  8696MB
+  step   900/9000 | ce=4.4604 (ppl= 86.52) | wilson=0.0000 | lr=3.98e-04 |    33152 tok/s | VRAM=  8696MB
+  step  1000/9000 | ce=4.2628 (ppl= 71.01) | wilson=0.0000 | lr=3.96e-04 |    33165 tok/s | VRAM=  8696MB
+  step  1100/9000 | ce=4.1515 (ppl= 63.53) | wilson=0.0000 | lr=3.95e-04 |    33752 tok/s | VRAM=  8696MB
+  step  1200/9000 | ce=4.1719 (ppl= 64.84) | wilson=0.0000 | lr=3.93e-04 |    34086 tok/s | VRAM=  8696MB
+  step  1300/9000 | ce=4.1171 (ppl= 61.38) | wilson=0.0000 | lr=3.91e-04 |    33748 tok/s | VRAM=  8696MB
+  step  1400/9000 | ce=4.0346 (ppl= 56.52) | wilson=0.0000 | lr=3.89e-04 |    33960 tok/s | VRAM=  8696MB
+  step  1500/9000 | ce=3.9713 (ppl= 53.05) | wilson=0.0000 | lr=3.87e-04 |    33820 tok/s | VRAM=  8696MB
+  step  1600/9000 | ce=4.0139 (ppl= 55.36) | wilson=0.0000 | lr=3.84e-04 |    33646 tok/s | VRAM=  8696MB
+  step  1700/9000 | ce=3.9234 (ppl= 50.57) | wilson=0.0000 | lr=3.81e-04 |    33965 tok/s | VRAM=  8696MB
+  step  1800/9000 | ce=3.8921 (ppl= 49.01) | wilson=0.0000 | lr=3.78e-04 |    34391 tok/s | VRAM=  8696MB
+  step  1900/9000 | ce=3.9349 (ppl= 51.16) | wilson=0.0000 | lr=3.75e-04 |    34179 tok/s | VRAM=  8696MB
+  step  2000/9000 | ce=3.8421 (ppl= 46.62) | wilson=0.0000 | lr=3.72e-04 |    34361 tok/s | VRAM=  8696MB
+  step  2100/9000 | ce=3.7256 (ppl= 41.50) | wilson=0.0000 | lr=3.68e-04 |    34544 tok/s | VRAM=  8696MB
+  step  2200/9000 | ce=3.8171 (ppl= 45.47) | wilson=0.0000 | lr=3.64e-04 |    34558 tok/s | VRAM=  8696MB
+  step  2300/9000 | ce=3.7405 (ppl= 42.12) | wilson=0.0000 | lr=3.60e-04 |    34898 tok/s | VRAM=  8696MB
+  step  2400/9000 | ce=3.8244 (ppl= 45.81) | wilson=0.0000 | lr=3.56e-04 |    34658 tok/s | VRAM=  8696MB
+  step  2500/9000 | ce=3.8170 (ppl= 45.47) | wilson=0.0000 | lr=3.51e-04 |    34616 tok/s | VRAM=  8696MB
+  step  2600/9000 | ce=3.8454 (ppl= 46.78) | wilson=0.0000 | lr=3.47e-04 |    34895 tok/s | VRAM=  8696MB
+  step  2700/9000 | ce=3.6790 (ppl= 39.61) | wilson=0.0000 | lr=3.42e-04 |    34724 tok/s | VRAM=  8696MB
+  step  2800/9000 | ce=3.7529 (ppl= 42.65) | wilson=0.0000 | lr=3.37e-04 |    34902 tok/s | VRAM=  8696MB
+  step  2900/9000 | ce=3.6972 (ppl= 40.33) | wilson=0.0000 | lr=3.32e-04 |    35107 tok/s | VRAM=  8696MB
+  step  3000/9000 | ce=3.6873 (ppl= 39.94) | wilson=0.0000 | lr=3.27e-04 |    35102 tok/s | VRAM=  8696MB
+/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+  [VAL OOD PPL] L=512: 41.42 | L=1024: 32.31 | L=2048: 37.52 | L=4096: 42.86 | val_wilson=0.0000
+  step  3100/9000 | ce=3.7253 (ppl= 41.49) | wilson=0.0000 | lr=3.21e-04 |    35109 tok/s | VRAM=  8696MB
+  step  3200/9000 | ce=3.6605 (ppl= 38.88) | wilson=0.0000 | lr=3.16e-04 |    35126 tok/s | VRAM=  8696MB
+  step  3300/9000 | ce=3.6565 (ppl= 38.73) | wilson=0.0000 | lr=3.10e-04 |    35046 tok/s | VRAM=  8696MB
+  step  3400/9000 | ce=3.6382 (ppl= 38.02) | wilson=0.0000 | lr=3.04e-04 |    34980 tok/s | VRAM=  8696MB
+  step  3500/9000 | ce=3.6826 (ppl= 39.75) | wilson=0.0000 | lr=2.98e-04 |    35100 tok/s | VRAM=  8696MB
+  step  3600/9000 | ce=3.6446 (ppl= 38.27) | wilson=0.0000 | lr=2.92e-04 |    34990 tok/s | VRAM=  8696MB
+  step  3700/9000 | ce=3.5104 (ppl= 33.46) | wilson=0.0000 | lr=2.86e-04 |    34924 tok/s | VRAM=  8696MB
+  step  3800/9000 | ce=3.6312 (ppl= 37.76) | wilson=0.0000 | lr=2.80e-04 |    35105 tok/s | VRAM=  8696MB
+  step  3900/9000 | ce=3.6361 (ppl= 37.94) | wilson=0.0000 | lr=2.74e-04 |    34935 tok/s | VRAM=  8696MB
+  step  4000/9000 | ce=3.6093 (ppl= 36.94) | wilson=0.0000 | lr=2.67e-04 |    34825 tok/s | VRAM=  8696MB
+  step  4100/9000 | ce=3.6369 (ppl= 37.97) | wilson=0.0000 | lr=2.61e-04 |    34639 tok/s | VRAM=  8696MB
+  step  4200/9000 | ce=3.5659 (ppl= 35.37) | wilson=0.0000 | lr=2.55e-04 |    34509 tok/s | VRAM=  8696MB
+  step  4300/9000 | ce=3.5150 (ppl= 33.61) | wilson=0.0000 | lr=2.48e-04 |    34523 tok/s | VRAM=  8696MB
+  step  4400/9000 | ce=3.5856 (ppl= 36.07) | wilson=0.0000 | lr=2.41e-04 |    34487 tok/s | VRAM=  8696MB
+  step  4500/9000 | ce=3.4911 (ppl= 32.82) | wilson=0.0000 | lr=2.35e-04 |    34413 tok/s | VRAM=  8696MB
+  step  4600/9000 | ce=3.5488 (ppl= 34.77) | wilson=0.0000 | lr=2.28e-04 |    34453 tok/s | VRAM=  8696MB
+  step  4700/9000 | ce=3.5055 (ppl= 33.30) | wilson=0.0000 | lr=2.22e-04 |    34465 tok/s | VRAM=  8696MB
+  step  4800/9000 | ce=3.4453 (ppl= 31.35) | wilson=0.0000 | lr=2.15e-04 |    34427 tok/s | VRAM=  8696MB
+  step  4900/9000 | ce=3.4355 (ppl= 31.05) | wilson=0.0000 | lr=2.08e-04 |    34507 tok/s | VRAM=  8696MB
+  step  5000/9000 | ce=3.5037 (ppl= 33.24) | wilson=0.0000 | lr=2.02e-04 |    34473 tok/s | VRAM=  8696MB
+  step  5100/9000 | ce=3.4575 (ppl= 31.74) | wilson=0.0000 | lr=1.95e-04 |    34470 tok/s | VRAM=  8696MB
+  step  5200/9000 | ce=3.5284 (ppl= 34.07) | wilson=0.0000 | lr=1.89e-04 |    34413 tok/s | VRAM=  8696MB
+  step  5300/9000 | ce=3.4946 (ppl= 32.94) | wilson=0.0000 | lr=1.82e-04 |    34346 tok/s | VRAM=  8696MB
+  step  5400/9000 | ce=3.4985 (ppl= 33.06) | wilson=0.0000 | lr=1.76e-04 |    34377 tok/s | VRAM=  8696MB
+  step  5500/9000 | ce=3.3775 (ppl= 29.30) | wilson=0.0000 | lr=1.69e-04 |    34326 tok/s | VRAM=  8696MB
+  step  5600/9000 | ce=3.5503 (ppl= 34.82) | wilson=0.0000 | lr=1.63e-04 |    34323 tok/s | VRAM=  8696MB
+  step  5700/9000 | ce=3.4218 (ppl= 30.62) | wilson=0.0000 | lr=1.57e-04 |    34350 tok/s | VRAM=  8696MB
+  step  5800/9000 | ce=3.4833 (ppl= 32.57) | wilson=0.0000 | lr=1.51e-04 |    34379 tok/s | VRAM=  8696MB
+  step  5900/9000 | ce=3.4573 (ppl= 31.73) | wilson=0.0000 | lr=1.45e-04 |    34341 tok/s | VRAM=  8696MB
+  step  6000/9000 | ce=3.4839 (ppl= 32.59) | wilson=0.0000 | lr=1.39e-04 |    34408 tok/s | VRAM=  8696MB
+  [VAL OOD PPL] L=512: 31.00 | L=1024: 24.54 | L=2048: 28.97 | L=4096: 32.64 | val_wilson=0.0000
+  step  6100/9000 | ce=3.3911 (ppl= 29.70) | wilson=0.0000 | lr=1.33e-04 |    34373 tok/s | VRAM=  8696MB
+  step  6200/9000 | ce=3.4462 (ppl= 31.38) | wilson=0.0000 | lr=1.27e-04 |    34378 tok/s | VRAM=  8696MB
+  step  6300/9000 | ce=3.4345 (ppl= 31.02) | wilson=0.0000 | lr=1.22e-04 |    34441 tok/s | VRAM=  8696MB
+  step  6400/9000 | ce=3.3434 (ppl= 28.31) | wilson=0.0000 | lr=1.16e-04 |    34365 tok/s | VRAM=  8696MB
+  step  6500/9000 | ce=3.4251 (ppl= 30.73) | wilson=0.0000 | lr=1.11e-04 |    34321 tok/s | VRAM=  8696MB
+  step  6600/9000 | ce=3.3079 (ppl= 27.33) | wilson=0.0000 | lr=1.06e-04 |    34258 tok/s | VRAM=  8696MB
+  step  6700/9000 | ce=3.4097 (ppl= 30.26) | wilson=0.0000 | lr=1.01e-04 |    34173 tok/s | VRAM=  8696MB
+  step  6800/9000 | ce=3.3709 (ppl= 29.11) | wilson=0.0000 | lr=9.57e-05 |    34162 tok/s | VRAM=  8696MB
+  step  6900/9000 | ce=3.2892 (ppl= 26.82) | wilson=0.0000 | lr=9.10e-05 |    34150 tok/s | VRAM=  8696MB
+  step  7000/9000 | ce=3.3171 (ppl= 27.58) | wilson=0.0000 | lr=8.65e-05 |    34104 tok/s | VRAM=  8696MB
+  step  7100/9000 | ce=3.4298 (ppl= 30.87) | wilson=0.0000 | lr=8.21e-05 |    34196 tok/s | VRAM=  8696MB
+  step  7200/9000 | ce=3.3784 (ppl= 29.32) | wilson=0.0000 | lr=7.80e-05 |    34228 tok/s | VRAM=  8696MB
+  step  7300/9000 | ce=3.3139 (ppl= 27.49) | wilson=0.0000 | lr=7.40e-05 |    34174 tok/s | VRAM=  8696MB
+  step  7400/9000 | ce=3.4320 (ppl= 30.94) | wilson=0.0000 | lr=7.02e-05 |    34176 tok/s | VRAM=  8696MB
+  step  7500/9000 | ce=3.3126 (ppl= 27.46) | wilson=0.0000 | lr=6.67e-05 |    34187 tok/s | VRAM=  8696MB
+  step  7600/9000 | ce=3.4006 (ppl= 29.98) | wilson=0.0000 | lr=6.33e-05 |    34124 tok/s | VRAM=  8696MB
+  step  7700/9000 | ce=3.3332 (ppl= 28.03) | wilson=0.0000 | lr=6.01e-05 |    34150 tok/s | VRAM=  8696MB
+  step  7800/9000 | ce=3.2832 (ppl= 26.66) | wilson=0.0000 | lr=5.72e-05 |    34118 tok/s | VRAM=  8696MB
+  step  7900/9000 | ce=3.3567 (ppl= 28.70) | wilson=0.0000 | lr=5.45e-05 |    34137 tok/s | VRAM=  8696MB
+  step  8000/9000 | ce=3.2944 (ppl= 26.96) | wilson=0.0000 | lr=5.20e-05 |    34112 tok/s | VRAM=  8696MB
+  step  8100/9000 | ce=3.2792 (ppl= 26.55) | wilson=0.0000 | lr=4.98e-05 |    34086 tok/s | VRAM=  8696MB
+  step  8200/9000 | ce=3.2552 (ppl= 25.93) | wilson=0.0000 | lr=4.77e-05 |    34110 tok/s | VRAM=  8696MB
+  step  8300/9000 | ce=3.4227 (ppl= 30.65) | wilson=0.0000 | lr=4.59e-05 |    34132 tok/s | VRAM=  8696MB
+  step  8400/9000 | ce=3.2267 (ppl= 25.20) | wilson=0.0000 | lr=4.44e-05 |    34073 tok/s | VRAM=  8696MB
+  step  8500/9000 | ce=3.3634 (ppl= 28.89) | wilson=0.0000 | lr=4.30e-05 |    34049 tok/s | VRAM=  8696MB
+  step  8600/9000 | ce=3.3417 (ppl= 28.27) | wilson=0.0000 | lr=4.19e-05 |    34090 tok/s | VRAM=  8696MB
+  step  8700/9000 | ce=3.3723 (ppl= 29.15) | wilson=0.0000 | lr=4.11e-05 |    34026 tok/s | VRAM=  8696MB
+  step  8800/9000 | ce=3.3773 (ppl= 29.29) | wilson=0.0000 | lr=4.05e-05 |    34047 tok/s | VRAM=  8696MB
+  step  8900/9000 | ce=3.3138 (ppl= 27.49) | wilson=0.0000 | lr=4.01e-05 |    34055 tok/s | VRAM=  8696MB
+  step  9000/9000 | ce=3.3706 (ppl= 29.10) | wilson=0.0000 | lr=4.00e-05 |    33978 tok/s | VRAM=  8696MB
+  [VAL OOD PPL] L=512: 28.47 | L=1024: 22.46 | L=2048: 26.46 | L=4096: 29.73 | val_wilson=0.0000
+{
+  "mode": "base_eval",
+  "arch": "holonomy_v62",
+  "params": 135955560,
+  "ckpt": "runs/v62_scale_base/base_base_holonomy_v62/base_latest.pt",
+  "ood_ppls": {
+    "512": 28.228,
+    "1024": 30.521,
+    "2048": 32.148,
+    "4096": 27.548
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v62_scale_base/base_base_holonomy_v62/eval_disjoint_id.json
+{
+  "mode": "base_eval",
+  "arch": "holonomy_v62",
+  "params": 135955560,
+  "ckpt": "runs/v62_scale_base/base_base_holonomy_v62/base_latest.pt",
+  "ood_ppls": {
+    "8192": 31.664
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v62_scale_base/base_base_holonomy_v62/eval_ood_8192.json
+{
+  "mode": "base_eval",
+  "arch": "holonomy_v62",
+  "params": 135955560,
+  "ckpt": "runs/v62_scale_base/base_base_holonomy_v62/base_latest.pt",
+  "ood_ppls": {
+    "1024": 45.987,
+    "4096": 54.51
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v62_scale_base/base_base_holonomy_v62/eval_zeroshot_wikitext.json
+------------------------------------------------------------------------
+>>> [V6.2 Scale] deltanet_hybrid (base, 4 GPUs, steps=9000)
+------------------------------------------------------------------------
+/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+[rank0]:[W102 01:23:40.635606306 ProcessGroupNCCL.cpp:5324] Guessing device ID based on global rank. This can cause a hang if rank to GPU mapping is heterogeneous. You can specify device_id in init_process_group()
+NCCL version 2.29.3+cuda12.9
+=== BASE PRETRAIN [deltanet_hybrid | base] ===
+  params=136,340,832 | d_k=16 | d_v=48 | d_ff=2560 | dual_fiber=False | gauge_rank=0 | triton=True
+  mera=False | v6_core=False | gauge_rope=False | dual_swa=False | core_idx=[5]
+  world_size=4 | device=cuda:0 | bf16=True
+  data=data_cache/general_code_mix_disjoint_600m_bpe (tiktoken-gpt2, train_toks=588,000,000)
+  seq_len=1024 | eff_tokens/step=65,536 | wilson_w=0.0 | ponder_w=0.0
+  step     1/9000 | ce=10.9758 (ppl=58440.86) | wilson=0.0000 | lr=1.78e-06 |     7047 tok/s | VRAM=  7350MB
+  step   100/9000 | ce=7.0446 (ppl=1146.61) | wilson=0.0000 | lr=8.98e-05 |    38087 tok/s | VRAM=  8390MB
+  step   200/9000 | ce=6.0725 (ppl=433.78) | wilson=0.0000 | lr=1.79e-04 |    38058 tok/s | VRAM=  8390MB
+  step   300/9000 | ce=5.6308 (ppl=278.89) | wilson=0.0000 | lr=2.68e-04 |    37165 tok/s | VRAM=  8390MB
+  step   400/9000 | ce=5.2738 (ppl=195.16) | wilson=0.0000 | lr=3.56e-04 |    38837 tok/s | VRAM=  8390MB
+  step   500/9000 | ce=4.9500 (ppl=141.17) | wilson=0.0000 | lr=4.00e-04 |    40674 tok/s | VRAM=  8390MB
+  step   600/9000 | ce=4.7478 (ppl=115.34) | wilson=0.0000 | lr=4.00e-04 |    43221 tok/s | VRAM=  8390MB
+  step   700/9000 | ce=4.5736 (ppl= 96.90) | wilson=0.0000 | lr=3.99e-04 |    42159 tok/s | VRAM=  8390MB
+  step   800/9000 | ce=4.5304 (ppl= 92.80) | wilson=0.0000 | lr=3.99e-04 |    42746 tok/s | VRAM=  8390MB
+  step   900/9000 | ce=4.4762 (ppl= 87.90) | wilson=0.0000 | lr=3.98e-04 |    44516 tok/s | VRAM=  8390MB
+  step  1000/9000 | ce=4.2733 (ppl= 71.76) | wilson=0.0000 | lr=3.96e-04 |    45235 tok/s | VRAM=  8390MB
+  step  1100/9000 | ce=4.1569 (ppl= 63.87) | wilson=0.0000 | lr=3.95e-04 |    44898 tok/s | VRAM=  8390MB
+  step  1200/9000 | ce=4.1753 (ppl= 65.06) | wilson=0.0000 | lr=3.93e-04 |    44276 tok/s | VRAM=  8390MB
+  step  1300/9000 | ce=4.1257 (ppl= 61.91) | wilson=0.0000 | lr=3.91e-04 |    44786 tok/s | VRAM=  8390MB
+  step  1400/9000 | ce=4.0469 (ppl= 57.22) | wilson=0.0000 | lr=3.89e-04 |    45108 tok/s | VRAM=  8390MB
+  step  1500/9000 | ce=3.9813 (ppl= 53.59) | wilson=0.0000 | lr=3.87e-04 |    44498 tok/s | VRAM=  8390MB
+  step  1600/9000 | ce=4.0224 (ppl= 55.84) | wilson=0.0000 | lr=3.84e-04 |    43869 tok/s | VRAM=  8390MB
+  step  1700/9000 | ce=3.9263 (ppl= 50.72) | wilson=0.0000 | lr=3.81e-04 |    43994 tok/s | VRAM=  8390MB
+  step  1800/9000 | ce=3.9033 (ppl= 49.57) | wilson=0.0000 | lr=3.78e-04 |    43678 tok/s | VRAM=  8390MB
+  step  1900/9000 | ce=3.9435 (ppl= 51.60) | wilson=0.0000 | lr=3.75e-04 |    43246 tok/s | VRAM=  8390MB
+  step  2000/9000 | ce=3.8455 (ppl= 46.78) | wilson=0.0000 | lr=3.72e-04 |    43071 tok/s | VRAM=  8390MB
+  step  2100/9000 | ce=3.7300 (ppl= 41.68) | wilson=0.0000 | lr=3.68e-04 |    42726 tok/s | VRAM=  8390MB
+  step  2200/9000 | ce=3.8241 (ppl= 45.79) | wilson=0.0000 | lr=3.64e-04 |    42539 tok/s | VRAM=  8390MB
+  step  2300/9000 | ce=3.7501 (ppl= 42.53) | wilson=0.0000 | lr=3.60e-04 |    42762 tok/s | VRAM=  8390MB
+  step  2400/9000 | ce=3.8305 (ppl= 46.09) | wilson=0.0000 | lr=3.56e-04 |    42466 tok/s | VRAM=  8390MB
+  step  2500/9000 | ce=3.8239 (ppl= 45.78) | wilson=0.0000 | lr=3.51e-04 |    42303 tok/s | VRAM=  8390MB
+  step  2600/9000 | ce=3.8457 (ppl= 46.79) | wilson=0.0000 | lr=3.47e-04 |    42261 tok/s | VRAM=  8390MB
+  step  2700/9000 | ce=3.6819 (ppl= 39.72) | wilson=0.0000 | lr=3.42e-04 |    42101 tok/s | VRAM=  8390MB
+  step  2800/9000 | ce=3.7513 (ppl= 42.58) | wilson=0.0000 | lr=3.37e-04 |    42556 tok/s | VRAM=  8390MB
+  step  2900/9000 | ce=3.6974 (ppl= 40.34) | wilson=0.0000 | lr=3.32e-04 |    42453 tok/s | VRAM=  8390MB
+  step  3000/9000 | ce=3.6941 (ppl= 40.21) | wilson=0.0000 | lr=3.27e-04 |    42459 tok/s | VRAM=  8390MB
+/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+  [VAL OOD PPL] L=512: 42.06 | L=1024: 32.72 | L=2048: 37.64 | L=4096: 42.78 | val_wilson=0.0000
+  step  3100/9000 | ce=3.7297 (ppl= 41.67) | wilson=0.0000 | lr=3.21e-04 |    42730 tok/s | VRAM=  8390MB
+  step  3200/9000 | ce=3.6627 (ppl= 38.97) | wilson=0.0000 | lr=3.16e-04 |    42931 tok/s | VRAM=  8390MB
+  step  3300/9000 | ce=3.6588 (ppl= 38.82) | wilson=0.0000 | lr=3.10e-04 |    42863 tok/s | VRAM=  8390MB
+  step  3400/9000 | ce=3.6329 (ppl= 37.82) | wilson=0.0000 | lr=3.04e-04 |    42640 tok/s | VRAM=  8390MB
+  step  3500/9000 | ce=3.6860 (ppl= 39.89) | wilson=0.0000 | lr=2.98e-04 |    42790 tok/s | VRAM=  8390MB
+  step  3600/9000 | ce=3.6417 (ppl= 38.16) | wilson=0.0000 | lr=2.92e-04 |    42946 tok/s | VRAM=  8390MB
+  step  3700/9000 | ce=3.5081 (ppl= 33.38) | wilson=0.0000 | lr=2.86e-04 |    42871 tok/s | VRAM=  8390MB
+  step  3800/9000 | ce=3.6343 (ppl= 37.87) | wilson=0.0000 | lr=2.80e-04 |    42638 tok/s | VRAM=  8390MB
+  step  3900/9000 | ce=3.6368 (ppl= 37.97) | wilson=0.0000 | lr=2.74e-04 |    42806 tok/s | VRAM=  8390MB
+  step  4000/9000 | ce=3.6145 (ppl= 37.13) | wilson=0.0000 | lr=2.67e-04 |    42945 tok/s | VRAM=  8390MB
+  step  4100/9000 | ce=3.6387 (ppl= 38.04) | wilson=0.0000 | lr=2.61e-04 |    43000 tok/s | VRAM=  8390MB
+  step  4200/9000 | ce=3.5677 (ppl= 35.43) | wilson=0.0000 | lr=2.55e-04 |    42788 tok/s | VRAM=  8390MB
+  step  4300/9000 | ce=3.5116 (ppl= 33.50) | wilson=0.0000 | lr=2.48e-04 |    42693 tok/s | VRAM=  8390MB
+  step  4400/9000 | ce=3.5853 (ppl= 36.06) | wilson=0.0000 | lr=2.41e-04 |    42768 tok/s | VRAM=  8390MB
+  step  4500/9000 | ce=3.4912 (ppl= 32.83) | wilson=0.0000 | lr=2.35e-04 |    42556 tok/s | VRAM=  8390MB
+  step  4600/9000 | ce=3.5507 (ppl= 34.84) | wilson=0.0000 | lr=2.28e-04 |    42423 tok/s | VRAM=  8390MB
+  step  4700/9000 | ce=3.5080 (ppl= 33.38) | wilson=0.0000 | lr=2.22e-04 |    42341 tok/s | VRAM=  8390MB
+  step  4800/9000 | ce=3.4452 (ppl= 31.35) | wilson=0.0000 | lr=2.15e-04 |    42446 tok/s | VRAM=  8390MB
+  step  4900/9000 | ce=3.4351 (ppl= 31.03) | wilson=0.0000 | lr=2.08e-04 |    42321 tok/s | VRAM=  8390MB
+  step  5000/9000 | ce=3.5061 (ppl= 33.32) | wilson=0.0000 | lr=2.02e-04 |    42178 tok/s | VRAM=  8390MB
+  step  5100/9000 | ce=3.4619 (ppl= 31.88) | wilson=0.0000 | lr=1.95e-04 |    42211 tok/s | VRAM=  8390MB
+  step  5200/9000 | ce=3.5360 (ppl= 34.33) | wilson=0.0000 | lr=1.89e-04 |    42322 tok/s | VRAM=  8390MB
+  step  5300/9000 | ce=3.4943 (ppl= 32.93) | wilson=0.0000 | lr=1.82e-04 |    42236 tok/s | VRAM=  8390MB
+  step  5400/9000 | ce=3.5036 (ppl= 33.23) | wilson=0.0000 | lr=1.76e-04 |    42176 tok/s | VRAM=  8390MB
+  step  5500/9000 | ce=3.3744 (ppl= 29.21) | wilson=0.0000 | lr=1.69e-04 |    42258 tok/s | VRAM=  8390MB
+  step  5600/9000 | ce=3.5546 (ppl= 34.97) | wilson=0.0000 | lr=1.63e-04 |    42362 tok/s | VRAM=  8390MB
+  step  5700/9000 | ce=3.4243 (ppl= 30.70) | wilson=0.0000 | lr=1.57e-04 |    42268 tok/s | VRAM=  8390MB
+  step  5800/9000 | ce=3.4909 (ppl= 32.81) | wilson=0.0000 | lr=1.51e-04 |    42194 tok/s | VRAM=  8390MB
+  step  5900/9000 | ce=3.4588 (ppl= 31.78) | wilson=0.0000 | lr=1.45e-04 |    42201 tok/s | VRAM=  8390MB
+  step  6000/9000 | ce=3.4855 (ppl= 32.64) | wilson=0.0000 | lr=1.39e-04 |    42214 tok/s | VRAM=  8390MB
+  [VAL OOD PPL] L=512: 31.44 | L=1024: 24.81 | L=2048: 29.15 | L=4096: 32.91 | val_wilson=0.0000
+  step  6100/9000 | ce=3.3916 (ppl= 29.71) | wilson=0.0000 | lr=1.33e-04 |    42083 tok/s | VRAM=  8390MB
+  step  6200/9000 | ce=3.4538 (ppl= 31.62) | wilson=0.0000 | lr=1.27e-04 |    42119 tok/s | VRAM=  8390MB
+  step  6300/9000 | ce=3.4380 (ppl= 31.13) | wilson=0.0000 | lr=1.22e-04 |    42152 tok/s | VRAM=  8390MB
+  step  6400/9000 | ce=3.3448 (ppl= 28.35) | wilson=0.0000 | lr=1.16e-04 |    42041 tok/s | VRAM=  8390MB
+  step  6500/9000 | ce=3.4218 (ppl= 30.63) | wilson=0.0000 | lr=1.11e-04 |    42079 tok/s | VRAM=  8390MB
+  step  6600/9000 | ce=3.3120 (ppl= 27.44) | wilson=0.0000 | lr=1.06e-04 |    42107 tok/s | VRAM=  8390MB
+  step  6700/9000 | ce=3.4127 (ppl= 30.35) | wilson=0.0000 | lr=1.01e-04 |    42010 tok/s | VRAM=  8390MB
+  step  6800/9000 | ce=3.3760 (ppl= 29.25) | wilson=0.0000 | lr=9.57e-05 |    41908 tok/s | VRAM=  8390MB
+  step  6900/9000 | ce=3.2964 (ppl= 27.01) | wilson=0.0000 | lr=9.10e-05 |    41935 tok/s | VRAM=  8390MB
+  step  7000/9000 | ce=3.3183 (ppl= 27.61) | wilson=0.0000 | lr=8.65e-05 |    41867 tok/s | VRAM=  8390MB
+  step  7100/9000 | ce=3.4298 (ppl= 30.87) | wilson=0.0000 | lr=8.21e-05 |    41752 tok/s | VRAM=  8390MB
+  step  7200/9000 | ce=3.3841 (ppl= 29.49) | wilson=0.0000 | lr=7.80e-05 |    41747 tok/s | VRAM=  8390MB
+  step  7300/9000 | ce=3.3137 (ppl= 27.49) | wilson=0.0000 | lr=7.40e-05 |    41659 tok/s | VRAM=  8390MB
+  step  7400/9000 | ce=3.4352 (ppl= 31.04) | wilson=0.0000 | lr=7.02e-05 |    41723 tok/s | VRAM=  8390MB
+  step  7500/9000 | ce=3.3112 (ppl= 27.42) | wilson=0.0000 | lr=6.67e-05 |    41634 tok/s | VRAM=  8390MB
+  step  7600/9000 | ce=3.4040 (ppl= 30.08) | wilson=0.0000 | lr=6.33e-05 |    41548 tok/s | VRAM=  8390MB
+  step  7700/9000 | ce=3.3315 (ppl= 27.98) | wilson=0.0000 | lr=6.01e-05 |    41584 tok/s | VRAM=  8390MB
+  step  7800/9000 | ce=3.2754 (ppl= 26.45) | wilson=0.0000 | lr=5.72e-05 |    41582 tok/s | VRAM=  8390MB
+  step  7900/9000 | ce=3.3619 (ppl= 28.84) | wilson=0.0000 | lr=5.45e-05 |    41483 tok/s | VRAM=  8390MB
+  step  8000/9000 | ce=3.2975 (ppl= 27.05) | wilson=0.0000 | lr=5.20e-05 |    41463 tok/s | VRAM=  8390MB
+  step  8100/9000 | ce=3.2809 (ppl= 26.60) | wilson=0.0000 | lr=4.98e-05 |    41501 tok/s | VRAM=  8390MB
+  step  8200/9000 | ce=3.2561 (ppl= 25.95) | wilson=0.0000 | lr=4.77e-05 |    41393 tok/s | VRAM=  8390MB
+  step  8300/9000 | ce=3.4235 (ppl= 30.68) | wilson=0.0000 | lr=4.59e-05 |    41319 tok/s | VRAM=  8390MB
+  step  8400/9000 | ce=3.2267 (ppl= 25.20) | wilson=0.0000 | lr=4.44e-05 |    41363 tok/s | VRAM=  8390MB
+  step  8500/9000 | ce=3.3675 (ppl= 29.01) | wilson=0.0000 | lr=4.30e-05 |    41339 tok/s | VRAM=  8390MB
+  step  8600/9000 | ce=3.3421 (ppl= 28.28) | wilson=0.0000 | lr=4.19e-05 |    41259 tok/s | VRAM=  8390MB
+  step  8700/9000 | ce=3.3763 (ppl= 29.26) | wilson=0.0000 | lr=4.11e-05 |    41272 tok/s | VRAM=  8390MB
+  step  8800/9000 | ce=3.3771 (ppl= 29.29) | wilson=0.0000 | lr=4.05e-05 |    41288 tok/s | VRAM=  8390MB
+  step  8900/9000 | ce=3.3177 (ppl= 27.60) | wilson=0.0000 | lr=4.01e-05 |    41222 tok/s | VRAM=  8390MB
+  step  9000/9000 | ce=3.3731 (ppl= 29.17) | wilson=0.0000 | lr=4.00e-05 |    41163 tok/s | VRAM=  8390MB
+  [VAL OOD PPL] L=512: 28.74 | L=1024: 22.72 | L=2048: 26.69 | L=4096: 29.89 | val_wilson=0.0000
+{
+  "mode": "base_eval",
+  "arch": "deltanet_hybrid",
+  "params": 136340832,
+  "ckpt": "runs/v62_scale_base/base_base_deltanet_hybrid/base_latest.pt",
+  "ood_ppls": {
+    "512": 28.448,
+    "1024": 30.683,
+    "2048": 32.274,
+    "4096": 27.543
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v62_scale_base/base_base_deltanet_hybrid/eval_disjoint_id.json
+{
+  "mode": "base_eval",
+  "arch": "deltanet_hybrid",
+  "params": 136340832,
+  "ckpt": "runs/v62_scale_base/base_base_deltanet_hybrid/base_latest.pt",
+  "ood_ppls": {
+    "8192": 31.787
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v62_scale_base/base_base_deltanet_hybrid/eval_ood_8192.json
+{
+  "mode": "base_eval",
+  "arch": "deltanet_hybrid",
+  "params": 136340832,
+  "ckpt": "runs/v62_scale_base/base_base_deltanet_hybrid/base_latest.pt",
+  "ood_ppls": {
+    "1024": 46.108,
+    "4096": 54.323
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v62_scale_base/base_base_deltanet_hybrid/eval_zeroshot_wikitext.json
+------------------------------------------------------------------------
+>>> [V6.2 Scale] llama_rope (base, 4 GPUs, steps=9000)
+------------------------------------------------------------------------
+/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+[rank0]:[W102 05:24:57.542625692 ProcessGroupNCCL.cpp:5324] Guessing device ID based on global rank. This can cause a hang if rank to GPU mapping is heterogeneous. You can specify device_id in init_process_group()
+NCCL version 2.29.3+cuda12.9
+=== BASE PRETRAIN [llama_rope | base] ===
+  params=135,973,632 | d_k=16 | d_v=48 | d_ff=2496 | dual_fiber=False | gauge_rank=0 | triton=True
+  mera=False | v6_core=False | gauge_rope=False | dual_swa=False | core_idx=[5]
+  world_size=4 | device=cuda:0 | bf16=True
+  data=data_cache/general_code_mix_disjoint_600m_bpe (tiktoken-gpt2, train_toks=588,000,000)
+  seq_len=1024 | eff_tokens/step=65,536 | wilson_w=0.0 | ponder_w=0.0
+  step     1/9000 | ce=10.9806 (ppl=58726.27) | wilson=0.0000 | lr=1.78e-06 |    12708 tok/s | VRAM=  6384MB
+  step   100/9000 | ce=7.0875 (ppl=1196.93) | wilson=0.0000 | lr=8.98e-05 |    68448 tok/s | VRAM=  7421MB
+  step   200/9000 | ce=6.1131 (ppl=451.75) | wilson=0.0000 | lr=1.79e-04 |    58732 tok/s | VRAM=  7421MB
+  step   300/9000 | ce=5.6486 (ppl=283.89) | wilson=0.0000 | lr=2.68e-04 |    54261 tok/s | VRAM=  7421MB
+  step   400/9000 | ce=5.3059 (ppl=201.52) | wilson=0.0000 | lr=3.56e-04 |    55036 tok/s | VRAM=  7421MB
+  step   500/9000 | ce=5.0068 (ppl=149.42) | wilson=0.0000 | lr=4.00e-04 |    57239 tok/s | VRAM=  7421MB
+  step   600/9000 | ce=4.8247 (ppl=124.55) | wilson=0.0000 | lr=4.00e-04 |    58705 tok/s | VRAM=  7421MB
+  step   700/9000 | ce=4.6671 (ppl=106.39) | wilson=0.0000 | lr=3.99e-04 |    59834 tok/s | VRAM=  7421MB
+  step   800/9000 | ce=4.6141 (ppl=100.90) | wilson=0.0000 | lr=3.99e-04 |    61168 tok/s | VRAM=  7421MB
+  step   900/9000 | ce=4.5668 (ppl= 96.23) | wilson=0.0000 | lr=3.98e-04 |    60647 tok/s | VRAM=  7421MB
+  step  1000/9000 | ce=4.3439 (ppl= 77.01) | wilson=0.0000 | lr=3.96e-04 |    59813 tok/s | VRAM=  7421MB
+  step  1100/9000 | ce=4.2204 (ppl= 68.06) | wilson=0.0000 | lr=3.95e-04 |    58057 tok/s | VRAM=  7421MB
+  step  1200/9000 | ce=4.2318 (ppl= 68.84) | wilson=0.0000 | lr=3.93e-04 |    56764 tok/s | VRAM=  7421MB
+  step  1300/9000 | ce=4.1786 (ppl= 65.27) | wilson=0.0000 | lr=3.91e-04 |    56613 tok/s | VRAM=  7421MB
+  step  1400/9000 | ce=4.1050 (ppl= 60.64) | wilson=0.0000 | lr=3.89e-04 |    56265 tok/s | VRAM=  7421MB
+  step  1500/9000 | ce=4.0378 (ppl= 56.70) | wilson=0.0000 | lr=3.87e-04 |    56416 tok/s | VRAM=  7421MB
+  step  1600/9000 | ce=4.0697 (ppl= 58.54) | wilson=0.0000 | lr=3.84e-04 |    55523 tok/s | VRAM=  7421MB
+  step  1700/9000 | ce=3.9696 (ppl= 52.96) | wilson=0.0000 | lr=3.81e-04 |    54997 tok/s | VRAM=  7421MB
+  step  1800/9000 | ce=3.9460 (ppl= 51.73) | wilson=0.0000 | lr=3.78e-04 |    54967 tok/s | VRAM=  7421MB
+  step  1900/9000 | ce=3.9861 (ppl= 53.85) | wilson=0.0000 | lr=3.75e-04 |    55532 tok/s | VRAM=  7421MB
+  step  2000/9000 | ce=3.8907 (ppl= 48.94) | wilson=0.0000 | lr=3.72e-04 |    55528 tok/s | VRAM=  7421MB
+  step  2100/9000 | ce=3.7734 (ppl= 43.53) | wilson=0.0000 | lr=3.68e-04 |    55017 tok/s | VRAM=  7421MB
+  step  2200/9000 | ce=3.8756 (ppl= 48.21) | wilson=0.0000 | lr=3.64e-04 |    55558 tok/s | VRAM=  7421MB
+  step  2300/9000 | ce=3.7963 (ppl= 44.54) | wilson=0.0000 | lr=3.60e-04 |    56104 tok/s | VRAM=  7421MB
+  step  2400/9000 | ce=3.8766 (ppl= 48.26) | wilson=0.0000 | lr=3.56e-04 |    56585 tok/s | VRAM=  7421MB
+  step  2500/9000 | ce=3.8595 (ppl= 47.44) | wilson=0.0000 | lr=3.51e-04 |    57017 tok/s | VRAM=  7421MB
+  step  2600/9000 | ce=3.8875 (ppl= 48.79) | wilson=0.0000 | lr=3.47e-04 |    56545 tok/s | VRAM=  7421MB
+  step  2700/9000 | ce=3.7296 (ppl= 41.66) | wilson=0.0000 | lr=3.42e-04 |    56020 tok/s | VRAM=  7421MB
+  step  2800/9000 | ce=3.7969 (ppl= 44.56) | wilson=0.0000 | lr=3.37e-04 |    56233 tok/s | VRAM=  7421MB
+  step  2900/9000 | ce=3.7487 (ppl= 42.47) | wilson=0.0000 | lr=3.32e-04 |    56574 tok/s | VRAM=  7421MB
+  step  3000/9000 | ce=3.7347 (ppl= 41.87) | wilson=0.0000 | lr=3.27e-04 |    56933 tok/s | VRAM=  7421MB
+/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+  [VAL OOD PPL] L=512: 43.69 | L=1024: 33.83 | L=2048: 60.50 | L=4096: 137.23 | val_wilson=0.0000
+  step  3100/9000 | ce=3.7709 (ppl= 43.42) | wilson=0.0000 | lr=3.21e-04 |    56555 tok/s | VRAM=  7421MB
+  step  3200/9000 | ce=3.7112 (ppl= 40.90) | wilson=0.0000 | lr=3.16e-04 |    56072 tok/s | VRAM=  7421MB
+  step  3300/9000 | ce=3.7031 (ppl= 40.57) | wilson=0.0000 | lr=3.10e-04 |    56270 tok/s | VRAM=  7421MB
+  step  3400/9000 | ce=3.6825 (ppl= 39.75) | wilson=0.0000 | lr=3.04e-04 |    56632 tok/s | VRAM=  7421MB
+  step  3500/9000 | ce=3.7285 (ppl= 41.62) | wilson=0.0000 | lr=2.98e-04 |    56793 tok/s | VRAM=  7421MB
+  step  3600/9000 | ce=3.6844 (ppl= 39.82) | wilson=0.0000 | lr=2.92e-04 |    56411 tok/s | VRAM=  7421MB
+  step  3700/9000 | ce=3.5475 (ppl= 34.73) | wilson=0.0000 | lr=2.86e-04 |    56036 tok/s | VRAM=  7421MB
+  step  3800/9000 | ce=3.6740 (ppl= 39.41) | wilson=0.0000 | lr=2.80e-04 |    56120 tok/s | VRAM=  7421MB
+  step  3900/9000 | ce=3.6777 (ppl= 39.55) | wilson=0.0000 | lr=2.74e-04 |    56304 tok/s | VRAM=  7421MB
+  step  4000/9000 | ce=3.6512 (ppl= 38.52) | wilson=0.0000 | lr=2.67e-04 |    55913 tok/s | VRAM=  7421MB
+  step  4100/9000 | ce=3.6767 (ppl= 39.52) | wilson=0.0000 | lr=2.61e-04 |    55601 tok/s | VRAM=  7421MB
+  step  4200/9000 | ce=3.6088 (ppl= 36.92) | wilson=0.0000 | lr=2.55e-04 |    55277 tok/s | VRAM=  7421MB
+  step  4300/9000 | ce=3.5551 (ppl= 34.99) | wilson=0.0000 | lr=2.48e-04 |    55202 tok/s | VRAM=  7421MB
+  step  4400/9000 | ce=3.6249 (ppl= 37.52) | wilson=0.0000 | lr=2.41e-04 |    54967 tok/s | VRAM=  7421MB
+  step  4500/9000 | ce=3.5347 (ppl= 34.28) | wilson=0.0000 | lr=2.35e-04 |    54800 tok/s | VRAM=  7421MB
+  step  4600/9000 | ce=3.5926 (ppl= 36.33) | wilson=0.0000 | lr=2.28e-04 |    54492 tok/s | VRAM=  7421MB
+  step  4700/9000 | ce=3.5425 (ppl= 34.55) | wilson=0.0000 | lr=2.22e-04 |    54238 tok/s | VRAM=  7421MB
+  step  4800/9000 | ce=3.4832 (ppl= 32.56) | wilson=0.0000 | lr=2.15e-04 |    54303 tok/s | VRAM=  7421MB
+  step  4900/9000 | ce=3.4744 (ppl= 32.28) | wilson=0.0000 | lr=2.08e-04 |    54215 tok/s | VRAM=  7421MB
+  step  5000/9000 | ce=3.5453 (ppl= 34.65) | wilson=0.0000 | lr=2.02e-04 |    53980 tok/s | VRAM=  7421MB
+  step  5100/9000 | ce=3.4961 (ppl= 32.99) | wilson=0.0000 | lr=1.95e-04 |    53828 tok/s | VRAM=  7421MB
+  step  5200/9000 | ce=3.5697 (ppl= 35.51) | wilson=0.0000 | lr=1.89e-04 |    54140 tok/s | VRAM=  7421MB
+  step  5300/9000 | ce=3.5286 (ppl= 34.08) | wilson=0.0000 | lr=1.82e-04 |    54366 tok/s | VRAM=  7421MB
+  step  5400/9000 | ce=3.5424 (ppl= 34.55) | wilson=0.0000 | lr=1.76e-04 |    54560 tok/s | VRAM=  7421MB
+  step  5500/9000 | ce=3.4154 (ppl= 30.43) | wilson=0.0000 | lr=1.69e-04 |    54778 tok/s | VRAM=  7421MB
+  step  5600/9000 | ce=3.5883 (ppl= 36.17) | wilson=0.0000 | lr=1.63e-04 |    54969 tok/s | VRAM=  7421MB
+  step  5700/9000 | ce=3.4623 (ppl= 31.89) | wilson=0.0000 | lr=1.57e-04 |    54842 tok/s | VRAM=  7421MB
+  step  5800/9000 | ce=3.5259 (ppl= 33.98) | wilson=0.0000 | lr=1.51e-04 |    54634 tok/s | VRAM=  7421MB
+  step  5900/9000 | ce=3.4997 (ppl= 33.11) | wilson=0.0000 | lr=1.45e-04 |    54648 tok/s | VRAM=  7421MB
+  step  6000/9000 | ce=3.5212 (ppl= 33.82) | wilson=0.0000 | lr=1.39e-04 |    54915 tok/s | VRAM=  7421MB
+  [VAL OOD PPL] L=512: 32.46 | L=1024: 25.62 | L=2048: 54.96 | L=4096: 146.59 | val_wilson=0.0000
+  step  6100/9000 | ce=3.4267 (ppl= 30.77) | wilson=0.0000 | lr=1.33e-04 |    55125 tok/s | VRAM=  7421MB
+  step  6200/9000 | ce=3.4888 (ppl= 32.75) | wilson=0.0000 | lr=1.27e-04 |    55025 tok/s | VRAM=  7421MB
+  step  6300/9000 | ce=3.4762 (ppl= 32.34) | wilson=0.0000 | lr=1.22e-04 |    54841 tok/s | VRAM=  7421MB
+  step  6400/9000 | ce=3.3821 (ppl= 29.43) | wilson=0.0000 | lr=1.16e-04 |    54911 tok/s | VRAM=  7421MB
+  step  6500/9000 | ce=3.4590 (ppl= 31.79) | wilson=0.0000 | lr=1.11e-04 |    55113 tok/s | VRAM=  7421MB
+  step  6600/9000 | ce=3.3423 (ppl= 28.28) | wilson=0.0000 | lr=1.06e-04 |    55383 tok/s | VRAM=  7421MB
+  step  6700/9000 | ce=3.4482 (ppl= 31.44) | wilson=0.0000 | lr=1.01e-04 |    55366 tok/s | VRAM=  7421MB
+  step  6800/9000 | ce=3.4060 (ppl= 30.14) | wilson=0.0000 | lr=9.57e-05 |    55184 tok/s | VRAM=  7421MB
+  step  6900/9000 | ce=3.3368 (ppl= 28.13) | wilson=0.0000 | lr=9.10e-05 |    55147 tok/s | VRAM=  7421MB
+  step  7000/9000 | ce=3.3585 (ppl= 28.75) | wilson=0.0000 | lr=8.65e-05 |    55062 tok/s | VRAM=  7421MB
+  step  7100/9000 | ce=3.4705 (ppl= 32.15) | wilson=0.0000 | lr=8.21e-05 |    54904 tok/s | VRAM=  7421MB
+  step  7200/9000 | ce=3.4223 (ppl= 30.64) | wilson=0.0000 | lr=7.80e-05 |    54736 tok/s | VRAM=  7421MB
+  step  7300/9000 | ce=3.3523 (ppl= 28.57) | wilson=0.0000 | lr=7.40e-05 |    54804 tok/s | VRAM=  7421MB
+  step  7400/9000 | ce=3.4773 (ppl= 32.37) | wilson=0.0000 | lr=7.02e-05 |    54847 tok/s | VRAM=  7421MB
+  step  7500/9000 | ce=3.3496 (ppl= 28.49) | wilson=0.0000 | lr=6.67e-05 |    54700 tok/s | VRAM=  7421MB
+  step  7600/9000 | ce=3.4441 (ppl= 31.32) | wilson=0.0000 | lr=6.33e-05 |    54529 tok/s | VRAM=  7421MB
+  step  7700/9000 | ce=3.3701 (ppl= 29.08) | wilson=0.0000 | lr=6.01e-05 |    54590 tok/s | VRAM=  7421MB
+  step  7800/9000 | ce=3.3176 (ppl= 27.59) | wilson=0.0000 | lr=5.72e-05 |    54794 tok/s | VRAM=  7421MB
+  step  7900/9000 | ce=3.4024 (ppl= 30.04) | wilson=0.0000 | lr=5.45e-05 |    54667 tok/s | VRAM=  7421MB
+  step  8000/9000 | ce=3.3302 (ppl= 27.94) | wilson=0.0000 | lr=5.20e-05 |    54558 tok/s | VRAM=  7421MB
+  step  8100/9000 | ce=3.3219 (ppl= 27.71) | wilson=0.0000 | lr=4.98e-05 |    54420 tok/s | VRAM=  7421MB
+  step  8200/9000 | ce=3.2908 (ppl= 26.86) | wilson=0.0000 | lr=4.77e-05 |    54602 tok/s | VRAM=  7421MB
+  step  8300/9000 | ce=3.4611 (ppl= 31.85) | wilson=0.0000 | lr=4.59e-05 |    54540 tok/s | VRAM=  7421MB
+  step  8400/9000 | ce=3.2633 (ppl= 26.13) | wilson=0.0000 | lr=4.44e-05 |    54472 tok/s | VRAM=  7421MB
+  step  8500/9000 | ce=3.4006 (ppl= 29.98) | wilson=0.0000 | lr=4.30e-05 |    54346 tok/s | VRAM=  7421MB
+  step  8600/9000 | ce=3.3804 (ppl= 29.38) | wilson=0.0000 | lr=4.19e-05 |    54362 tok/s | VRAM=  7421MB
+  step  8700/9000 | ce=3.4111 (ppl= 30.30) | wilson=0.0000 | lr=4.11e-05 |    54245 tok/s | VRAM=  7421MB
+  step  8800/9000 | ce=3.4157 (ppl= 30.44) | wilson=0.0000 | lr=4.05e-05 |    54213 tok/s | VRAM=  7421MB
+  step  8900/9000 | ce=3.3559 (ppl= 28.67) | wilson=0.0000 | lr=4.01e-05 |    54151 tok/s | VRAM=  7421MB
+  step  9000/9000 | ce=3.4065 (ppl= 30.16) | wilson=0.0000 | lr=4.00e-05 |    54030 tok/s | VRAM=  7421MB
+  [VAL OOD PPL] L=512: 29.77 | L=1024: 23.34 | L=2048: 53.02 | L=4096: 149.32 | val_wilson=0.0000
+{
+  "mode": "base_eval",
+  "arch": "llama_rope",
+  "params": 135973632,
+  "ckpt": "runs/v62_scale_base/base_base_llama_rope/base_latest.pt",
+  "ood_ppls": {
+    "512": 29.314,
+    "1024": 31.574,
+    "2048": 64.524,
+    "4096": 153.414
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v62_scale_base/base_base_llama_rope/eval_disjoint_id.json
+{
+  "mode": "base_eval",
+  "arch": "llama_rope",
+  "params": 135973632,
+  "ckpt": "runs/v62_scale_base/base_base_llama_rope/base_latest.pt",
+  "ood_ppls": {
+    "8192": 325.156
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v62_scale_base/base_base_llama_rope/eval_ood_8192.json
+{
+  "mode": "base_eval",
+  "arch": "llama_rope",
+  "params": 135973632,
+  "ckpt": "runs/v62_scale_base/base_base_llama_rope/base_latest.pt",
+  "ood_ppls": {
+    "1024": 47.296,
+    "4096": 278.31
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v62_scale_base/base_base_llama_rope/eval_zeroshot_wikitext.json
+# Holonomy-LM V6.2 Scaling Law Showdown (`base`, Strictly Document-Disjoint)
+
+- **Data Audit**: `exact_doc_overlap = 0` | `train_docs = 622578` | `val_docs = 11620` | `train_sha256 = 00cd54e54e22b582...`
+
+| Arch | Params | tok/s | VRAM (MB) | ID L=512 | ID L=1024 | ID L=2048 | ID L=4096 | OOD L=8192 | Wiki L=1024 | Wiki L=4096 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `holonomy_v62` | 135,955,560 | 33,978 | 8696 | 28.228 | 30.521 | 32.148 | 27.548 | 31.664 | 45.99 | 54.51 |
+| `deltanet_hybrid` | 136,340,832 | 41,163 | 8390 | 28.448 | 30.683 | 32.274 | 27.543 | 31.787 | 46.11 | 54.32 |
+| `llama_rope` | 135,973,632 | 54,030 | 7421 | 29.314 | 31.574 | 64.524 | 153.414 | 325.156 | 47.30 | 278.31 |
