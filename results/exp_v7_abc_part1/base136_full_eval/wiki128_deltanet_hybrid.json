@@ -1,0 +1,32 @@
+{
+  "mode": "base_eval",
+  "arch": "deltanet_hybrid",
+  "params": 136340832,
+  "ckpt": "runs/v62_scale_base/base_base_deltanet_hybrid/base_latest.pt",
+  "checkpoint_step": 9000,
+  "eval_counts": {
+    "1024": {
+      "batches": 128,
+      "windows": 256,
+      "targets": 261888
+    },
+    "4096": {
+      "batches": 65,
+      "windows": 129,
+      "targets": 528255
+    }
+  },
+  "eval_batch_limit": 128,
+  "ood_ppls": {
+    "1024": 62.752,
+    "4096": 54.932
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {},
+  "v7_geom_stats": {},
+  "run_id": "769cf110b0c2b2405228b0d19d5f66d95d8ce70343fbc77f26f1761d507ff967"
+}

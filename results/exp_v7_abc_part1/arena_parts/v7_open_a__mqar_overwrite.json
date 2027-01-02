@@ -1,0 +1,57 @@
+{
+  "task": "mqar_overwrite",
+  "archs": [
+    "v7_open_a"
+  ],
+  "preset": "tiny",
+  "steps": 2000,
+  "batch_size": 64,
+  "lr": 0.0008,
+  "wilson_weight": 0.0,
+  "ponder_weight": 0.0,
+  "eval_batches": 8,
+  "bf16": true,
+  "device": "cuda",
+  "seed": 42,
+  "tasks": {
+    "mqar_overwrite": {
+      "train_len": 96,
+      "eval_lengths": [
+        96,
+        256,
+        512,
+        1024
+      ],
+      "archs": {
+        "v7_open_a": {
+          "params": 5305612,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 608.81,
+          "eval_time_s": 19.95,
+          "eval_acc_pct": {
+            "96": 99.55,
+            "256": 99.27,
+            "512": 99.17,
+            "1024": 99.05
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "96": 96.48,
+            "256": 94.73,
+            "512": 93.55,
+            "1024": 93.16
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {},
+          "causal_interventions": {},
+          "v7_geom_stats": {},
+          "tt_scaling_acc_pct": {}
+        }
+      },
+      "end_metric": "terminal_queries_em"
+    }
+  },
+  "run_id": "fc8b4183e9bf55268d7a884c45c10e04b633fb54a13345721ac9a26e2e39fa5c"
+}

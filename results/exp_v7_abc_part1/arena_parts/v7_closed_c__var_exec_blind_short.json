@@ -1,0 +1,85 @@
+{
+  "task": "var_exec_blind_short",
+  "archs": [
+    "v7_closed_c"
+  ],
+  "preset": "tiny",
+  "steps": 2000,
+  "batch_size": 64,
+  "lr": 0.0008,
+  "wilson_weight": 0.0,
+  "ponder_weight": 0.0,
+  "eval_batches": 8,
+  "bf16": true,
+  "device": "cuda",
+  "seed": 42,
+  "tasks": {
+    "var_exec_blind_short": {
+      "train_len": 8,
+      "eval_lengths": [
+        8,
+        16,
+        24,
+        48
+      ],
+      "archs": {
+        "v7_closed_c": {
+          "params": 5324060,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 401.0,
+          "eval_time_s": 4.15,
+          "eval_acc_pct": {
+            "8": 92.19,
+            "16": 61.77,
+            "24": 34.28,
+            "48": 13.33
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "8": 75.78,
+            "16": 21.48,
+            "24": 2.93,
+            "48": 0.0
+          },
+          "exact_all4_pct": {
+            "8": 75.78,
+            "16": 21.48,
+            "24": 2.93,
+            "48": 0.0
+          },
+          "order_swap_em_pct": {
+            "8": 64.84,
+            "16": 14.06,
+            "24": 1.56,
+            "48": 0.0
+          },
+          "quadruplet_em_pct": {},
+          "causal_interventions": {},
+          "v7_geom_stats": {
+            "active_count": 46080.0,
+            "compat_ratio": 0.6432361006736755,
+            "compat_ratio_rand": 0.7118054032325745,
+            "compat_alignment": 0.06856930255889893,
+            "diffeo_exact_lhs_mean": 0.12365756928920746,
+            "diffeo_cons_lhs_mean": 0.2164529263973236,
+            "diffeo_exact_frac": 0.9722439646720886,
+            "diffeo_cons_frac": 0.9036458730697632,
+            "goldilocks_frac": 0.06859809160232544,
+            "jacobian_mean": 0.9602934122085571,
+            "jacobian_min": -0.5044602155685425,
+            "gamma_abs_mean": 0.9149561524391174,
+            "gamma_abs_max": 2.03125,
+            "z_mean": -0.13614536821842194,
+            "sample_count": 46080,
+            "jacobian_std": 0.20877495408058167,
+            "z_std": 0.6820313930511475
+          },
+          "tt_scaling_acc_pct": {}
+        }
+      },
+      "end_metric": "terminal_queries_em"
+    }
+  },
+  "run_id": "bff9c7cbdd31daf32407f2a3304da00fabca631cc25a8ae3248b6d92aa46cbdf"
+}

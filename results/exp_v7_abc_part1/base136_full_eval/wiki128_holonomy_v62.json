@@ -1,0 +1,32 @@
+{
+  "mode": "base_eval",
+  "arch": "holonomy_v62",
+  "params": 135955560,
+  "ckpt": "runs/v62_scale_base/base_base_holonomy_v62/base_latest.pt",
+  "checkpoint_step": 9000,
+  "eval_counts": {
+    "1024": {
+      "batches": 128,
+      "windows": 256,
+      "targets": 261888
+    },
+    "4096": {
+      "batches": 65,
+      "windows": 129,
+      "targets": 528255
+    }
+  },
+  "eval_batch_limit": 128,
+  "ood_ppls": {
+    "1024": 62.817,
+    "4096": 54.971
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {},
+  "v7_geom_stats": {},
+  "run_id": "8b8ebdf0b0bcfea05ed612d73aaa7e644e6ac7d6b3271977fa8fa28e7e82df62"
+}

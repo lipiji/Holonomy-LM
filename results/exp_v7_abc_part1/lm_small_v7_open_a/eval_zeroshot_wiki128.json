@@ -1,0 +1,32 @@
+{
+  "mode": "base_eval",
+  "arch": "v7_open_a",
+  "params": 57744252,
+  "ckpt": "runs/v7_abc/lm_small_v7_open_a/base_latest.pt",
+  "checkpoint_step": 2200,
+  "eval_counts": {
+    "1024": {
+      "batches": 128,
+      "windows": 256,
+      "targets": 261888
+    },
+    "4096": {
+      "batches": 65,
+      "windows": 129,
+      "targets": 528255
+    }
+  },
+  "eval_batch_limit": 128,
+  "ood_ppls": {
+    "1024": 125.857,
+    "4096": 111.8
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {},
+  "v7_geom_stats": {},
+  "run_id": "6b6ffbece1009e1e1a7922b53f960ce8f305092b0c0086620598239a66bfa64b"
+}

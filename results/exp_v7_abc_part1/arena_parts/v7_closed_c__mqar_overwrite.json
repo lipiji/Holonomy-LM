@@ -1,0 +1,75 @@
+{
+  "task": "mqar_overwrite",
+  "archs": [
+    "v7_closed_c"
+  ],
+  "preset": "tiny",
+  "steps": 2000,
+  "batch_size": 64,
+  "lr": 0.0008,
+  "wilson_weight": 0.0,
+  "ponder_weight": 0.0,
+  "eval_batches": 8,
+  "bf16": true,
+  "device": "cuda",
+  "seed": 42,
+  "tasks": {
+    "mqar_overwrite": {
+      "train_len": 96,
+      "eval_lengths": [
+        96,
+        256,
+        512,
+        1024
+      ],
+      "archs": {
+        "v7_closed_c": {
+          "params": 5342492,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 624.74,
+          "eval_time_s": 18.43,
+          "eval_acc_pct": {
+            "96": 99.33,
+            "256": 99.3,
+            "512": 98.87,
+            "1024": 98.87
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "96": 94.92,
+            "256": 94.92,
+            "512": 91.99,
+            "1024": 91.41
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {},
+          "causal_interventions": {},
+          "v7_geom_stats": {
+            "active_count": 98304.0,
+            "compat_ratio": 0.7358793616294861,
+            "compat_ratio_rand": 0.7436687350273132,
+            "compat_alignment": 0.0077893733978271484,
+            "diffeo_exact_lhs_mean": 0.05073307082056999,
+            "diffeo_cons_lhs_mean": 0.06798401474952698,
+            "diffeo_exact_frac": 1.0,
+            "diffeo_cons_frac": 1.0,
+            "goldilocks_frac": 0.0,
+            "jacobian_mean": 0.9765083193778992,
+            "jacobian_min": 0.5448874831199646,
+            "gamma_abs_mean": 1.023613452911377,
+            "gamma_abs_max": 2.828125,
+            "z_mean": -0.18630048632621765,
+            "sample_count": 98304,
+            "jacobian_std": 0.03470079228281975,
+            "z_std": 0.5734931230545044
+          },
+          "tt_scaling_acc_pct": {}
+        }
+      },
+      "end_metric": "terminal_queries_em"
+    }
+  },
+  "run_id": "1771c7cee75938acf8745cd22983ea3becfe6ebc7c66469f82bbe751009e67e3"
+}

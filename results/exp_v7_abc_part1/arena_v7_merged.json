@@ -1,0 +1,798 @@
+{
+  "tasks": {
+    "cond_a5": {
+      "train_len": 8,
+      "eval_lengths": [
+        8,
+        16,
+        32,
+        64
+      ],
+      "archs": {
+        "v7_open_a": {
+          "params": 5287180,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 424.73,
+          "eval_time_s": 2.75,
+          "eval_acc_pct": {
+            "8": 20.0,
+            "16": 20.12,
+            "32": 20.04,
+            "64": 19.92
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "8": 0.0,
+            "16": 0.0,
+            "32": 0.0,
+            "64": 0.0
+          },
+          "exact_all4_pct": {
+            "8": 0.0,
+            "16": 0.0,
+            "32": 0.0,
+            "64": 0.0
+          },
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {},
+          "causal_interventions": {
+            "8": {
+              "n_samples": 128,
+              "clean_correct_count": 0,
+              "clean_em_pct": 0.0
+            },
+            "16": {
+              "n_samples": 128,
+              "clean_correct_count": 0,
+              "clean_em_pct": 0.0
+            }
+          },
+          "v7_geom_stats": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "v7_framefree_b": {
+          "params": 5324060,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 418.74,
+          "eval_time_s": 5.84,
+          "eval_acc_pct": {
+            "8": 19.96,
+            "16": 19.96,
+            "32": 20.0,
+            "64": 19.96
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "8": 0.0,
+            "16": 0.0,
+            "32": 0.0,
+            "64": 0.0
+          },
+          "exact_all4_pct": {
+            "8": 0.0,
+            "16": 0.0,
+            "32": 0.0,
+            "64": 0.0
+          },
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {},
+          "causal_interventions": {
+            "8": {
+              "n_samples": 128,
+              "clean_correct_count": 0,
+              "clean_em_pct": 0.0,
+              "zero_gamma_em_pct": 0.0
+            },
+            "16": {
+              "n_samples": 128,
+              "clean_correct_count": 0,
+              "clean_em_pct": 0.0,
+              "zero_gamma_em_pct": 0.0
+            }
+          },
+          "v7_geom_stats": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "v7_closed_c": {
+          "params": 5324060,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 412.57,
+          "eval_time_s": 11.74,
+          "eval_acc_pct": {
+            "8": 20.0,
+            "16": 19.41,
+            "32": 20.04,
+            "64": 19.53
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "8": 0.0,
+            "16": 0.0,
+            "32": 0.0,
+            "64": 0.0
+          },
+          "exact_all4_pct": {
+            "8": 0.0,
+            "16": 0.0,
+            "32": 0.0,
+            "64": 0.0
+          },
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {},
+          "causal_interventions": {
+            "8": {
+              "n_samples": 128,
+              "clean_correct_count": 0,
+              "clean_em_pct": 0.0,
+              "zero_gamma_em_pct": 0.0,
+              "identity_frame_em_pct": 0.0,
+              "same_cond_swap_em_pct": 0.0,
+              "counter_cond_orig_em_pct": 0.0,
+              "counter_cond_target_em_pct": 0.0,
+              "same_cond_flip_em_pct": null,
+              "counter_cond_flip_em_pct": null,
+              "flip_gap_pp": null
+            },
+            "16": {
+              "n_samples": 128,
+              "clean_correct_count": 0,
+              "clean_em_pct": 0.0,
+              "zero_gamma_em_pct": 0.0,
+              "identity_frame_em_pct": 0.0,
+              "same_cond_swap_em_pct": 0.0,
+              "counter_cond_orig_em_pct": 0.0,
+              "counter_cond_target_em_pct": 0.0,
+              "same_cond_flip_em_pct": null,
+              "counter_cond_flip_em_pct": null,
+              "flip_gap_pp": null
+            }
+          },
+          "v7_geom_stats": {
+            "active_count": 49152.0,
+            "compat_ratio": 0.629675030708313,
+            "compat_ratio_rand": 0.725837767124176,
+            "compat_alignment": 0.09616273641586304,
+            "diffeo_exact_lhs_mean": 0.034621112048625946,
+            "diffeo_cons_lhs_mean": 0.05217345803976059,
+            "diffeo_exact_frac": 1.0,
+            "diffeo_cons_frac": 1.0,
+            "goldilocks_frac": 0.0,
+            "jacobian_mean": 0.9947492480278015,
+            "jacobian_min": 0.9395398497581482,
+            "gamma_abs_mean": 0.3261737823486328,
+            "gamma_abs_max": 0.703125,
+            "z_mean": -0.04951491206884384,
+            "sample_count": 49152,
+            "jacobian_std": 0.018411530181765556,
+            "z_std": 0.5411272048950195
+          },
+          "tt_scaling_acc_pct": {}
+        },
+        "v7_closed_c_g0": {
+          "params": 5324060,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 465.8,
+          "eval_time_s": 8.34,
+          "eval_acc_pct": {
+            "8": 19.96,
+            "16": 20.08,
+            "32": 19.65,
+            "64": 20.12
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "8": 0.0,
+            "16": 0.0,
+            "32": 0.0,
+            "64": 0.0
+          },
+          "exact_all4_pct": {
+            "8": 0.0,
+            "16": 0.0,
+            "32": 0.0,
+            "64": 0.0
+          },
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {},
+          "causal_interventions": {
+            "8": {
+              "n_samples": 128,
+              "clean_correct_count": 0,
+              "clean_em_pct": 0.0,
+              "zero_gamma_em_pct": 0.0,
+              "identity_frame_em_pct": 0.0,
+              "same_cond_swap_em_pct": 0.0,
+              "counter_cond_orig_em_pct": 0.0,
+              "counter_cond_target_em_pct": 0.0,
+              "same_cond_flip_em_pct": null,
+              "counter_cond_flip_em_pct": null,
+              "flip_gap_pp": null
+            },
+            "16": {
+              "n_samples": 128,
+              "clean_correct_count": 0,
+              "clean_em_pct": 0.0,
+              "zero_gamma_em_pct": 0.0,
+              "identity_frame_em_pct": 0.0,
+              "same_cond_swap_em_pct": 0.0,
+              "counter_cond_orig_em_pct": 0.0,
+              "counter_cond_target_em_pct": 0.0,
+              "same_cond_flip_em_pct": null,
+              "counter_cond_flip_em_pct": null,
+              "flip_gap_pp": null
+            }
+          },
+          "v7_geom_stats": {
+            "active_count": 49152.0,
+            "compat_ratio": 0.5901901721954346,
+            "compat_ratio_rand": 0.683066189289093,
+            "compat_alignment": 0.09287601709365845,
+            "diffeo_exact_lhs_mean": 0.03938842564821243,
+            "diffeo_cons_lhs_mean": 0.08785755932331085,
+            "diffeo_exact_frac": 1.0,
+            "diffeo_cons_frac": 1.0,
+            "goldilocks_frac": 0.0,
+            "jacobian_mean": 0.9982657432556152,
+            "jacobian_min": 0.8782809972763062,
+            "gamma_abs_mean": 0.32048118114471436,
+            "gamma_abs_max": 0.953125,
+            "z_mean": 0.17195263504981995,
+            "sample_count": 49152,
+            "jacobian_std": 0.025488240644335747,
+            "z_std": 0.5399993062019348
+          },
+          "tt_scaling_acc_pct": {}
+        }
+      },
+      "end_metric": "terminal_queries_em"
+    },
+    "dyn_alias_quad": {
+      "train_len": 8,
+      "eval_lengths": [
+        8,
+        16,
+        24,
+        48
+      ],
+      "archs": {
+        "v7_open_a": {
+          "params": 5287180,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 457.05,
+          "eval_time_s": 2.89,
+          "eval_acc_pct": {
+            "8": 23.24,
+            "16": 16.5,
+            "24": 15.04,
+            "48": 11.67
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "8": 0.0,
+            "16": 0.2,
+            "24": 0.0,
+            "48": 0.0
+          },
+          "exact_all4_pct": {
+            "8": 0.0,
+            "16": 0.2,
+            "24": 0.0,
+            "48": 0.0
+          },
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {
+            "8": 0.0,
+            "16": 0.0,
+            "24": 0.0,
+            "48": 0.0
+          },
+          "causal_interventions": {},
+          "v7_geom_stats": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "v7_framefree_b": {
+          "params": 5324060,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 438.57,
+          "eval_time_s": 4.38,
+          "eval_acc_pct": {
+            "8": 22.66,
+            "16": 16.02,
+            "24": 14.36,
+            "48": 11.28
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "8": 0.2,
+            "16": 0.0,
+            "24": 0.0,
+            "48": 0.0
+          },
+          "exact_all4_pct": {
+            "8": 0.2,
+            "16": 0.0,
+            "24": 0.0,
+            "48": 0.0
+          },
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {
+            "8": 0.0,
+            "16": 0.0,
+            "24": 0.0,
+            "48": 0.0
+          },
+          "causal_interventions": {},
+          "v7_geom_stats": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "v7_closed_c": {
+          "params": 5324060,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 439.86,
+          "eval_time_s": 3.76,
+          "eval_acc_pct": {
+            "8": 16.21,
+            "16": 13.72,
+            "24": 13.92,
+            "48": 10.99
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "8": 0.0,
+            "16": 0.2,
+            "24": 0.0,
+            "48": 0.0
+          },
+          "exact_all4_pct": {
+            "8": 0.0,
+            "16": 0.2,
+            "24": 0.0,
+            "48": 0.0
+          },
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {
+            "8": 0.0,
+            "16": 0.0,
+            "24": 0.0,
+            "48": 0.0
+          },
+          "causal_interventions": {},
+          "v7_geom_stats": {
+            "active_count": 37888.0,
+            "compat_ratio": 0.7723264694213867,
+            "compat_ratio_rand": 0.7335571050643921,
+            "compat_alignment": -0.03876936435699463,
+            "diffeo_exact_lhs_mean": 0.549201488494873,
+            "diffeo_cons_lhs_mean": 0.6782485246658325,
+            "diffeo_exact_frac": 0.8211043477058411,
+            "diffeo_cons_frac": 0.7928631901741028,
+            "goldilocks_frac": 0.02824113331735134,
+            "jacobian_mean": 0.9934507012367249,
+            "jacobian_min": -5.822787284851074,
+            "gamma_abs_mean": 1.0238267183303833,
+            "gamma_abs_max": 3.234375,
+            "z_mean": 0.21810787916183472,
+            "sample_count": 37888,
+            "jacobian_std": 0.7641217708587646,
+            "z_std": 0.5967797040939331
+          },
+          "tt_scaling_acc_pct": {}
+        },
+        "v7_closed_c_g0": {
+          "params": 5324060,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 429.7,
+          "eval_time_s": 7.11,
+          "eval_acc_pct": {
+            "8": 22.07,
+            "16": 16.65,
+            "24": 14.21,
+            "48": 11.91
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "8": 0.2,
+            "16": 0.0,
+            "24": 0.0,
+            "48": 0.0
+          },
+          "exact_all4_pct": {
+            "8": 0.2,
+            "16": 0.0,
+            "24": 0.0,
+            "48": 0.0
+          },
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {
+            "8": 0.0,
+            "16": 0.0,
+            "24": 0.0,
+            "48": 0.0
+          },
+          "causal_interventions": {},
+          "v7_geom_stats": {
+            "active_count": 37888.0,
+            "compat_ratio": 0.7362467050552368,
+            "compat_ratio_rand": 0.7040624618530273,
+            "compat_alignment": -0.03218424320220947,
+            "diffeo_exact_lhs_mean": 0.26449576020240784,
+            "diffeo_cons_lhs_mean": 0.3455275595188141,
+            "diffeo_exact_frac": 0.9233002662658691,
+            "diffeo_cons_frac": 0.8761349320411682,
+            "goldilocks_frac": 0.04716533049941063,
+            "jacobian_mean": 0.9092795848846436,
+            "jacobian_min": -1.4528536796569824,
+            "gamma_abs_mean": 0.6154174208641052,
+            "gamma_abs_max": 2.53125,
+            "z_mean": 0.016473455354571342,
+            "sample_count": 37888,
+            "jacobian_std": 0.3317919969558716,
+            "z_std": 0.5763317942619324
+          },
+          "tt_scaling_acc_pct": {}
+        }
+      },
+      "end_metric": "terminal_queries_em",
+      "quadruplet_filter": "final_branch_xor_distinct_states"
+    },
+    "mqar_overwrite": {
+      "train_len": 96,
+      "eval_lengths": [
+        96,
+        256,
+        512,
+        1024
+      ],
+      "archs": {
+        "v7_open_a": {
+          "params": 5305612,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 608.81,
+          "eval_time_s": 19.95,
+          "eval_acc_pct": {
+            "96": 99.55,
+            "256": 99.27,
+            "512": 99.17,
+            "1024": 99.05
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "96": 96.48,
+            "256": 94.73,
+            "512": 93.55,
+            "1024": 93.16
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {},
+          "causal_interventions": {},
+          "v7_geom_stats": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "v7_framefree_b": {
+          "params": 5342492,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 635.69,
+          "eval_time_s": 15.19,
+          "eval_acc_pct": {
+            "96": 21.77,
+            "256": 22.38,
+            "512": 21.13,
+            "1024": 20.83
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "96": 0.0,
+            "256": 0.0,
+            "512": 0.0,
+            "1024": 0.0
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {},
+          "causal_interventions": {},
+          "v7_geom_stats": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "v7_closed_c": {
+          "params": 5342492,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 624.74,
+          "eval_time_s": 18.43,
+          "eval_acc_pct": {
+            "96": 99.33,
+            "256": 99.3,
+            "512": 98.87,
+            "1024": 98.87
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "96": 94.92,
+            "256": 94.92,
+            "512": 91.99,
+            "1024": 91.41
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {},
+          "causal_interventions": {},
+          "v7_geom_stats": {
+            "active_count": 98304.0,
+            "compat_ratio": 0.7358793616294861,
+            "compat_ratio_rand": 0.7436687350273132,
+            "compat_alignment": 0.0077893733978271484,
+            "diffeo_exact_lhs_mean": 0.05073307082056999,
+            "diffeo_cons_lhs_mean": 0.06798401474952698,
+            "diffeo_exact_frac": 1.0,
+            "diffeo_cons_frac": 1.0,
+            "goldilocks_frac": 0.0,
+            "jacobian_mean": 0.9765083193778992,
+            "jacobian_min": 0.5448874831199646,
+            "gamma_abs_mean": 1.023613452911377,
+            "gamma_abs_max": 2.828125,
+            "z_mean": -0.18630048632621765,
+            "sample_count": 98304,
+            "jacobian_std": 0.03470079228281975,
+            "z_std": 0.5734931230545044
+          },
+          "tt_scaling_acc_pct": {}
+        },
+        "v7_closed_c_g0": {
+          "params": 5342492,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 643.46,
+          "eval_time_s": 14.29,
+          "eval_acc_pct": {
+            "96": 22.19,
+            "256": 22.53,
+            "512": 21.65,
+            "1024": 18.97
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "96": 0.0,
+            "256": 0.0,
+            "512": 0.0,
+            "1024": 0.0
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {},
+          "causal_interventions": {},
+          "v7_geom_stats": {
+            "active_count": 98304.0,
+            "compat_ratio": 0.7401812672615051,
+            "compat_ratio_rand": 0.7153883576393127,
+            "compat_alignment": -0.024792909622192383,
+            "diffeo_exact_lhs_mean": 0.026475436985492706,
+            "diffeo_cons_lhs_mean": 0.03720483556389809,
+            "diffeo_exact_frac": 0.9987691640853882,
+            "diffeo_cons_frac": 0.998748779296875,
+            "goldilocks_frac": 2.0345052689663135e-05,
+            "jacobian_mean": 0.9934787154197693,
+            "jacobian_min": 0.25724488496780396,
+            "gamma_abs_mean": 0.5229358673095703,
+            "gamma_abs_max": 2.03125,
+            "z_mean": 0.01464562676846981,
+            "sample_count": 98304,
+            "jacobian_std": 0.026364730671048164,
+            "z_std": 0.5759597420692444
+          },
+          "tt_scaling_acc_pct": {}
+        }
+      },
+      "end_metric": "terminal_queries_em"
+    },
+    "var_exec_blind_short": {
+      "train_len": 8,
+      "eval_lengths": [
+        8,
+        16,
+        24,
+        48
+      ],
+      "archs": {
+        "v7_open_a": {
+          "params": 5287180,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 391.51,
+          "eval_time_s": 4.79,
+          "eval_acc_pct": {
+            "8": 88.77,
+            "16": 61.04,
+            "24": 34.18,
+            "48": 13.72
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "8": 66.41,
+            "16": 22.46,
+            "24": 2.93,
+            "48": 0.2
+          },
+          "exact_all4_pct": {
+            "8": 66.41,
+            "16": 22.46,
+            "24": 2.93,
+            "48": 0.2
+          },
+          "order_swap_em_pct": {
+            "8": 58.59,
+            "16": 11.72,
+            "24": 1.56,
+            "48": 0.0
+          },
+          "quadruplet_em_pct": {},
+          "causal_interventions": {},
+          "v7_geom_stats": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "v7_framefree_b": {
+          "params": 5324060,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 409.94,
+          "eval_time_s": 2.8,
+          "eval_acc_pct": {
+            "8": 30.08,
+            "16": 21.58,
+            "24": 17.97,
+            "48": 13.92
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "8": 0.98,
+            "16": 0.0,
+            "24": 0.2,
+            "48": 0.2
+          },
+          "exact_all4_pct": {
+            "8": 0.98,
+            "16": 0.0,
+            "24": 0.2,
+            "48": 0.2
+          },
+          "order_swap_em_pct": {
+            "8": 0.0,
+            "16": 0.0,
+            "24": 0.0,
+            "48": 0.0
+          },
+          "quadruplet_em_pct": {},
+          "causal_interventions": {},
+          "v7_geom_stats": {},
+          "tt_scaling_acc_pct": {}
+        },
+        "v7_closed_c": {
+          "params": 5324060,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 401.0,
+          "eval_time_s": 4.15,
+          "eval_acc_pct": {
+            "8": 92.19,
+            "16": 61.77,
+            "24": 34.28,
+            "48": 13.33
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "8": 75.78,
+            "16": 21.48,
+            "24": 2.93,
+            "48": 0.0
+          },
+          "exact_all4_pct": {
+            "8": 75.78,
+            "16": 21.48,
+            "24": 2.93,
+            "48": 0.0
+          },
+          "order_swap_em_pct": {
+            "8": 64.84,
+            "16": 14.06,
+            "24": 1.56,
+            "48": 0.0
+          },
+          "quadruplet_em_pct": {},
+          "causal_interventions": {},
+          "v7_geom_stats": {
+            "active_count": 46080.0,
+            "compat_ratio": 0.6432361006736755,
+            "compat_ratio_rand": 0.7118054032325745,
+            "compat_alignment": 0.06856930255889893,
+            "diffeo_exact_lhs_mean": 0.12365756928920746,
+            "diffeo_cons_lhs_mean": 0.2164529263973236,
+            "diffeo_exact_frac": 0.9722439646720886,
+            "diffeo_cons_frac": 0.9036458730697632,
+            "goldilocks_frac": 0.06859809160232544,
+            "jacobian_mean": 0.9602934122085571,
+            "jacobian_min": -0.5044602155685425,
+            "gamma_abs_mean": 0.9149561524391174,
+            "gamma_abs_max": 2.03125,
+            "z_mean": -0.13614536821842194,
+            "sample_count": 46080,
+            "jacobian_std": 0.20877495408058167,
+            "z_std": 0.6820313930511475
+          },
+          "tt_scaling_acc_pct": {}
+        },
+        "v7_closed_c_g0": {
+          "params": 5324060,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 429.13,
+          "eval_time_s": 3.29,
+          "eval_acc_pct": {
+            "8": 90.82,
+            "16": 61.13,
+            "24": 37.84,
+            "48": 16.11
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "8": 72.46,
+            "16": 21.29,
+            "24": 4.49,
+            "48": 0.2
+          },
+          "exact_all4_pct": {
+            "8": 72.46,
+            "16": 21.29,
+            "24": 4.49,
+            "48": 0.2
+          },
+          "order_swap_em_pct": {
+            "8": 60.16,
+            "16": 14.06,
+            "24": 0.78,
+            "48": 0.0
+          },
+          "quadruplet_em_pct": {},
+          "causal_interventions": {},
+          "v7_geom_stats": {
+            "active_count": 46080.0,
+            "compat_ratio": 0.8290121555328369,
+            "compat_ratio_rand": 0.7295843958854675,
+            "compat_alignment": -0.09942775964736938,
+            "diffeo_exact_lhs_mean": 0.18769901990890503,
+            "diffeo_cons_lhs_mean": 0.21911685168743134,
+            "diffeo_exact_frac": 0.9313802123069763,
+            "diffeo_cons_frac": 0.8995659947395325,
+            "goldilocks_frac": 0.03181423619389534,
+            "jacobian_mean": 0.886722981929779,
+            "jacobian_min": -1.541367769241333,
+            "gamma_abs_mean": 0.9927606582641602,
+            "gamma_abs_max": 2.90625,
+            "z_mean": 0.09939245134592056,
+            "sample_count": 46080,
+            "jacobian_std": 0.29246485233306885,
+            "z_std": 0.7543665170669556
+          },
+          "tt_scaling_acc_pct": {}
+        }
+      },
+      "end_metric": "terminal_queries_em"
+    }
+  },
+  "config": {
+    "preset": "tiny",
+    "seed": 42,
+    "steps": 2000,
+    "batch_size": 64,
+    "eval_batches": 8
+  }
+}

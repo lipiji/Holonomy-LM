@@ -1,0 +1,44 @@
+{
+  "mode": "base_eval",
+  "arch": "v7_framefree_b",
+  "params": 57965484,
+  "ckpt": "runs/v7_abc/lm_small_v7_framefree_b/base_latest.pt",
+  "checkpoint_step": 2200,
+  "eval_counts": {
+    "512": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 130816
+    },
+    "1024": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 261888
+    },
+    "2048": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 524032
+    },
+    "4096": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 1048320
+    }
+  },
+  "eval_batch_limit": 64,
+  "ood_ppls": {
+    "512": 51.066,
+    "1024": 46.335,
+    "2048": 45.181,
+    "4096": 48.778
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {},
+  "v7_geom_stats": {},
+  "run_id": "c4ec631703876f4436a2af0f51a911ce284fb1b9222c1fd2f335c7c5fdb5134c"
+}

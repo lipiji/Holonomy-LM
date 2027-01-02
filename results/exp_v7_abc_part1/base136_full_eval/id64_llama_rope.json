@@ -1,0 +1,44 @@
+{
+  "mode": "base_eval",
+  "arch": "llama_rope",
+  "params": 135973632,
+  "ckpt": "runs/v62_scale_base/base_base_llama_rope/base_latest.pt",
+  "checkpoint_step": 9000,
+  "eval_counts": {
+    "512": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 130816
+    },
+    "1024": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 261888
+    },
+    "2048": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 524032
+    },
+    "4096": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 1048320
+    }
+  },
+  "eval_batch_limit": 64,
+  "ood_ppls": {
+    "512": 31.115,
+    "1024": 29.803,
+    "2048": 57.452,
+    "4096": 149.09
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {},
+  "v7_geom_stats": {},
+  "run_id": "e23d04fcc4287f9ff6e23b51a9cea40b009b6e439c2f804fa94eea44bf7a9d81"
+}

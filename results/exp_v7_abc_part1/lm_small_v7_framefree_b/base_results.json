@@ -1,0 +1,213 @@
+{
+  "stage": "base",
+  "run_id": "07c992d13d5bd416f4ca4cb4a32f4794ee2d50cea1e5ff932319b21dbb81ac5a",
+  "target_steps": 2200,
+  "completed": true,
+  "checkpoint_sha256": "8d7c07664d74c192f5c2d3eecc1fa48c1f1412188fdc23b0357ace7170dfc065",
+  "seed": 42,
+  "batch_size": 8,
+  "grad_accum": 2,
+  "d_ff": 1856,
+  "v62_d_ff": 1856,
+  "arch": "v7_framefree_b",
+  "preset": "small",
+  "params": 57965484,
+  "world_size": 4,
+  "steps": 2200,
+  "seq_len": 1024,
+  "val_ppls": {
+    "512": 50.773,
+    "1024": 35.421,
+    "2048": 42.489,
+    "4096": 49.839
+  },
+  "val_wilson_curvature": 0.0,
+  "peak_vram_mb": 9337.1,
+  "train_time_s": 2059.34,
+  "history": [
+    {
+      "step": 1,
+      "ce_loss": 10.8936,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 8064.7
+    },
+    {
+      "step": 100,
+      "ce_loss": 6.1974,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 63711.5
+    },
+    {
+      "step": 200,
+      "ce_loss": 5.5167,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 71135.9
+    },
+    {
+      "step": 300,
+      "ce_loss": 5.173,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 74638.3
+    },
+    {
+      "step": 400,
+      "ce_loss": 4.9149,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 76744.4
+    },
+    {
+      "step": 500,
+      "ce_loss": 4.6918,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 76951.3
+    },
+    {
+      "step": 600,
+      "ce_loss": 4.5085,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 74478.6
+    },
+    {
+      "step": 700,
+      "ce_loss": 4.3886,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 73384.3
+    },
+    {
+      "step": 800,
+      "ce_loss": 4.2866,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 72730.5
+    },
+    {
+      "step": 900,
+      "ce_loss": 4.0862,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 72324.0
+    },
+    {
+      "step": 1000,
+      "ce_loss": 4.0741,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 71452.1
+    },
+    {
+      "step": 1100,
+      "ce_loss": 4.0965,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 71409.9
+    },
+    {
+      "step": 1200,
+      "ce_loss": 3.9101,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 72349.9
+    },
+    {
+      "step": 1300,
+      "ce_loss": 4.0189,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 73211.3
+    },
+    {
+      "step": 1400,
+      "ce_loss": 3.9675,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 72579.1
+    },
+    {
+      "step": 1500,
+      "ce_loss": 4.0046,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 71755.9
+    },
+    {
+      "step": 1600,
+      "ce_loss": 3.9644,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 71150.5
+    },
+    {
+      "step": 1700,
+      "ce_loss": 3.9331,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 70816.3
+    },
+    {
+      "step": 1800,
+      "ce_loss": 3.8225,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 70615.3
+    },
+    {
+      "step": 1900,
+      "ce_loss": 3.7514,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 70304.1
+    },
+    {
+      "step": 2000,
+      "ce_loss": 3.7472,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 69870.9
+    },
+    {
+      "step": 2100,
+      "ce_loss": 3.7024,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 69546.5
+    },
+    {
+      "step": 2200,
+      "ce_loss": 3.7738,
+      "wilson": 0.0,
+      "think_hi": 0.0,
+      "think_lo": 0.0,
+      "tok_s": 70012.5
+    }
+  ]
+}

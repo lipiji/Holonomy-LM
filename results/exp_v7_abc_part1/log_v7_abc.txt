@@ -1,0 +1,687 @@
+========================================================================
+Holonomy-LM V7-Continuous Golden A / B / C Verification Suite
+  GPUs (4)  : 0 3 6 7
+  OUT_ROOT  : runs/v7_abc
+  Stage 1   : Arena (tiny, steps=2000, bs=64)
+  Stage 2   : Disjoint LM (small, bs=8/gpu x accum=2 x 4 GPUs = 65536 tok/step, steps=2200)
+========================================================================
+>>> [Stage 0] Running V7 Closed-Loop Tests, Full Suite, & Triton GPU Benchmark...
+.......................................                                  [100%]
+39 passed in 60.40s (0:01:00)
+[PASS] quaternion_chunk_product (err=3.58e-07), spin4_to_matrix (err=1.79e-07), & V6 quaternion_prefix_product (err=5.07e-07, stream=3.65e-07)
+[PASS] Flash-Holonomy V3 O(16) Full exact adjoint (T=53, dk=16, C=16): worst_err=7.15e-07
+[PASS] Flash-Holonomy V3 Dual-Fiber exact adjoint (T=53, dk=16, C=16): worst_err=5.96e-07
+[PASS] Flash-Holonomy V3 DeltaNet   exact adjoint (T=53, dk=16, C=16): worst_err=8.34e-07
+[PASS] Flash-Holonomy V3 Mamba      exact adjoint (T=53, dk=16, C=16): worst_err=4.77e-07
+[PASS] Flash-Holonomy V5 Quat-Direct O(16) Full exact adjoint (0 R/dR HBM!): worst_err=8.34e-07
+[PASS] Flash-Holonomy V5 Quat-Direct Dual-Fiber exact adjoint (0 R/dR HBM!): worst_err=9.54e-07
+[PASS] Non-Collapsing Curvature Thinking (after 40 AdamW steps): lo=1.330 < hi=2.329 (gap=+0.999) | V5 Core curv gap=+2.524 | TT-Scale K=1->6 depths: [0.15, 0.31, 0.46, 0.92]
+[PASS] V4.5 Non-Bypassable Core (base=[5, 6], tiny=[1, 2]) + 2-layer Core O(1) stream (err=4.77e-07) + K1/K3 delta=0.093 + V3/V4 strict=True compat!
+[PASS] V6/V3 Param & FFN parity (small, holonomy_full=57.71M, d_ff=1792): {'holonomy_v6': '57.98M (+0.47%, d_ff=1856)', 'deltanet_hybrid': '58.07M (+0.62%, d_ff=1920)', 'mamba_hybrid': '58.03M (+0.56%, d_ff=1920)', 'llama_rope': '57.75M (+0.06%, d_ff=1920)'}
+[PASS] V6/V3 Param & FFN parity (base, holonomy_full=135.75M, d_ff=2432): {'holonomy_v6': '136.46M (+0.52%, d_ff=2496)', 'deltanet_hybrid': '136.34M (+0.43%, d_ff=2560)', 'mamba_hybrid': '136.23M (+0.35%, d_ff=2560)', 'llama_rope': '135.97M (+0.16%, d_ff=2496)'}
+[PASS] V6/V3 Param & FFN parity (medium, holonomy_full=343.17M, d_ff=3200): {'holonomy_v6': '343.38M (+0.06%, d_ff=3264)', 'deltanet_hybrid': '343.06M (-0.03%, d_ff=3328)', 'mamba_hybrid': '342.69M (-0.14%, d_ff=3328)', 'llama_rope': '343.84M (+0.20%, d_ff=3392)'}
+[PASS] V6 First-Principles Unification verified: 0 ponder_loss, MERA=(32,64,128), Gauge-RoPE O(1) stream err=4.77e-07, chunk err=2.38e-07, ckpt grad err=0.00e+00, RM K=1..8 depths=[1.0, 1.366, 1.609, 1.792, 2.06, 2.256]
+[PASS] V6.1 P0/P1 Fixes Verified: Gauge-RoPE prefix err=1.49e-07 | train-EMA leak=0.0e+00 | DualKey grad=7.15e-07 (stream=9.54e-07) | SO(2) comm=0.0e+00 vs Spin(4)=0.014 | PAD-mask=exact | disjoint_overlap=0 | 6-way small parity={'ablate_deltanet': '57.28M(+0.57%,dff=1856)', 'ablate_dual_key': '57.09M(+0.22%,dff=1792)', 'ablate_abelian_so2': '56.83M(-0.23%,dff=1792)', 'ablate_spin4_all': '56.84M(-0.20%,dff=1792)', 'ablate_spin4_dual_fiber': '56.96M(+0.00%,dff=1792)', 'ablate_spin4_gauge_rope': '56.96M(+0.00%,dff=1792)', 'ablate_spin4_dual_gauge_rope': '56.96M(+0.00%,dff=1792)'}
+[PASS] V6.2 Unified Dual-Fiber & QuatPrefix Adjoint verified: prefix_adj_err=6.71e-07 | flat_swa_leak=0.0e+00 | curv_swa_act=3.76 | stream_err=1.67e-06 | ckpt_err=0.00e+00 | 0-extra-params=56,957,820
+[PASS] V3 DDP safety verified across ALL 22 archs x (ckpt=False/True) x (T=16/40)!
+[PASS] Strict causality verified across ALL 22 V3 archs (0 future leakage!)
+[PASS] V3 Dual-Fiber O(1) streaming decode exact (err=8.34e-07) & generate()/diagnose_curvature() OK!
+[PASS] DynamicNIAHTask verified across L=128..2048!
+[PASS] SFT exact prompt masking verified (prompt_len=16, resp_len=3)
+[PASS] Real 2-process DDP All-Reduce (v7_closed_c + grad_ckpt): diff=0.00e+00
+[PASS] Real 2-process DDP All-Reduce (holonomy_v62 + grad_ckpt): diff=0.00e+00
+[PASS] Real 2-process DDP All-Reduce (holonomy_v62_core + grad_ckpt): diff=0.00e+00
+[PASS] Real 2-process DDP All-Reduce (holonomy_v6 + grad_ckpt): diff=0.00e+00
+
+ALL HOLONOMY-LM V6.2 TESTS PASSED!
+[PASS] Triton V5 Quat-Direct (O(16) Full) exact match vs PyTorch: worst_err=1.67e-06
+[PASS] Triton V5 Quat-Direct (Dual-Fiber) exact match vs PyTorch: worst_err=1.91e-06
+[PASS] Triton V5 Quat-Direct (DeltaNet  ) exact match vs PyTorch: worst_err=1.07e-06
+[PASS] Triton V5 Quat-Direct (Mamba     ) exact match vs PyTorch: worst_err=1.19e-06
+[PASS] Triton V6.1 Dual-Key (ablate_dual_key) exact match vs PyTorch: worst_err=9.54e-07
+[PASS] Triton V6.2 QuatPrefix Scan (fwd+bwd, odd N=13, init=F/T) exact vs Hillis-Steele: worst_err=2.48e-05
+[BENCH V6.2 QuatPrefix B=16 T=1024 N=24] PyTorch Hillis-Steele=65.64ms | Triton-Fused=3.46ms (19.0x speedup!)
+[PASS] Triton V7 Closed-Loop Spin(4) Scan (fwd+bwd, odd N=13, init=F/T) exact vs PyTorch: worst_rel_err=6.22e-05
+[BENCH V7 Closed-Loop B=16 T=1024 N=24] Triton-Fused=5.67ms (vs Open-Loop QuatPrefix=3.46ms)
+[BENCH small B=4 T=1024 m=12] DeltaNet=9.69ms | V3.5-Matrix(incl. spin4)=24.53ms | V5-QuatDirect=12.33ms (1.99x faster vs V3.5, 1.27x of DeltaNet!)
+[BENCH base  B=4 T=1024 m=16] DeltaNet=9.73ms | V3.5-Matrix(incl. spin4)=25.37ms | V5-QuatDirect=12.73ms (1.99x faster vs V3.5, 1.31x of DeltaNet!)
+========================================================================
+>>> [Stage 0.5] 136M Large-Sample Backfill (up to 64 ID and 128 Wiki batches)
+========================================================================
+  [136M ID-64] holonomy_v62...
+{
+  "mode": "base_eval",
+  "arch": "holonomy_v62",
+  "params": 135955560,
+  "ckpt": "runs/v62_scale_base/base_base_holonomy_v62/base_latest.pt",
+  "checkpoint_step": 9000,
+  "eval_counts": {
+    "512": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 130816
+    },
+    "1024": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 261888
+    },
+    "2048": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 524032
+    },
+    "4096": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 1048320
+    }
+  },
+  "eval_batch_limit": 64,
+  "ood_ppls": {
+    "512": 30.011,
+    "1024": 28.909,
+    "2048": 28.312,
+    "4096": 29.232
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {},
+  "v7_geom_stats": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v7_abc/base136_full_eval/tmp1qn0c6d6/id64_holonomy_v62.json
+  [136M Wiki-128] holonomy_v62...
+{
+  "mode": "base_eval",
+  "arch": "holonomy_v62",
+  "params": 135955560,
+  "ckpt": "runs/v62_scale_base/base_base_holonomy_v62/base_latest.pt",
+  "checkpoint_step": 9000,
+  "eval_counts": {
+    "1024": {
+      "batches": 128,
+      "windows": 256,
+      "targets": 261888
+    },
+    "4096": {
+      "batches": 65,
+      "windows": 129,
+      "targets": 528255
+    }
+  },
+  "eval_batch_limit": 128,
+  "ood_ppls": {
+    "1024": 62.817,
+    "4096": 54.971
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {},
+  "v7_geom_stats": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v7_abc/base136_full_eval/tmpswd67_e_/wiki128_holonomy_v62.json
+  [136M ID-64] deltanet_hybrid...
+{
+  "mode": "base_eval",
+  "arch": "deltanet_hybrid",
+  "params": 136340832,
+  "ckpt": "runs/v62_scale_base/base_base_deltanet_hybrid/base_latest.pt",
+  "checkpoint_step": 9000,
+  "eval_counts": {
+    "512": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 130816
+    },
+    "1024": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 261888
+    },
+    "2048": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 524032
+    },
+    "4096": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 1048320
+    }
+  },
+  "eval_batch_limit": 64,
+  "ood_ppls": {
+    "512": 29.992,
+    "1024": 28.898,
+    "2048": 28.318,
+    "4096": 29.303
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {},
+  "v7_geom_stats": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v7_abc/base136_full_eval/tmp_s4v_v81/id64_deltanet_hybrid.json
+  [136M Wiki-128] deltanet_hybrid...
+{
+  "mode": "base_eval",
+  "arch": "deltanet_hybrid",
+  "params": 136340832,
+  "ckpt": "runs/v62_scale_base/base_base_deltanet_hybrid/base_latest.pt",
+  "checkpoint_step": 9000,
+  "eval_counts": {
+    "1024": {
+      "batches": 128,
+      "windows": 256,
+      "targets": 261888
+    },
+    "4096": {
+      "batches": 65,
+      "windows": 129,
+      "targets": 528255
+    }
+  },
+  "eval_batch_limit": 128,
+  "ood_ppls": {
+    "1024": 62.752,
+    "4096": 54.932
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {},
+  "v7_geom_stats": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v7_abc/base136_full_eval/tmpr436rq73/wiki128_deltanet_hybrid.json
+  [136M ID-64] llama_rope...
+{
+  "mode": "base_eval",
+  "arch": "llama_rope",
+  "params": 135973632,
+  "ckpt": "runs/v62_scale_base/base_base_llama_rope/base_latest.pt",
+  "checkpoint_step": 9000,
+  "eval_counts": {
+    "512": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 130816
+    },
+    "1024": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 261888
+    },
+    "2048": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 524032
+    },
+    "4096": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 1048320
+    }
+  },
+  "eval_batch_limit": 64,
+  "ood_ppls": {
+    "512": 31.115,
+    "1024": 29.803,
+    "2048": 57.452,
+    "4096": 149.09
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {},
+  "v7_geom_stats": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v7_abc/base136_full_eval/tmpr934k7em/id64_llama_rope.json
+  [136M Wiki-128] llama_rope...
+{
+  "mode": "base_eval",
+  "arch": "llama_rope",
+  "params": 135973632,
+  "ckpt": "runs/v62_scale_base/base_base_llama_rope/base_latest.pt",
+  "checkpoint_step": 9000,
+  "eval_counts": {
+    "1024": {
+      "batches": 128,
+      "windows": 256,
+      "targets": 261888
+    },
+    "4096": {
+      "batches": 65,
+      "windows": 129,
+      "targets": 528255
+    }
+  },
+  "eval_batch_limit": 128,
+  "ood_ppls": {
+    "1024": 63.777,
+    "4096": 256.593
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {},
+  "v7_geom_stats": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v7_abc/base136_full_eval/tmp1q1c957n/wiki128_llama_rope.json
+========================================================================
+>>> [Stage 1] 5M 4-Task V7 Mechanism Arena (A / B / C / C0)
+========================================================================
+  [Launch] GPU 0 -> v7_open_a on cond_a5
+  [Launch] GPU 3 -> v7_framefree_b on cond_a5
+  [Launch] GPU 6 -> v7_closed_c on cond_a5
+  [Launch] GPU 7 -> v7_closed_c_g0 on cond_a5
+  [Wait] Running wave in parallel: v7_open_a__cond_a5 v7_framefree_b__cond_a5 v7_closed_c__cond_a5 v7_closed_c_g0__cond_a5 ...
+      [Done] v7_open_a__cond_a5
+      [Done] v7_framefree_b__cond_a5
+      [Done] v7_closed_c__cond_a5
+      [Done] v7_closed_c_g0__cond_a5
+  [Launch] GPU 0 -> v7_open_a on dyn_alias_quad
+  [Launch] GPU 3 -> v7_framefree_b on dyn_alias_quad
+  [Launch] GPU 6 -> v7_closed_c on dyn_alias_quad
+  [Launch] GPU 7 -> v7_closed_c_g0 on dyn_alias_quad
+  [Wait] Running wave in parallel: v7_open_a__dyn_alias_quad v7_framefree_b__dyn_alias_quad v7_closed_c__dyn_alias_quad v7_closed_c_g0__dyn_alias_quad ...
+      [Done] v7_open_a__dyn_alias_quad
+      [Done] v7_framefree_b__dyn_alias_quad
+      [Done] v7_closed_c__dyn_alias_quad
+      [Done] v7_closed_c_g0__dyn_alias_quad
+  [Launch] GPU 0 -> v7_open_a on mqar_overwrite
+  [Launch] GPU 3 -> v7_framefree_b on mqar_overwrite
+  [Launch] GPU 6 -> v7_closed_c on mqar_overwrite
+  [Launch] GPU 7 -> v7_closed_c_g0 on mqar_overwrite
+  [Wait] Running wave in parallel: v7_open_a__mqar_overwrite v7_framefree_b__mqar_overwrite v7_closed_c__mqar_overwrite v7_closed_c_g0__mqar_overwrite ...
+      [Done] v7_open_a__mqar_overwrite
+      [Done] v7_framefree_b__mqar_overwrite
+      [Done] v7_closed_c__mqar_overwrite
+      [Done] v7_closed_c_g0__mqar_overwrite
+  [Launch] GPU 0 -> v7_open_a on var_exec_blind_short
+  [Launch] GPU 3 -> v7_framefree_b on var_exec_blind_short
+  [Launch] GPU 6 -> v7_closed_c on var_exec_blind_short
+  [Launch] GPU 7 -> v7_closed_c_g0 on var_exec_blind_short
+  [Wait] Running wave in parallel: v7_open_a__var_exec_blind_short v7_framefree_b__var_exec_blind_short v7_closed_c__var_exec_blind_short v7_closed_c_g0__var_exec_blind_short ...
+      [Done] v7_open_a__var_exec_blind_short
+      [Done] v7_framefree_b__var_exec_blind_short
+      [Done] v7_closed_c__var_exec_blind_short
+      [Done] v7_closed_c_g0__var_exec_blind_short
+========================================================================
+>>> [Stage 2] 57M Strictly Disjoint Real LM Golden A / B / C
+========================================================================
+[Disjoint] {'train_docs_checked': 176595, 'val_docs_checked': 3033, 'val_doc_tokens_checked': 2996753, 'exact_doc_overlap': 0, 'train_sha256': 'e65906d2d6ca0bfd5c1dcd60b8b79e48e68b526667505e3b445b97b544b2a714', 'val_sha256': '864bfd8028cd3979c38415d89f4e54056b01fffd92c24f36cd0b6322470de01c'}
+[start] runs/v7_abc/lm_small_v7_open_a
+/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+[rank0]:[W102 18:17:22.276881422 ProcessGroupNCCL.cpp:5324] Guessing device ID based on global rank. This can cause a hang if rank to GPU mapping is heterogeneous. You can specify device_id in init_process_group()
+NCCL version 2.29.3+cuda12.9
+=== BASE PRETRAIN [v7_open_a | small] ===
+  params=57,744,252 | d_k=16 | d_v=48 | d_ff=1856 | dual_fiber=True | gauge_rank=0 | triton=True
+  mera=False | v6_core=False | gauge_rope=True | dual_swa=True | cl_mode=none(g0=0.0) | core_idx=[3]
+  world_size=4 | device=cuda:0 | bf16=True
+  data=data_cache/general_code_mix_disjoint_150m_bpe (tiktoken-gpt2, train_toks=147,000,000)
+  seq_len=1024 | eff_tokens/step=65,536 | wilson_w=0.0 | ponder_w=0.0
+  step     1/2200 | ce=10.8910 (ppl=53690.36) | wilson=0.0000 | lr=1.09e-05 |     3103 tok/s | VRAM=  8800MB
+  step   100/2200 | ce=6.1935 (ppl=489.56) | wilson=0.0000 | lr=5.51e-04 |    54949 tok/s | VRAM=  9241MB
+  step   200/2200 | ce=5.5076 (ppl=246.55) | wilson=0.0000 | lr=5.98e-04 |    60197 tok/s | VRAM=  9241MB
+  step   300/2200 | ce=5.1565 (ppl=173.56) | wilson=0.0000 | lr=5.89e-04 |    62420 tok/s | VRAM=  9241MB
+  step   400/2200 | ce=4.9019 (ppl=134.54) | wilson=0.0000 | lr=5.75e-04 |    66696 tok/s | VRAM=  9241MB
+  step   500/2200 | ce=4.6744 (ppl=107.17) | wilson=0.0000 | lr=5.55e-04 |    66792 tok/s | VRAM=  9241MB
+  step   600/2200 | ce=4.4971 (ppl= 89.76) | wilson=0.0000 | lr=5.30e-04 |    67166 tok/s | VRAM=  9241MB
+  step   700/2200 | ce=4.3778 (ppl= 79.66) | wilson=0.0000 | lr=5.01e-04 |    67343 tok/s | VRAM=  9241MB
+  step   800/2200 | ce=4.2750 (ppl= 71.88) | wilson=0.0000 | lr=4.67e-04 |    67541 tok/s | VRAM=  9241MB
+  step   900/2200 | ce=4.0778 (ppl= 59.01) | wilson=0.0000 | lr=4.31e-04 |    68823 tok/s | VRAM=  9241MB
+  step  1000/2200 | ce=4.0700 (ppl= 58.55) | wilson=0.0000 | lr=3.92e-04 |    70953 tok/s | VRAM=  9241MB
+  step  1100/2200 | ce=4.0944 (ppl= 60.00) | wilson=0.0000 | lr=3.52e-04 |    71613 tok/s | VRAM=  9241MB
+/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+  [VAL OOD PPL] L=512: 65.52 | L=1024: 45.83 | L=2048: 55.21 | L=4096: 64.80 | val_wilson=0.0000
+  step  1200/2200 | ce=3.9074 (ppl= 49.77) | wilson=0.0000 | lr=3.12e-04 |    71113 tok/s | VRAM=  9241MB
+  step  1300/2200 | ce=4.0166 (ppl= 55.51) | wilson=0.0000 | lr=2.72e-04 |    70867 tok/s | VRAM=  9241MB
+  step  1400/2200 | ce=3.9623 (ppl= 52.58) | wilson=0.0000 | lr=2.33e-04 |    70790 tok/s | VRAM=  9241MB
+  step  1500/2200 | ce=4.0025 (ppl= 54.74) | wilson=0.0000 | lr=1.96e-04 |    70584 tok/s | VRAM=  9241MB
+  step  1600/2200 | ce=3.9645 (ppl= 52.69) | wilson=0.0000 | lr=1.63e-04 |    71344 tok/s | VRAM=  9241MB
+  step  1700/2200 | ce=3.9316 (ppl= 50.99) | wilson=0.0000 | lr=1.33e-04 |    71021 tok/s | VRAM=  9241MB
+  step  1800/2200 | ce=3.8198 (ppl= 45.59) | wilson=0.0000 | lr=1.07e-04 |    70812 tok/s | VRAM=  9241MB
+  step  1900/2200 | ce=3.7482 (ppl= 42.45) | wilson=0.0000 | lr=8.70e-05 |    71957 tok/s | VRAM=  9241MB
+  step  2000/2200 | ce=3.7476 (ppl= 42.42) | wilson=0.0000 | lr=7.21e-05 |    72668 tok/s | VRAM=  9241MB
+  step  2100/2200 | ce=3.7037 (ppl= 40.60) | wilson=0.0000 | lr=6.30e-05 |    72272 tok/s | VRAM=  9241MB
+  step  2200/2200 | ce=3.7756 (ppl= 43.62) | wilson=0.0000 | lr=6.00e-05 |    72107 tok/s | VRAM=  9241MB
+  [VAL OOD PPL] L=512: 49.27 | L=1024: 34.77 | L=2048: 41.94 | L=4096: 49.48 | val_wilson=0.0000
+{
+  "mode": "base_eval",
+  "arch": "v7_open_a",
+  "params": 57744252,
+  "ckpt": "runs/v7_abc/lm_small_v7_open_a/base_latest.pt",
+  "checkpoint_step": 2200,
+  "eval_counts": {
+    "512": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 130816
+    },
+    "1024": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 261888
+    },
+    "2048": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 524032
+    },
+    "4096": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 1048320
+    }
+  },
+  "eval_batch_limit": 64,
+  "ood_ppls": {
+    "512": 50.885,
+    "1024": 46.189,
+    "2048": 45.107,
+    "4096": 48.637
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {},
+  "v7_geom_stats": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v7_abc/lm_small_v7_open_a/tmpwhcg2st2/eval_disjoint_id64.json
+{
+  "mode": "base_eval",
+  "arch": "v7_open_a",
+  "params": 57744252,
+  "ckpt": "runs/v7_abc/lm_small_v7_open_a/base_latest.pt",
+  "checkpoint_step": 2200,
+  "eval_counts": {
+    "1024": {
+      "batches": 128,
+      "windows": 256,
+      "targets": 261888
+    },
+    "4096": {
+      "batches": 65,
+      "windows": 129,
+      "targets": 528255
+    }
+  },
+  "eval_batch_limit": 128,
+  "ood_ppls": {
+    "1024": 125.857,
+    "4096": 111.8
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {},
+  "v7_geom_stats": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v7_abc/lm_small_v7_open_a/tmpxrttxde8/eval_zeroshot_wiki128.json
+[start] runs/v7_abc/lm_small_v7_framefree_b
+/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+[rank0]:[W102 18:52:59.793443761 ProcessGroupNCCL.cpp:5324] Guessing device ID based on global rank. This can cause a hang if rank to GPU mapping is heterogeneous. You can specify device_id in init_process_group()
+NCCL version 2.29.3+cuda12.9
+=== BASE PRETRAIN [v7_framefree_b | small] ===
+  params=57,965,484 | d_k=16 | d_v=48 | d_ff=1856 | dual_fiber=True | gauge_rank=0 | triton=True
+  mera=False | v6_core=False | gauge_rope=True | dual_swa=True | cl_mode=frame_free_b(g0=0.05) | core_idx=[3]
+  world_size=4 | device=cuda:0 | bf16=True
+  data=data_cache/general_code_mix_disjoint_150m_bpe (tiktoken-gpt2, train_toks=147,000,000)
+  seq_len=1024 | eff_tokens/step=65,536 | wilson_w=0.0 | ponder_w=0.0
+  step     1/2200 | ce=10.8936 (ppl=53828.15) | wilson=0.0000 | lr=1.09e-05 |     8065 tok/s | VRAM=  8895MB
+  step   100/2200 | ce=6.1974 (ppl=491.45) | wilson=0.0000 | lr=5.51e-04 |    63711 tok/s | VRAM=  9337MB
+  step   200/2200 | ce=5.5167 (ppl=248.82) | wilson=0.0000 | lr=5.98e-04 |    71136 tok/s | VRAM=  9337MB
+  step   300/2200 | ce=5.1730 (ppl=176.45) | wilson=0.0000 | lr=5.89e-04 |    74638 tok/s | VRAM=  9337MB
+  step   400/2200 | ce=4.9149 (ppl=136.30) | wilson=0.0000 | lr=5.75e-04 |    76744 tok/s | VRAM=  9337MB
+  step   500/2200 | ce=4.6918 (ppl=109.05) | wilson=0.0000 | lr=5.55e-04 |    76951 tok/s | VRAM=  9337MB
+  step   600/2200 | ce=4.5085 (ppl= 90.79) | wilson=0.0000 | lr=5.30e-04 |    74479 tok/s | VRAM=  9337MB
+  step   700/2200 | ce=4.3886 (ppl= 80.53) | wilson=0.0000 | lr=5.01e-04 |    73384 tok/s | VRAM=  9337MB
+  step   800/2200 | ce=4.2866 (ppl= 72.72) | wilson=0.0000 | lr=4.67e-04 |    72731 tok/s | VRAM=  9337MB
+  step   900/2200 | ce=4.0862 (ppl= 59.52) | wilson=0.0000 | lr=4.31e-04 |    72324 tok/s | VRAM=  9337MB
+  step  1000/2200 | ce=4.0741 (ppl= 58.80) | wilson=0.0000 | lr=3.92e-04 |    71452 tok/s | VRAM=  9337MB
+  step  1100/2200 | ce=4.0965 (ppl= 60.13) | wilson=0.0000 | lr=3.52e-04 |    71410 tok/s | VRAM=  9337MB
+/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+  [VAL OOD PPL] L=512: 67.34 | L=1024: 46.85 | L=2048: 55.96 | L=4096: 65.49 | val_wilson=0.0000
+  step  1200/2200 | ce=3.9101 (ppl= 49.91) | wilson=0.0000 | lr=3.12e-04 |    72350 tok/s | VRAM=  9337MB
+  step  1300/2200 | ce=4.0189 (ppl= 55.64) | wilson=0.0000 | lr=2.72e-04 |    73211 tok/s | VRAM=  9337MB
+  step  1400/2200 | ce=3.9675 (ppl= 52.85) | wilson=0.0000 | lr=2.33e-04 |    72579 tok/s | VRAM=  9337MB
+  step  1500/2200 | ce=4.0046 (ppl= 54.85) | wilson=0.0000 | lr=1.96e-04 |    71756 tok/s | VRAM=  9337MB
+  step  1600/2200 | ce=3.9644 (ppl= 52.69) | wilson=0.0000 | lr=1.63e-04 |    71150 tok/s | VRAM=  9337MB
+  step  1700/2200 | ce=3.9331 (ppl= 51.07) | wilson=0.0000 | lr=1.33e-04 |    70816 tok/s | VRAM=  9337MB
+  step  1800/2200 | ce=3.8225 (ppl= 45.72) | wilson=0.0000 | lr=1.07e-04 |    70615 tok/s | VRAM=  9337MB
+  step  1900/2200 | ce=3.7514 (ppl= 42.58) | wilson=0.0000 | lr=8.70e-05 |    70304 tok/s | VRAM=  9337MB
+  step  2000/2200 | ce=3.7472 (ppl= 42.40) | wilson=0.0000 | lr=7.21e-05 |    69871 tok/s | VRAM=  9337MB
+  step  2100/2200 | ce=3.7024 (ppl= 40.55) | wilson=0.0000 | lr=6.30e-05 |    69546 tok/s | VRAM=  9337MB
+  step  2200/2200 | ce=3.7738 (ppl= 43.54) | wilson=0.0000 | lr=6.00e-05 |    70013 tok/s | VRAM=  9337MB
+  [VAL OOD PPL] L=512: 50.77 | L=1024: 35.42 | L=2048: 42.49 | L=4096: 49.84 | val_wilson=0.0000
+{
+  "mode": "base_eval",
+  "arch": "v7_framefree_b",
+  "params": 57965484,
+  "ckpt": "runs/v7_abc/lm_small_v7_framefree_b/base_latest.pt",
+  "checkpoint_step": 2200,
+  "eval_counts": {
+    "512": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 130816
+    },
+    "1024": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 261888
+    },
+    "2048": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 524032
+    },
+    "4096": {
+      "batches": 64,
+      "windows": 256,
+      "targets": 1048320
+    }
+  },
+  "eval_batch_limit": 64,
+  "ood_ppls": {
+    "512": 51.066,
+    "1024": 46.335,
+    "2048": 45.181,
+    "4096": 48.778
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {},
+  "v7_geom_stats": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v7_abc/lm_small_v7_framefree_b/tmpzn9qvojp/eval_disjoint_id64.json
+{
+  "mode": "base_eval",
+  "arch": "v7_framefree_b",
+  "params": 57965484,
+  "ckpt": "runs/v7_abc/lm_small_v7_framefree_b/base_latest.pt",
+  "checkpoint_step": 2200,
+  "eval_counts": {
+    "1024": {
+      "batches": 128,
+      "windows": 256,
+      "targets": 261888
+    },
+    "4096": {
+      "batches": 65,
+      "windows": 129,
+      "targets": 528255
+    }
+  },
+  "eval_batch_limit": 128,
+  "ood_ppls": {
+    "1024": 127.251,
+    "4096": 112.34
+  },
+  "avg_think_steps_used": 0.0,
+  "think_depth_high_curv": 0.0,
+  "think_depth_low_curv": 0.0,
+  "curv_driven_think_gap": 0.0,
+  "wilson_curvature_anomaly": {},
+  "test_time_scaling_ppl": {},
+  "v7_geom_stats": {}
+}
+
+Saved evaluation report to /data/pjli/workspace/Holonomy-LM/runs/v7_abc/lm_small_v7_framefree_b/tmpk78qxbc5/eval_zeroshot_wiki128.json
+[start] runs/v7_abc/lm_small_v7_closed_c
+/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+[rank0]:[W102 19:29:11.163698741 ProcessGroupNCCL.cpp:5324] Guessing device ID based on global rank. This can cause a hang if rank to GPU mapping is heterogeneous. You can specify device_id in init_process_group()
+NCCL version 2.29.3+cuda12.9
+=== BASE PRETRAIN [v7_closed_c | small] ===
+  params=57,965,484 | d_k=16 | d_v=48 | d_ff=1856 | dual_fiber=True | gauge_rank=0 | triton=True
+  mera=False | v6_core=False | gauge_rope=True | dual_swa=True | cl_mode=closed_loop_c(g0=0.05) | core_idx=[3]
+  world_size=4 | device=cuda:0 | bf16=True
+  data=data_cache/general_code_mix_disjoint_150m_bpe (tiktoken-gpt2, train_toks=147,000,000)
+  seq_len=1024 | eff_tokens/step=65,536 | wilson_w=0.0 | ponder_w=0.0
+  step     1/2200 | ce=10.8936 (ppl=53829.41) | wilson=0.0000 | lr=1.09e-05 |    10820 tok/s | VRAM=  8858MB
+  step   100/2200 | ce=6.1917 (ppl=488.69) | wilson=0.0000 | lr=5.51e-04 |    62776 tok/s | VRAM=  9300MB
+  step   200/2200 | ce=5.6927 (ppl=296.69) | wilson=0.0000 | lr=5.98e-04 |    63647 tok/s | VRAM=  9300MB
+  step   300/2200 | ce=nan (ppl=   nan) | wilson=0.0000 | lr=5.89e-04 |    63749 tok/s | VRAM=  9300MB
+  step   400/2200 | ce=nan (ppl=   nan) | wilson=0.0000 | lr=5.75e-04 |    66631 tok/s | VRAM=  9300MB
+  step   500/2200 | ce=nan (ppl=   nan) | wilson=0.0000 | lr=5.55e-04 |    69393 tok/s | VRAM=  9300MB
+  step   600/2200 | ce=nan (ppl=   nan) | wilson=0.0000 | lr=5.30e-04 |    69450 tok/s | VRAM=  9300MB
+  step   700/2200 | ce=nan (ppl=   nan) | wilson=0.0000 | lr=5.01e-04 |    69357 tok/s | VRAM=  9300MB
+  step   800/2200 | ce=nan (ppl=   nan) | wilson=0.0000 | lr=4.67e-04 |    68508 tok/s | VRAM=  9300MB
+  step   900/2200 | ce=nan (ppl=   nan) | wilson=0.0000 | lr=4.31e-04 |    68632 tok/s | VRAM=  9300MB
+  step  1000/2200 | ce=nan (ppl=   nan) | wilson=0.0000 | lr=3.92e-04 |    69349 tok/s | VRAM=  9300MB
+  step  1100/2200 | ce=nan (ppl=   nan) | wilson=0.0000 | lr=3.52e-04 |    69826 tok/s | VRAM=  9300MB
+/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+[rank0]: Traceback (most recent call last):
+[rank0]:   File "/data/pjli/workspace/Holonomy-LM/scripts/train_base.py", line 373, in <module>
+[rank0]:     main()
+[rank0]:     ~~~~^^
+[rank0]:   File "/data/pjli/workspace/Holonomy-LM/scripts/train_base.py", line 321, in main
+[rank0]:     ppls, val_w = evaluate_val_ppls(
+[rank0]:                   ~~~~~~~~~~~~~~~~~^
+[rank0]:         model, data_dir / "val.bin", args.eval_lengths,
+[rank0]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:         batch_size=1, device=ctx.device, amp_enabled=amp_enabled
+[rank0]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:     )
+[rank0]:     ^
+[rank0]:   File "/data/pjli/anaconda3/lib/python3.13/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+[rank0]:     return func(*args, **kwargs)
+[rank0]:   File "/data/pjli/workspace/Holonomy-LM/scripts/train_base.py", line 108, in evaluate_val_ppls
+[rank0]:     stats.add(out["ce_loss"].item(), y)
+[rank0]:     ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/data/pjli/workspace/Holonomy-LM/data/pretrain_data.py", line 657, in add
+[rank0]:     raise ValueError("Non-finite validation loss")
+[rank0]: ValueError: Non-finite validation loss
+[rank0]:[W102 19:46:41.745134458 ProcessGroupNCCL.cpp:1647] Warning: WARNING: destroy_process_group() was not called before program exit, which can leak resources. For more info, please see https://pytorch.org/docs/stable/distributed.html#shutdown (function operator())
+W0102 19:46:43.556000 2924673 site-packages/torch/distributed/elastic/multiprocessing/api.py:1014] Sending process 2924850 closing signal SIGTERM
+W0102 19:46:43.557000 2924673 site-packages/torch/distributed/elastic/multiprocessing/api.py:1014] Sending process 2924851 closing signal SIGTERM
+W0102 19:46:43.558000 2924673 site-packages/torch/distributed/elastic/multiprocessing/api.py:1014] Sending process 2924852 closing signal SIGTERM
+E0102 19:46:46.994000 2924673 site-packages/torch/distributed/elastic/multiprocessing/api.py:988] failed (exitcode: 1) local_rank: 0 (pid: 2924849) of binary: /data/pjli/anaconda3/bin/python3.13
+Traceback (most recent call last):
+  File "/data/pjli/anaconda3/bin/torchrun", line 7, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/elastic/multiprocessing/errors/__init__.py", line 367, in wrapper
+    return f(*args, **kwargs)
+  File "/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/run.py", line 1016, in main
+    run(args)
+    ~~~^^^^^^
+  File "/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/run.py", line 1007, in run
+    elastic_launch(
+    ~~~~~~~~~~~~~~~
+        config=config,
+        ~~~~~~~~~~~~~~
+        entrypoint=cmd,
+        ~~~~~~~~~~~~~~~
+    )(*cmd_args)
+    ~^^^^^^^^^^^
+  File "/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/launcher/api.py", line 191, in __call__
+    return launch_agent(self._config, self._entrypoint, list(args))
+  File "/data/pjli/anaconda3/lib/python3.13/site-packages/torch/distributed/launcher/api.py", line 371, in launch_agent
+    raise ChildFailedError(
+    ...<2 lines>...
+    )
+torch.distributed.elastic.multiprocessing.errors.ChildFailedError: 
+============================================================
+scripts/train_base.py FAILED
+------------------------------------------------------------
+Failures:
+[1]:
+  time      : 2027-01-02_19:46:46
+  host      : localhost.localdomain
+  rank      : 1 (local_rank: 1)
+  exitcode  : -15 (pid: 2924850)  (SIGTERM)
+  error_file: <N/A>
+  traceback : Signal 15 (SIGTERM) received by PID 2924850
+[2]:
+  time      : 2027-01-02_19:46:46
+  host      : localhost.localdomain
+  rank      : 2 (local_rank: 2)
+  exitcode  : -15 (pid: 2924851)  (SIGTERM)
+  error_file: <N/A>
+  traceback : Signal 15 (SIGTERM) received by PID 2924851
+[3]:
+  time      : 2027-01-02_19:46:46
+  host      : localhost.localdomain
+  rank      : 3 (local_rank: 3)
+  exitcode  : -15 (pid: 2924852)  (SIGTERM)
+  error_file: <N/A>
+  traceback : Signal 15 (SIGTERM) received by PID 2924852
+------------------------------------------------------------
+Root Cause (first observed failure):
+[0]:
+  time      : 2027-01-02_19:46:43
+  host      : localhost.localdomain
+  rank      : 0 (local_rank: 0)
+  exitcode  : 1 (pid: 2924849) 
+  error_file: <N/A>
+  traceback : To enable traceback see: https://pytorch.org/docs/stable/elastic/errors.html
+============================================================
+Traceback (most recent call last):
+  File "/data/pjli/workspace/Holonomy-LM/scripts/v7_suite.py", line 160, in <module>
+    run_job(args)
+    ~~~~~~~^^^^^^
+  File "/data/pjli/workspace/Holonomy-LM/scripts/v7_suite.py", line 130, in run_job
+    subprocess.run(args, check=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/data/pjli/anaconda3/lib/python3.13/subprocess.py", line 577, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['torchrun', '--nproc_per_node=4', '--master_port=29544', 'scripts/train_base.py', '--arch', 'v7_closed_c', '--preset', 'small', '--data-dir', 'data_cache/general_code_mix_disjoint_150m_bpe', '--seq-len', '1024', '--eval-lengths', '512', '1024', '2048', '4096', '--batch-size', '8', '--grad-accum', '2', '--seed', '42', '--steps', '2200', '--eval-every', '1100', '--lr', '6e-4', '--wilson-weight', '0.0', '--ponder-weight', '0.0', '--bf16', '--out-dir', 'runs/v7_abc/lm_small_v7_closed_c', '--run-id', '60b46eb50e0b87e0ce97a3c659bada26af8874aa03052b90f8cb14dfcd5d6b94']' returned non-zero exit status 1.

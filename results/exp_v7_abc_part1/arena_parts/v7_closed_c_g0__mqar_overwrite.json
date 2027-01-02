@@ -1,0 +1,75 @@
+{
+  "task": "mqar_overwrite",
+  "archs": [
+    "v7_closed_c_g0"
+  ],
+  "preset": "tiny",
+  "steps": 2000,
+  "batch_size": 64,
+  "lr": 0.0008,
+  "wilson_weight": 0.0,
+  "ponder_weight": 0.0,
+  "eval_batches": 8,
+  "bf16": true,
+  "device": "cuda",
+  "seed": 42,
+  "tasks": {
+    "mqar_overwrite": {
+      "train_len": 96,
+      "eval_lengths": [
+        96,
+        256,
+        512,
+        1024
+      ],
+      "archs": {
+        "v7_closed_c_g0": {
+          "params": 5342492,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 643.46,
+          "eval_time_s": 14.29,
+          "eval_acc_pct": {
+            "96": 22.19,
+            "256": 22.53,
+            "512": 21.65,
+            "1024": 18.97
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "96": 0.0,
+            "256": 0.0,
+            "512": 0.0,
+            "1024": 0.0
+          },
+          "exact_all4_pct": {},
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {},
+          "causal_interventions": {},
+          "v7_geom_stats": {
+            "active_count": 98304.0,
+            "compat_ratio": 0.7401812672615051,
+            "compat_ratio_rand": 0.7153883576393127,
+            "compat_alignment": -0.024792909622192383,
+            "diffeo_exact_lhs_mean": 0.026475436985492706,
+            "diffeo_cons_lhs_mean": 0.03720483556389809,
+            "diffeo_exact_frac": 0.9987691640853882,
+            "diffeo_cons_frac": 0.998748779296875,
+            "goldilocks_frac": 2.0345052689663135e-05,
+            "jacobian_mean": 0.9934787154197693,
+            "jacobian_min": 0.25724488496780396,
+            "gamma_abs_mean": 0.5229358673095703,
+            "gamma_abs_max": 2.03125,
+            "z_mean": 0.01464562676846981,
+            "sample_count": 98304,
+            "jacobian_std": 0.026364730671048164,
+            "z_std": 0.5759597420692444
+          },
+          "tt_scaling_acc_pct": {}
+        }
+      },
+      "end_metric": "terminal_queries_em"
+    }
+  },
+  "run_id": "d445520e7d3a16d58c70908dbd0f336b773eba1aaf6322aa9b98db726c0ca567"
+}

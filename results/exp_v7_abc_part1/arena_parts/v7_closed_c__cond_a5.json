@@ -1,0 +1,107 @@
+{
+  "task": "cond_a5",
+  "archs": [
+    "v7_closed_c"
+  ],
+  "preset": "tiny",
+  "steps": 2000,
+  "batch_size": 64,
+  "lr": 0.0008,
+  "wilson_weight": 0.0,
+  "ponder_weight": 0.0,
+  "eval_batches": 8,
+  "bf16": true,
+  "device": "cuda",
+  "seed": 42,
+  "tasks": {
+    "cond_a5": {
+      "train_len": 8,
+      "eval_lengths": [
+        8,
+        16,
+        32,
+        64
+      ],
+      "archs": {
+        "v7_closed_c": {
+          "params": 5324060,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 412.57,
+          "eval_time_s": 11.74,
+          "eval_acc_pct": {
+            "8": 20.0,
+            "16": 19.41,
+            "32": 20.04,
+            "64": 19.53
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "8": 0.0,
+            "16": 0.0,
+            "32": 0.0,
+            "64": 0.0
+          },
+          "exact_all4_pct": {
+            "8": 0.0,
+            "16": 0.0,
+            "32": 0.0,
+            "64": 0.0
+          },
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {},
+          "causal_interventions": {
+            "8": {
+              "n_samples": 128,
+              "clean_correct_count": 0,
+              "clean_em_pct": 0.0,
+              "zero_gamma_em_pct": 0.0,
+              "identity_frame_em_pct": 0.0,
+              "same_cond_swap_em_pct": 0.0,
+              "counter_cond_orig_em_pct": 0.0,
+              "counter_cond_target_em_pct": 0.0,
+              "same_cond_flip_em_pct": null,
+              "counter_cond_flip_em_pct": null,
+              "flip_gap_pp": null
+            },
+            "16": {
+              "n_samples": 128,
+              "clean_correct_count": 0,
+              "clean_em_pct": 0.0,
+              "zero_gamma_em_pct": 0.0,
+              "identity_frame_em_pct": 0.0,
+              "same_cond_swap_em_pct": 0.0,
+              "counter_cond_orig_em_pct": 0.0,
+              "counter_cond_target_em_pct": 0.0,
+              "same_cond_flip_em_pct": null,
+              "counter_cond_flip_em_pct": null,
+              "flip_gap_pp": null
+            }
+          },
+          "v7_geom_stats": {
+            "active_count": 49152.0,
+            "compat_ratio": 0.629675030708313,
+            "compat_ratio_rand": 0.725837767124176,
+            "compat_alignment": 0.09616273641586304,
+            "diffeo_exact_lhs_mean": 0.034621112048625946,
+            "diffeo_cons_lhs_mean": 0.05217345803976059,
+            "diffeo_exact_frac": 1.0,
+            "diffeo_cons_frac": 1.0,
+            "goldilocks_frac": 0.0,
+            "jacobian_mean": 0.9947492480278015,
+            "jacobian_min": 0.9395398497581482,
+            "gamma_abs_mean": 0.3261737823486328,
+            "gamma_abs_max": 0.703125,
+            "z_mean": -0.04951491206884384,
+            "sample_count": 49152,
+            "jacobian_std": 0.018411530181765556,
+            "z_std": 0.5411272048950195
+          },
+          "tt_scaling_acc_pct": {}
+        }
+      },
+      "end_metric": "terminal_queries_em"
+    }
+  },
+  "run_id": "50498d774c15ce1407ed64bf9ea7e3c350415b448d07fa2db97f13500aa04f90"
+}
