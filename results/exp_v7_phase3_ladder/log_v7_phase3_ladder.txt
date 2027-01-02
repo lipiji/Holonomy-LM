@@ -1,0 +1,13 @@
+[1] /data/pjli/workspace/Holonomy-LM/runs/v7_phase3/tiny_cuda_0919e837066a/train_1/cond_a5_A_seed42.json
+[5] /data/pjli/workspace/Holonomy-LM/runs/v7_phase3/tiny_cuda_0919e837066a/train_1/cond_a5_C_seed42.json
+[6] /data/pjli/workspace/Holonomy-LM/runs/v7_phase3/tiny_cuda_0919e837066a/train_1/dyn_alias_quad_A_seed42.json
+[7] /data/pjli/workspace/Holonomy-LM/runs/v7_phase3/tiny_cuda_0919e837066a/train_1/dyn_alias_quad_C_seed42.json
+[1] /data/pjli/workspace/Holonomy-LM/runs/v7_phase3/tiny_cuda_0919e837066a/train_2/cond_a5_A_seed42.json
+[6] /data/pjli/workspace/Holonomy-LM/runs/v7_phase3/tiny_cuda_0919e837066a/train_2/dyn_alias_quad_A_seed42.json
+[7] /data/pjli/workspace/Holonomy-LM/runs/v7_phase3/tiny_cuda_0919e837066a/train_2/dyn_alias_quad_C_seed42.json
+[5] /data/pjli/workspace/Holonomy-LM/runs/v7_phase3/tiny_cuda_0919e837066a/train_2/cond_a5_C_seed42.json
+[1] /data/pjli/workspace/Holonomy-LM/runs/v7_phase3/tiny_cuda_0919e837066a/train_4/cond_a5_A_seed42.json
+[6] /data/pjli/workspace/Holonomy-LM/runs/v7_phase3/tiny_cuda_0919e837066a/train_4/dyn_alias_quad_A_seed42.json
+[5] /data/pjli/workspace/Holonomy-LM/runs/v7_phase3/tiny_cuda_0919e837066a/train_4/cond_a5_C_seed42.json
+[7] /data/pjli/workspace/Holonomy-LM/runs/v7_phase3/tiny_cuda_0919e837066a/train_4/dyn_alias_quad_C_seed42.json
+Phase 3 report: /data/pjli/workspace/Holonomy-LM/runs/v7_phase3/tiny_cuda_0919e837066a/summary_1-2-4_cond_a5-dyn_alias_quad_A-C_42.{json,md}

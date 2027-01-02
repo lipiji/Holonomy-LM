@@ -1,0 +1,5750 @@
+{
+  "config": {
+    "courses": [
+      "1",
+      "2",
+      "4"
+    ],
+    "archs": [
+      "A",
+      "C"
+    ],
+    "tasks": [
+      "cond_a5",
+      "dyn_alias_quad"
+    ],
+    "seeds": [
+      42
+    ],
+    "device": "cuda",
+    "preset": "tiny",
+    "steps": 2000,
+    "batch_size": 64,
+    "eval_batches": 8,
+    "lr": 0.0008,
+    "out_root": "runs/v7_phase3",
+    "dry_run": false
+  },
+  "jobs": [
+    "train_1/cond_a5_A_seed42.json",
+    "train_1/cond_a5_C_seed42.json",
+    "train_1/dyn_alias_quad_A_seed42.json",
+    "train_1/dyn_alias_quad_C_seed42.json",
+    "train_2/cond_a5_A_seed42.json",
+    "train_2/cond_a5_C_seed42.json",
+    "train_2/dyn_alias_quad_A_seed42.json",
+    "train_2/dyn_alias_quad_C_seed42.json",
+    "train_4/cond_a5_A_seed42.json",
+    "train_4/cond_a5_C_seed42.json",
+    "train_4/dyn_alias_quad_A_seed42.json",
+    "train_4/dyn_alias_quad_C_seed42.json"
+  ],
+  "rows": [
+    {
+      "course": "1",
+      "task": "cond_a5",
+      "arch": "v7_open_a",
+      "length": 1,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "n_samples": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_correct_count": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_em_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        }
+      },
+      "totals": {
+        "n_samples": 128,
+        "clean_correct_count": 128
+      }
+    },
+    {
+      "course": "1",
+      "task": "cond_a5",
+      "arch": "v7_open_a",
+      "length": 2,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 40.2,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 4.69,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "1",
+      "task": "cond_a5",
+      "arch": "v7_open_a",
+      "length": 4,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 23.67,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.59,
+          "std": null
+        },
+        "n_samples": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_correct_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "clean_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {
+        "n_samples": 128,
+        "clean_correct_count": 0
+      }
+    },
+    {
+      "course": "1",
+      "task": "cond_a5",
+      "arch": "v7_open_a",
+      "length": 8,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 20.55,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "n_samples": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_correct_count": {
+          "n": 1,
+          "mean": 1,
+          "std": null
+        },
+        "clean_em_pct": {
+          "n": 1,
+          "mean": 0.78,
+          "std": null
+        }
+      },
+      "totals": {
+        "n_samples": 128,
+        "clean_correct_count": 1
+      }
+    },
+    {
+      "course": "1",
+      "task": "cond_a5",
+      "arch": "v7_open_a",
+      "length": 16,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 20.39,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.2,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "1",
+      "task": "cond_a5",
+      "arch": "v7_closed_c",
+      "length": 1,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "n_samples": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_correct_count": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_em_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "zero_gamma_em_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "identity_frame_em_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "same_cond_swap_em_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "counter_cond_orig_em_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "counter_cond_target_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "same_cond_flip_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "counter_cond_flip_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "same_cond_flip_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "counter_cond_flip_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "flip_gap_pp": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 163840.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.7995850369334221,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7108669206500053,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": -0.08871811628341675,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.17528906278312206,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.21486493945121765,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 0.9577697962522507,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.9370361417531967,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.020733642857521772,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9492602795362473,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": -2.4305155277252197,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.1785575244575739,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 3.6115663051605225,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0786105692386627,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 3.557559013366699,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.06565303448587656,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 1.2690746784210205,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.5593909397721291,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.6875,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.09611912723630667,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 163840,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.2919720589769248,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.5907155686653051,
+          "std": null
+        }
+      },
+      "totals": {
+        "n_samples": 128,
+        "clean_correct_count": 128,
+        "same_cond_flip_count": 0,
+        "counter_cond_flip_count": 0,
+        "active_count": 163840.0,
+        "sample_count": 163840
+      }
+    },
+    {
+      "course": "1",
+      "task": "cond_a5",
+      "arch": "v7_closed_c",
+      "length": 2,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 42.07,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 4.88,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 196608.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.8018567860126495,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7110377550125122,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": -0.09081903100013733,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.18742274306714535,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.23029555939137936,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 0.9523162990808487,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.927876815199852,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.024439494591206312,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9459181427955627,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": -3.3436331748962402,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.19189971685409546,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 4.603482723236084,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0856619775295258,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 4.194110870361328,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.0706091346219182,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 1.4336813688278198,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.5784017816185951,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.9375,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.12390482518821955,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 196608,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.30996797374114565,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.5950232508153275,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 196608.0,
+        "sample_count": 196608
+      }
+    },
+    {
+      "course": "1",
+      "task": "cond_a5",
+      "arch": "v7_closed_c",
+      "length": 4,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 23.87,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.59,
+          "std": null
+        },
+        "n_samples": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_correct_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "clean_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "zero_gamma_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "identity_frame_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "same_cond_swap_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "counter_cond_orig_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "counter_cond_target_em_pct": {
+          "n": 1,
+          "mean": 1.56,
+          "std": null
+        },
+        "same_cond_flip_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "counter_cond_flip_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "same_cond_flip_em_pct": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        },
+        "counter_cond_flip_em_pct": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        },
+        "flip_gap_pp": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 262144.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.8038889244198799,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7103584483265877,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": -0.09353047609329224,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.2028079852461815,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.24921409972012043,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 0.9447479248046875,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.9155654907226562,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.02918243408203125,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9411633089184761,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": -2.935411214828491,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.20915587432682514,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 4.264776229858398,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.095473438501358,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 4.204543113708496,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.07785922475159168,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 1.436165690422058,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.598936952650547,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.890625,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.1418216209858656,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 262144,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.332901822427289,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.6017551829597444,
+          "std": null
+        }
+      },
+      "totals": {
+        "n_samples": 128,
+        "clean_correct_count": 0,
+        "same_cond_flip_count": 0,
+        "counter_cond_flip_count": 0,
+        "active_count": 262144.0,
+        "sample_count": 262144
+      }
+    },
+    {
+      "course": "1",
+      "task": "cond_a5",
+      "arch": "v7_closed_c",
+      "length": 8,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 20.23,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.39,
+          "std": null
+        },
+        "n_samples": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_correct_count": {
+          "n": 1,
+          "mean": 1,
+          "std": null
+        },
+        "clean_em_pct": {
+          "n": 1,
+          "mean": 0.78,
+          "std": null
+        },
+        "zero_gamma_em_pct": {
+          "n": 1,
+          "mean": 0.78,
+          "std": null
+        },
+        "identity_frame_em_pct": {
+          "n": 1,
+          "mean": 0.78,
+          "std": null
+        },
+        "same_cond_swap_em_pct": {
+          "n": 1,
+          "mean": 0.78,
+          "std": null
+        },
+        "counter_cond_orig_em_pct": {
+          "n": 1,
+          "mean": 0.78,
+          "std": null
+        },
+        "counter_cond_target_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "same_cond_flip_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "counter_cond_flip_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "same_cond_flip_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "counter_cond_flip_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "flip_gap_pp": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 393216.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.8050700947642326,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7105799987912178,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": -0.09449009597301483,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.21958151645958424,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.27029092609882355,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 0.9366023018956184,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.9018249735236168,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.03477732464671135,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9385898858308792,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": -3.231755256652832,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.22826172783970833,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 4.916014194488525,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.1080250442028046,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 4.191751480102539,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.08674414828419685,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 1.4331187009811401,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.621908962726593,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.90625,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.1317780315876007,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 393216,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.35090893653917365,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.6030522716986647,
+          "std": null
+        }
+      },
+      "totals": {
+        "n_samples": 128,
+        "clean_correct_count": 1,
+        "same_cond_flip_count": 0,
+        "counter_cond_flip_count": 0,
+        "active_count": 393216.0,
+        "sample_count": 393216
+      }
+    },
+    {
+      "course": "1",
+      "task": "cond_a5",
+      "arch": "v7_closed_c",
+      "length": 16,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 21.21,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 655360.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.8059295117855072,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7104112133383751,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": -0.09551829844713211,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.23606781661510468,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.29140350967645645,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 0.9290939494967461,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.8878524899482727,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.04124145582318306,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9367867931723595,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": -3.203937530517578,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.24762595258653164,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 4.5178375244140625,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.1216053664684296,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 4.33721923828125,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.09592818282544613,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 1.467233419418335,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.643465980887413,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.953125,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.13204205222427845,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 655360,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.3621884860883596,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.6040203383647298,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 655360.0,
+        "sample_count": 655360
+      }
+    },
+    {
+      "course": "1",
+      "task": "dyn_alias_quad",
+      "arch": "v7_open_a",
+      "length": 1,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "1",
+      "task": "dyn_alias_quad",
+      "arch": "v7_open_a",
+      "length": 2,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 61.87,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 8.59,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "1",
+      "task": "dyn_alias_quad",
+      "arch": "v7_open_a",
+      "length": 4,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 34.96,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 1.17,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "1",
+      "task": "dyn_alias_quad",
+      "arch": "v7_open_a",
+      "length": 8,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 20.75,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.39,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "1",
+      "task": "dyn_alias_quad",
+      "arch": "v7_open_a",
+      "length": 16,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 15.48,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "1",
+      "task": "dyn_alias_quad",
+      "arch": "v7_closed_c",
+      "length": 1,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 131072.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.6274419724941254,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7015510275959969,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": 0.07410905510187149,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.05626257415860891,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.10581925883889198,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.9904098510742188,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.00959014892578125,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9977687001228333,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": 0.542705774307251,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.072933005169034,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 1.4115103483200073,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0387331247329712,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 1.9096293449401855,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.03507070569321513,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.6469091773033142,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.7650229185819626,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.140625,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.28378764912486076,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 131072,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.03766803848436083,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.6718612049625587,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 131072.0,
+        "sample_count": 131072
+      }
+    },
+    {
+      "course": "1",
+      "task": "dyn_alias_quad",
+      "arch": "v7_closed_c",
+      "length": 2,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 54.54,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 5.47,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 155648.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.6275889948010445,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.6998655125498772,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": 0.0722765177488327,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.05681130522862077,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.10559105686843395,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.9917634651064873,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.008236533612944186,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9982530921697617,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": 0.46474015712738037,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.07638776488602161,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 1.492613434791565,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0411423444747925,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 1.9832313060760498,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.036900772247463465,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.6847274899482727,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.753296822309494,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.125,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.28838831931352615,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 155648,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.03902821513805303,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.6620683842503793,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 155648.0,
+        "sample_count": 155648
+      }
+    },
+    {
+      "course": "1",
+      "task": "dyn_alias_quad",
+      "arch": "v7_closed_c",
+      "length": 4,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 30.47,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.39,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 204800.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.6294617429375648,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.6998596489429474,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": 0.07039790600538254,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.05763513408601284,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.10570743680000305,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.993349589407444,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.006650390452705324,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9984602481126785,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": 0.4844716191291809,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.07860658038407564,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 1.5174206495285034,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.04243803024292,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 2.002506732940674,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.03807891998440027,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.6943997740745544,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.7402741834521294,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.125,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.29095762595534325,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 204800,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.04205847905120371,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.6510504518955117,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 204800.0,
+        "sample_count": 204800
+      }
+    },
+    {
+      "course": "1",
+      "task": "dyn_alias_quad",
+      "arch": "v7_closed_c",
+      "length": 8,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 18.26,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 303104.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.6311503052711487,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7001620754599571,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": 0.06901177018880844,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.058302481193095446,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.10546193551272154,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.9948532730340958,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.005146748444531113,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 1.0004528313875198,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": 0.38991397619247437,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.07777524087578058,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 1.5075644254684448,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0424707978963852,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 1.9680837392807007,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.03867262974381447,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.6770603656768799,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.7236592769622803,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.109375,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.28919947892427444,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 303104,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.04588006203499207,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.6424051757809086,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 303104.0,
+        "sample_count": 303104
+      }
+    },
+    {
+      "course": "1",
+      "task": "dyn_alias_quad",
+      "arch": "v7_closed_c",
+      "length": 16,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 13.57,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 499712.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.6326283439993858,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.6995164453983307,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": 0.06688810139894485,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.0586192668415606,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.10462580807507038,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 0.9999999403953552,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.9962257742881775,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.003774173732381314,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 1.0019730180501938,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": 0.39011549949645996,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.07776784617453814,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 1.4027036428451538,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.042770892381668,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 1.9978289604187012,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.03927559684962034,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.6920610666275024,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.7060000374913216,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.109375,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.2817620150744915,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 499712,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.04746572355974121,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.6228460431545272,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 499712.0,
+        "sample_count": 499712
+      }
+    },
+    {
+      "course": "2",
+      "task": "cond_a5",
+      "arch": "v7_open_a",
+      "length": 1,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 47.93,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.2,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "2",
+      "task": "cond_a5",
+      "arch": "v7_open_a",
+      "length": 2,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 39.96,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.39,
+          "std": null
+        },
+        "n_samples": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_correct_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "clean_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {
+        "n_samples": 128,
+        "clean_correct_count": 0
+      }
+    },
+    {
+      "course": "2",
+      "task": "cond_a5",
+      "arch": "v7_open_a",
+      "length": 4,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 25.16,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "n_samples": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_correct_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "clean_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {
+        "n_samples": 128,
+        "clean_correct_count": 0
+      }
+    },
+    {
+      "course": "2",
+      "task": "cond_a5",
+      "arch": "v7_open_a",
+      "length": 8,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 18.59,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "n_samples": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_correct_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "clean_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {
+        "n_samples": 128,
+        "clean_correct_count": 0
+      }
+    },
+    {
+      "course": "2",
+      "task": "cond_a5",
+      "arch": "v7_open_a",
+      "length": 16,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 20.82,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "2",
+      "task": "cond_a5",
+      "arch": "v7_closed_c",
+      "length": 1,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 62.27,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 11.52,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 163840.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.6607269495725632,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7157916724681854,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": 0.05506472289562225,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.2594000771641731,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.45188673585653305,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 0.9520935118198395,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.8749389797449112,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.0771545423194766,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.962030217051506,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": -0.20400142669677734,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.35188739746809006,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 4.331000328063965,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.1919758319854736,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 4.513776779174805,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.15080459043383598,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 1.507134199142456,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.6415238976478577,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.203125,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": 0.058978740591555834,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 163840,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.17664169192224383,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.5674307850278206,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 163840.0,
+        "sample_count": 163840
+      }
+    },
+    {
+      "course": "2",
+      "task": "cond_a5",
+      "arch": "v7_closed_c",
+      "length": 2,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 67.27,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 15.23,
+          "std": null
+        },
+        "n_samples": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_correct_count": {
+          "n": 1,
+          "mean": 27,
+          "std": null
+        },
+        "clean_em_pct": {
+          "n": 1,
+          "mean": 21.09,
+          "std": null
+        },
+        "zero_gamma_em_pct": {
+          "n": 1,
+          "mean": 19.53,
+          "std": null
+        },
+        "identity_frame_em_pct": {
+          "n": 1,
+          "mean": 20.31,
+          "std": null
+        },
+        "same_cond_swap_em_pct": {
+          "n": 1,
+          "mean": 20.31,
+          "std": null
+        },
+        "counter_cond_orig_em_pct": {
+          "n": 1,
+          "mean": 21.09,
+          "std": null
+        },
+        "counter_cond_target_em_pct": {
+          "n": 1,
+          "mean": 7.03,
+          "std": null
+        },
+        "same_cond_flip_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "counter_cond_flip_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "same_cond_flip_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "counter_cond_flip_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "flip_gap_pp": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 196608.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.6665500923991203,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7160550728440285,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": 0.04950498044490814,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.24048596620559692,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.41161268949508667,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 0.9626668468117714,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.8936259150505066,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.06904093734920025,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9667940512299538,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": -0.3390829563140869,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.326682485640049,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 4.4687981605529785,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.1775879263877869,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 4.665591239929199,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.14113925397396088,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 1.5402145385742188,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.6228007972240448,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.296875,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": 0.04497500043362379,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 196608,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.16405127930994845,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.5652672356232906,
+          "std": null
+        }
+      },
+      "totals": {
+        "n_samples": 128,
+        "clean_correct_count": 27,
+        "same_cond_flip_count": 0,
+        "counter_cond_flip_count": 0,
+        "active_count": 196608.0,
+        "sample_count": 196608
+      }
+    },
+    {
+      "course": "2",
+      "task": "cond_a5",
+      "arch": "v7_closed_c",
+      "length": 4,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 27.42,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.2,
+          "std": null
+        },
+        "n_samples": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_correct_count": {
+          "n": 1,
+          "mean": 1,
+          "std": null
+        },
+        "clean_em_pct": {
+          "n": 1,
+          "mean": 0.78,
+          "std": null
+        },
+        "zero_gamma_em_pct": {
+          "n": 1,
+          "mean": 0.78,
+          "std": null
+        },
+        "identity_frame_em_pct": {
+          "n": 1,
+          "mean": 0.78,
+          "std": null
+        },
+        "same_cond_swap_em_pct": {
+          "n": 1,
+          "mean": 0.78,
+          "std": null
+        },
+        "counter_cond_orig_em_pct": {
+          "n": 1,
+          "mean": 0.78,
+          "std": null
+        },
+        "counter_cond_target_em_pct": {
+          "n": 1,
+          "mean": 0.78,
+          "std": null
+        },
+        "same_cond_flip_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "counter_cond_flip_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "same_cond_flip_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "counter_cond_flip_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "flip_gap_pp": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 262144.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.6717834398150444,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7147370278835297,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": 0.04295358806848526,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.22842953354120255,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.3855425789952278,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 0.9703216552734375,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.9061241149902344,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.06419754028320312,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9743026942014694,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": -0.3653593063354492,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.3089258000254631,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 4.92405366897583,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.1693660765886307,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 5.190005302429199,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.13615533709526062,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 1.6467347145080566,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.6111778542399406,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.21875,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": 0.042446840554475784,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 262144,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.15524365410522326,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.5666806091234482,
+          "std": null
+        }
+      },
+      "totals": {
+        "n_samples": 128,
+        "clean_correct_count": 1,
+        "same_cond_flip_count": 0,
+        "counter_cond_flip_count": 0,
+        "active_count": 262144.0,
+        "sample_count": 262144
+      }
+    },
+    {
+      "course": "2",
+      "task": "cond_a5",
+      "arch": "v7_closed_c",
+      "length": 8,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 20.0,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "n_samples": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_correct_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "clean_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "zero_gamma_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "identity_frame_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "same_cond_swap_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "counter_cond_orig_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "counter_cond_target_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "same_cond_flip_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "counter_cond_flip_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "same_cond_flip_em_pct": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        },
+        "counter_cond_flip_em_pct": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        },
+        "flip_gap_pp": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 393216.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.6782010495662689,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7153723686933517,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": 0.037171319127082825,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.21270040795207024,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.3525855764746666,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 0.978716567158699,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.9225743785500526,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.056142172776162624,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9797329679131508,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": -0.5441272258758545,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.28564171493053436,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 5.1772942543029785,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.1566086262464523,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 5.35582160949707,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.1277570016682148,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 1.678184151649475,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.5952565595507622,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.25,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": 0.04458463145419955,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 393216,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.14417151602384365,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.5716695120808003,
+          "std": null
+        }
+      },
+      "totals": {
+        "n_samples": 128,
+        "clean_correct_count": 0,
+        "same_cond_flip_count": 0,
+        "counter_cond_flip_count": 0,
+        "active_count": 393216.0,
+        "sample_count": 393216
+      }
+    },
+    {
+      "course": "2",
+      "task": "cond_a5",
+      "arch": "v7_closed_c",
+      "length": 16,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 20.12,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 655360.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.6836312785744667,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7157087996602058,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": 0.032077521085739136,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.19832107983529568,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.3234407976269722,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 0.9867965877056122,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.9369125366210938,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.049884033389389515,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9860726445913315,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": -0.3770871162414551,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.2629261426627636,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 6.875711441040039,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.1442482471466064,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 6.887261390686035,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.12012383248656988,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 1.9296735525131226,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.5804824680089951,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.4375,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": 0.011895476724021137,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 655360,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.13315666448484945,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.5692564760727142,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 655360.0,
+        "sample_count": 655360
+      }
+    },
+    {
+      "course": "2",
+      "task": "dyn_alias_quad",
+      "arch": "v7_open_a",
+      "length": 1,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "2",
+      "task": "dyn_alias_quad",
+      "arch": "v7_open_a",
+      "length": 2,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "2",
+      "task": "dyn_alias_quad",
+      "arch": "v7_open_a",
+      "length": 4,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 51.32,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 6.45,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "2",
+      "task": "dyn_alias_quad",
+      "arch": "v7_open_a",
+      "length": 8,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 20.95,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.2,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "2",
+      "task": "dyn_alias_quad",
+      "arch": "v7_open_a",
+      "length": 16,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 14.6,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "2",
+      "task": "dyn_alias_quad",
+      "arch": "v7_closed_c",
+      "length": 1,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 131072.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.7007228434085846,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7021054029464722,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": 0.0013825595378875732,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.06952802278101444,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.09475638531148434,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.9999847412109375,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 1.52587890625e-05,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9813667610287666,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": 0.36037302017211914,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.06383604649454355,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 0.7376459240913391,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0234825611114502,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 1.2975115776062012,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.022887781960889697,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.26044824719429016,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 1.0534915328025818,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.5625,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.11874190997332335,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 131072,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.050310086898764636,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.7228574449319615,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 131072.0,
+        "sample_count": 131072
+      }
+    },
+    {
+      "course": "2",
+      "task": "dyn_alias_quad",
+      "arch": "v7_closed_c",
+      "length": 2,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 155648.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.6965380534529686,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7025497853755951,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": 0.006011731922626495,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.07618442922830582,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.10616659186780453,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 0.9988307058811188,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.9967169612646103,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.0021137438307050616,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9806906804442406,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": -1.0837187767028809,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.07229441497474909,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 2.8490424156188965,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0279292613267899,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 2.3969109058380127,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.026766266906633973,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.874180793762207,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 1.0456475168466568,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.625,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.09782916586846113,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 155648,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.06290278586970342,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.7180072513524344,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 155648.0,
+        "sample_count": 155648
+      }
+    },
+    {
+      "course": "2",
+      "task": "dyn_alias_quad",
+      "arch": "v7_closed_c",
+      "length": 4,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 51.66,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 4.1,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 204800.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.6960884183645248,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7032095789909363,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": 0.007121160626411438,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.0797047670930624,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.11223869863897562,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 0.9983886480331421,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.9957421720027924,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.0026464842667337507,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9817702025175095,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": -1.23844575881958,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.07852409966289997,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 2.638249158859253,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0319200307130814,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 2.822822093963623,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.030406085774302483,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 1.0377371311187744,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 1.0289546996355057,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.625,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.08836930431425571,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 204800,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.06869430063785462,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.7038027312987867,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 204800.0,
+        "sample_count": 204800
+      }
+    },
+    {
+      "course": "2",
+      "task": "dyn_alias_quad",
+      "arch": "v7_closed_c",
+      "length": 8,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 21.73,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.59,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 303104.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.6963781490921974,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.701475128531456,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": 0.0050969794392585754,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.0828528543934226,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.11775255389511585,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 0.9979512244462967,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.994701512157917,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.00324970978545025,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9867334440350533,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": -0.8889431953430176,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.08582512754946947,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 2.785456895828247,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.038440465927124,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 2.9033560752868652,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.03631259920075536,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 1.065867304801941,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 1.0117566883563995,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.609375,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.07759897224605083,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 303104,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.07337279473918094,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.6734958477783409,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 303104.0,
+        "sample_count": 303104
+      }
+    },
+    {
+      "course": "2",
+      "task": "dyn_alias_quad",
+      "arch": "v7_closed_c",
+      "length": 16,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 13.72,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 499712.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.697388119995594,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7009628564119339,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": 0.0035747364163398743,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.08623402193188667,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.12352534756064415,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 0.9975225180387497,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.993484191596508,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.00403832588926889,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9925960898399353,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": -1.090763807296753,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.0945335952565074,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 2.5720841884613037,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0461566597223282,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 3.0703234672546387,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.043028227519243956,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 1.121782898902893,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.998419888317585,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.625,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.07219185680150986,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 499712,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.07659657429449909,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.6391935334933051,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 499712.0,
+        "sample_count": 499712
+      }
+    },
+    {
+      "course": "4",
+      "task": "cond_a5",
+      "arch": "v7_open_a",
+      "length": 1,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 40.47,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "4",
+      "task": "cond_a5",
+      "arch": "v7_open_a",
+      "length": 2,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 34.88,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "4",
+      "task": "cond_a5",
+      "arch": "v7_open_a",
+      "length": 4,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 28.83,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "n_samples": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_correct_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "clean_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {
+        "n_samples": 128,
+        "clean_correct_count": 0
+      }
+    },
+    {
+      "course": "4",
+      "task": "cond_a5",
+      "arch": "v7_open_a",
+      "length": 8,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 22.81,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "n_samples": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_correct_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "clean_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {
+        "n_samples": 128,
+        "clean_correct_count": 0
+      }
+    },
+    {
+      "course": "4",
+      "task": "cond_a5",
+      "arch": "v7_open_a",
+      "length": 16,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 20.43,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "4",
+      "task": "cond_a5",
+      "arch": "v7_closed_c",
+      "length": 1,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 39.73,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 163840.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.7784552648663521,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7082364782691002,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": -0.07021878659725189,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.04856888810172677,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.059510257095098495,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9982415065169334,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": 0.8360531330108643,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.05061883991584182,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 0.34980812668800354,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0250021368265152,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 1.266613245010376,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.02423027204349637,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.23634660243988037,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.3243705444037914,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 1.0234375,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": 0.05521269794553518,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 163840,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.03139794507300055,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.5793081338673973,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 163840.0,
+        "sample_count": 163840
+      }
+    },
+    {
+      "course": "4",
+      "task": "cond_a5",
+      "arch": "v7_closed_c",
+      "length": 2,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 37.73,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 196608.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.7824729233980179,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7081020548939705,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": -0.0743708685040474,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.049948053900152445,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.061089491937309504,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9955121949315071,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": 0.7354002594947815,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.05214805295690894,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 0.39431554079055786,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0244083851575851,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 1.294953465461731,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.02365684020332992,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.25847476720809937,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.3335374593734741,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 1.203125,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": 0.04284794768318534,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 196608,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.034118343700150315,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.5739217506473412,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 196608.0,
+        "sample_count": 196608
+      }
+    },
+    {
+      "course": "4",
+      "task": "cond_a5",
+      "arch": "v7_closed_c",
+      "length": 4,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 30.16,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "n_samples": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_correct_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "clean_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "zero_gamma_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "identity_frame_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "same_cond_swap_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "counter_cond_orig_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "counter_cond_target_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "same_cond_flip_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "counter_cond_flip_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "same_cond_flip_em_pct": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        },
+        "counter_cond_flip_em_pct": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        },
+        "flip_gap_pp": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 262144.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.7894613891839981,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.710787259042263,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": -0.07867413014173508,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.05137829156592488,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.06245538545772433,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.994411364197731,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": 0.705836296081543,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.05255382042378187,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 0.39009156823158264,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0240299701690674,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 1.3076391220092773,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.023344132816419005,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.2682233154773712,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.34687716513872147,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 1.203125,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": 0.00935648288577795,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 262144,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.03478778923773749,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.5776147914314614,
+          "std": null
+        }
+      },
+      "totals": {
+        "n_samples": 128,
+        "clean_correct_count": 0,
+        "same_cond_flip_count": 0,
+        "counter_cond_flip_count": 0,
+        "active_count": 262144.0,
+        "sample_count": 262144
+      }
+    },
+    {
+      "course": "4",
+      "task": "cond_a5",
+      "arch": "v7_closed_c",
+      "length": 8,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 25.66,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "n_samples": {
+          "n": 1,
+          "mean": 128,
+          "std": null
+        },
+        "clean_correct_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "clean_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "zero_gamma_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "identity_frame_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "same_cond_swap_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "counter_cond_orig_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "counter_cond_target_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "same_cond_flip_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "counter_cond_flip_count": {
+          "n": 1,
+          "mean": 0,
+          "std": null
+        },
+        "same_cond_flip_em_pct": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        },
+        "counter_cond_flip_em_pct": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        },
+        "flip_gap_pp": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 393216.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.7958001643419266,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7101358622312546,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": -0.085664302110672,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.052195037715137005,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.06302392762154341,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.999407671391964,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": 0.7085241079330444,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.052514690440148115,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 0.4173680543899536,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0264781713485718,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 1.323782205581665,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.025677246041595936,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.2804929316043854,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.3569145165383816,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 1.1875,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.03652562480419874,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 393216,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.03609678113981897,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.5723124178881627,
+          "std": null
+        }
+      },
+      "totals": {
+        "n_samples": 128,
+        "clean_correct_count": 0,
+        "same_cond_flip_count": 0,
+        "counter_cond_flip_count": 0,
+        "active_count": 393216.0,
+        "sample_count": 393216
+      }
+    },
+    {
+      "course": "4",
+      "task": "cond_a5",
+      "arch": "v7_closed_c",
+      "length": 16,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 21.99,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 655360.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.8041599616408348,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7100088000297546,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": -0.09415116161108017,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.05287779914215207,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.06332543678581715,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.999325655400753,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": 0.6890016794204712,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.05363893089815974,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 0.40591153502464294,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0270046591758728,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 1.3166033029556274,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.026198015781119466,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.2750551700592041,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.36735816299915314,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 1.1875,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.04219086328521371,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 655360,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.0366609735922814,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.5543074826748046,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 655360.0,
+        "sample_count": 655360
+      }
+    },
+    {
+      "course": "4",
+      "task": "dyn_alias_quad",
+      "arch": "v7_open_a",
+      "length": 1,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "4",
+      "task": "dyn_alias_quad",
+      "arch": "v7_open_a",
+      "length": 2,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 99.9,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 99.61,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "4",
+      "task": "dyn_alias_quad",
+      "arch": "v7_open_a",
+      "length": 4,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 95.41,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 85.35,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 64.06,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "4",
+      "task": "dyn_alias_quad",
+      "arch": "v7_open_a",
+      "length": 8,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 51.56,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 9.96,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "4",
+      "task": "dyn_alias_quad",
+      "arch": "v7_open_a",
+      "length": 16,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 17.04,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        }
+      },
+      "totals": {}
+    },
+    {
+      "course": "4",
+      "task": "dyn_alias_quad",
+      "arch": "v7_closed_c",
+      "length": 1,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 0,
+          "mean": null,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 131072.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.7514559030532837,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7081680148839951,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": -0.043287888169288635,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.04490225110203028,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.06222784845158458,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9934885203838348,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": 0.747399091720581,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.04630237212404609,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 0.339830219745636,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0202243775129318,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 1.2373361587524414,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.01987046399153769,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.21296080946922302,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.6754287704825401,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 1.9140625,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.017216020729392767,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 131072,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.02638804898939782,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.6397129574759098,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 131072.0,
+        "sample_count": 131072
+      }
+    },
+    {
+      "course": "4",
+      "task": "dyn_alias_quad",
+      "arch": "v7_closed_c",
+      "length": 2,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 99.9,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 99.61,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 100.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 155648.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.7510094717144966,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7078127637505531,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": -0.04319670796394348,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.04584721243008971,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.0632592267356813,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9925501942634583,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": 0.7249103784561157,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.0473372177220881,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 0.40279924869537354,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0202930867671967,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 1.2051981687545776,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.019935289630666375,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.18664401769638062,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.701130636036396,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.328125,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.04039717186242342,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 155648,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.027788442857757892,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.6366831259035678,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 155648.0,
+        "sample_count": 155648
+      }
+    },
+    {
+      "course": "4",
+      "task": "dyn_alias_quad",
+      "arch": "v7_closed_c",
+      "length": 4,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 95.9,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 88.09,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 81.25,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 204800.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.7467652410268784,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7061282992362976,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": -0.04063694179058075,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.04724082164466381,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.06539076659828424,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9927895292639732,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": 0.6050827503204346,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.04885772056877613,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 0.4637487530708313,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0212136507034302,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 1.2441712617874146,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.02081196289509535,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.21846964955329895,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.7457142993807793,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.875,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.08133941516280174,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 204800,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.028188604213414035,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.6331405865487413,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 204800.0,
+        "sample_count": 204800
+      }
+    },
+    {
+      "course": "4",
+      "task": "dyn_alias_quad",
+      "arch": "v7_closed_c",
+      "length": 8,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 50.93,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 7.81,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 303104.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.7373556420207024,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.7032816037535667,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": -0.03407403826713562,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.047706032171845436,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.0667172335088253,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 1.0,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9961956888437271,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": 0.6850512623786926,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.050069586373865604,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 0.46721866726875305,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0235591381788254,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 1.3850512504577637,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.02302153897471726,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.3257371485233307,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.840459868311882,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 2.953125,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.11521446984261274,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 303104,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.028232201278682062,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.6291742964060706,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 303104.0,
+        "sample_count": 303104
+      }
+    },
+    {
+      "course": "4",
+      "task": "dyn_alias_quad",
+      "arch": "v7_closed_c",
+      "length": 16,
+      "seeds": [
+        42
+      ],
+      "metrics": {
+        "eval_acc_pct": {
+          "n": 1,
+          "mean": 17.09,
+          "std": null
+        },
+        "end_acc_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "quadruplet_em_pct": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "active_count": {
+          "n": 1,
+          "mean": 499712.0,
+          "std": null
+        },
+        "compat_ratio": {
+          "n": 1,
+          "mean": 0.7246484458446503,
+          "std": null
+        },
+        "compat_ratio_rand": {
+          "n": 1,
+          "mean": 0.701528899371624,
+          "std": null
+        },
+        "compat_alignment": {
+          "n": 1,
+          "mean": -0.023119546473026276,
+          "std": null
+        },
+        "diffeo_exact_lhs_mean": {
+          "n": 1,
+          "mean": 0.04791595134884119,
+          "std": null
+        },
+        "diffeo_cons_lhs_mean": {
+          "n": 1,
+          "mean": 0.06808760482817888,
+          "std": null
+        },
+        "diffeo_exact_frac": {
+          "n": 1,
+          "mean": 0.9999999403953552,
+          "std": null
+        },
+        "diffeo_cons_frac": {
+          "n": 1,
+          "mean": 0.9999999403953552,
+          "std": null
+        },
+        "goldilocks_frac": {
+          "n": 1,
+          "mean": 0.0,
+          "std": null
+        },
+        "jacobian_mean": {
+          "n": 1,
+          "mean": 0.9978119507431984,
+          "std": null
+        },
+        "jacobian_min": {
+          "n": 1,
+          "mean": 0.6772924661636353,
+          "std": null
+        },
+        "kappa_mean": {
+          "n": 1,
+          "mean": 0.05124278599396348,
+          "std": null
+        },
+        "kappa_max": {
+          "n": 1,
+          "mean": 0.4827702045440674,
+          "std": null
+        },
+        "sigma_max_mean": {
+          "n": 1,
+          "mean": 1.0249843150377274,
+          "std": null
+        },
+        "sigma_max_max": {
+          "n": 1,
+          "mean": 1.310914158821106,
+          "std": null
+        },
+        "log_sigma_max_mean": {
+          "n": 1,
+          "mean": 0.024397983448579907,
+          "std": null
+        },
+        "log_sigma_max_max": {
+          "n": 1,
+          "mean": 0.27072471380233765,
+          "std": null
+        },
+        "gamma_abs_mean": {
+          "n": 1,
+          "mean": 0.9580609500408173,
+          "std": null
+        },
+        "gamma_abs_max": {
+          "n": 1,
+          "mean": 3.109375,
+          "std": null
+        },
+        "z_mean": {
+          "n": 1,
+          "mean": -0.13223394937813282,
+          "std": null
+        },
+        "sample_count": {
+          "n": 1,
+          "mean": 499712,
+          "std": null
+        },
+        "jacobian_std": {
+          "n": 1,
+          "mean": 0.027496137361691136,
+          "std": null
+        },
+        "z_std": {
+          "n": 1,
+          "mean": 0.6287611699012837,
+          "std": null
+        }
+      },
+      "totals": {
+        "active_count": 499712.0,
+        "sample_count": 499712
+      }
+    }
+  ]
+}

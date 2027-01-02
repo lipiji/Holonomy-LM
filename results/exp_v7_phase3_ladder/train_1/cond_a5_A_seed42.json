@@ -1,0 +1,89 @@
+{
+  "task": "cond_a5",
+  "archs": [
+    "v7_open_a"
+  ],
+  "preset": "tiny",
+  "steps": 2000,
+  "batch_size": 64,
+  "lr": 0.0008,
+  "wilson_weight": 0.0,
+  "ponder_weight": 0.0,
+  "eval_batches": 8,
+  "bf16": true,
+  "device": "cuda",
+  "seed": 42,
+  "course": "1",
+  "align_v7_init": true,
+  "tasks": {
+    "cond_a5": {
+      "train_len": 1,
+      "eval_lengths": [
+        1,
+        2,
+        4,
+        8,
+        16
+      ],
+      "archs": {
+        "v7_open_a": {
+          "params": 5287180,
+          "d_ff": 768,
+          "v62_d_ff": 832,
+          "train_time_s": 366.79,
+          "eval_time_s": 4.2,
+          "eval_acc_pct": {
+            "1": 100.0,
+            "2": 40.2,
+            "4": 23.67,
+            "8": 20.55,
+            "16": 20.39
+          },
+          "tail_q4_acc_pct": {},
+          "end_acc_pct": {
+            "1": 100.0,
+            "2": 4.69,
+            "4": 0.59,
+            "8": 0.0,
+            "16": 0.2
+          },
+          "exact_all4_pct": {
+            "1": 100.0,
+            "2": 4.69,
+            "4": 0.59,
+            "8": 0.0,
+            "16": 0.2
+          },
+          "order_swap_em_pct": {},
+          "quadruplet_em_pct": {},
+          "causal_interventions": {
+            "1": {
+              "n_samples": 128,
+              "clean_correct_count": 128,
+              "clean_em_pct": 100.0
+            },
+            "4": {
+              "n_samples": 128,
+              "clean_correct_count": 0,
+              "clean_em_pct": 0.0
+            },
+            "8": {
+              "n_samples": 128,
+              "clean_correct_count": 1,
+              "clean_em_pct": 0.78
+            }
+          },
+          "v7_geom_by_length": {},
+          "v7_geom_stats": {},
+          "tt_scaling_acc_pct": {}
+        }
+      },
+      "train_steps_by_length": {
+        "1": 2000
+      },
+      "end_metric": "terminal_queries_em"
+    }
+  },
+  "feedback_seed": 2654435731,
+  "run_id": "14f0cc0fa38526e67092f6d700d82cd50bbfa847721a36915bc4b051ae61a08b"
+}
