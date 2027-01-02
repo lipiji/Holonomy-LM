@@ -1,0 +1,272 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1540 870" width="1540" height="870" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrSlate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#334155"/>
+    </marker>
+    <marker id="arrBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrViolet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arrAmber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#D97706"/>
+    </marker>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <linearGradient id="headGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1E3A8A"/>
+      <stop offset="50%" stop-color="#5B21B6"/>
+      <stop offset="100%" stop-color="#0F766E"/>
+    </linearGradient>
+    <linearGradient id="flatGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#EFF6FF"/>
+      <stop offset="100%" stop-color="#DBEAFE"/>
+    </linearGradient>
+    <linearGradient id="curvGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F5F3FF"/>
+      <stop offset="100%" stop-color="#EDE9FE"/>
+    </linearGradient>
+    <linearGradient id="amberGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFBEB"/>
+      <stop offset="100%" stop-color="#FEF3C7"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Pure White Publication Canvas -->
+  <rect width="1540" height="870" fill="#FFFFFF"/>
+
+  <!-- Top Header Banner -->
+  <rect x="24" y="18" width="1492" height="68" rx="14" fill="url(#headGrad)"/>
+  <text x="46" y="47" fill="#FFFFFF" font-size="21" font-weight="800" letter-spacing="-0.2">Holonomy-LM: Unified Dual-Fiber Non-Abelian Gauge Architecture (V6.2 &#8594; V7-Continuous)</text>
+  <text x="46" y="72" fill="#E0E7FF" font-size="13.2" font-weight="500">O(1) Streaming World-State Evolution  &#183;  Inverse-Frame Relative Holonomy Attention (Gauge-RoPE)  &#183;  Geometrically Compatible Closed-Loop Conditioning (A<tspan baseline-shift="super" font-size="72%">T</tspan>u&#770; = 0)</text>
+
+  <!-- ===================== COLUMN 1: INPUT & LOCAL LIFTING ===================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="24" y="108" width="184" height="474" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  </g>
+  <rect x="38" y="120" width="156" height="24" rx="12" fill="#E2E8F0"/>
+  <text x="116" y="136" text-anchor="middle" fill="#1E293B" font-size="11.5" font-weight="700">1. INPUT &amp; LIFTING</text>
+
+  <rect x="38" y="160" width="156" height="62" rx="10" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.4"/>
+  <text x="116" y="185" text-anchor="middle" fill="#0F172A" font-size="13" font-weight="700">Input Tokens x<tspan baseline-shift="sub" font-size="72%">1:T</tspan></text>
+  <text x="116" y="206" text-anchor="middle" fill="#64748B" font-size="11">BPE Vocab = 50,304</text>
+
+  <line x1="116" y1="222" x2="116" y2="252" stroke="#334155" stroke-width="2" marker-end="url(#arrSlate)"/>
+
+  <rect x="38" y="256" width="156" height="74" rx="10" fill="#FFFFFF" stroke="#64748B" stroke-width="1.4"/>
+  <text x="116" y="282" text-anchor="middle" fill="#0F172A" font-size="13" font-weight="700">Token Embedding</text>
+  <text x="116" y="301" text-anchor="middle" fill="#475569" font-size="11">+ Pre-RMSNorm</text>
+  <text x="116" y="319" text-anchor="middle" fill="#64748B" font-size="10.5" font-family="Consolas, monospace">x<tspan baseline-shift="sub" font-size="75%">t</tspan> &#8712; R<tspan baseline-shift="super" font-size="75%">d</tspan> (d=512..1024)</text>
+
+  <line x1="116" y1="330" x2="116" y2="360" stroke="#334155" stroke-width="2" marker-end="url(#arrSlate)"/>
+
+  <rect x="38" y="364" width="156" height="78" rx="10" fill="#FFFFFF" stroke="#64748B" stroke-width="1.4"/>
+  <text x="116" y="389" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">Causal Short Conv1d</text>
+  <text x="116" y="408" text-anchor="middle" fill="#475569" font-size="11">Depthwise (k = 4) + SiLU</text>
+  <text x="116" y="427" text-anchor="middle" fill="#64748B" font-size="10.5">Local token-to-operator</text>
+
+  <rect x="38" y="460" width="156" height="104" rx="10" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <text x="116" y="482" text-anchor="middle" fill="#334155" font-size="11.2" font-weight="700">Linear Projections</text>
+  <text x="116" y="504" text-anchor="middle" fill="#475569" font-size="11.2" font-family="Consolas, monospace">q, k, v, &#945;, &#946;, &#947;</text>
+  <text x="116" y="525" text-anchor="middle" fill="#7C3AED" font-size="11.2" font-family="Consolas, monospace">A<tspan baseline-shift="sub" font-size="75%">t</tspan> &#8712; so(4)<tspan baseline-shift="super" font-size="75%">r</tspan>, &#951;<tspan baseline-shift="sub" font-size="75%">t</tspan></text>
+  <text x="116" y="547" text-anchor="middle" fill="#B45309" font-size="11" font-family="Consolas, monospace">V7: u&#770;<tspan baseline-shift="sub" font-size="75%">t</tspan>, p&#770;<tspan baseline-shift="sub" font-size="75%">t</tspan>, &#947;<tspan baseline-shift="sub" font-size="75%">fb</tspan></text>
+
+  <!-- Split arrows from Column 1 to Column 2 Dual-Fiber -->
+  <path d="M 208 402 L 230 402 L 230 226 L 252 226" fill="none" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrBlue)"/>
+  <path d="M 208 402 L 230 402 L 230 454 L 252 454" fill="none" stroke="#7C3AED" stroke-width="2.4" marker-end="url(#arrViolet)"/>
+
+  <!-- ===================== COLUMN 2: DUAL-FIBER GAUGE MEMORY ===================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="256" y="108" width="632" height="474" rx="16" fill="#FCFCFD" stroke="#94A3B8" stroke-width="1.6" stroke-dasharray="6,4"/>
+  </g>
+  <rect x="274" y="118" width="596" height="26" rx="13" fill="#1E293B"/>
+  <text x="572" y="135" text-anchor="middle" fill="#F8FAFC" font-size="12" font-weight="700">2. DUAL-FIBER GAUGE MEMORY (3/4 Layers &#183; Multi-Scale &#945; half-life 3.5&#8594;1254 toks &#183; Fused Triton)</text>
+
+  <!-- TOP BRANCH: FLAT EUCLIDEAN FIBER -->
+  <rect x="274" y="158" width="596" height="134" rx="12" fill="url(#flatGrad)" stroke="#2563EB" stroke-width="2"/>
+  <rect x="288" y="168" width="242" height="22" rx="11" fill="#2563EB"/>
+  <text x="409" y="183" text-anchor="middle" fill="#FFFFFF" font-size="11.5" font-weight="700">FLAT FIBER (50% Heads &#183; R<tspan baseline-shift="sub" font-size="72%">t</tspan> &#8801; I)</text>
+  <text x="544" y="183" fill="#1E40AF" font-size="11.5" font-weight="700">Zero Key-Scrambling &#183; Verbatim Facts &amp; Entities</text>
+
+  <rect x="288" y="200" width="388" height="78" rx="9" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.4"/>
+  <text x="302" y="220" fill="#1E3A8A" font-size="11.5" font-weight="700">Gated Delta-Rule Associative Cabinet</text>
+  <text x="302" y="244" fill="#0F172A" font-size="14" font-family="Georgia, 'Times New Roman', serif" font-weight="700">M<tspan baseline-shift="sub" font-size="72%">t</tspan> = &#945;<tspan baseline-shift="sub" font-size="72%">t</tspan> (I &#8722; &#946;<tspan baseline-shift="sub" font-size="72%">t</tspan> k<tspan baseline-shift="sub" font-size="72%">t</tspan> k<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">T</tspan>) M<tspan baseline-shift="sub" font-size="72%">t&#8722;1</tspan> + &#947;<tspan baseline-shift="sub" font-size="72%">t</tspan> k<tspan baseline-shift="sub" font-size="72%">t</tspan> v<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">T</tspan></text>
+  <text x="302" y="266" fill="#475569" font-size="11">Exact targeted overwrite (M<tspan baseline-shift="sub" font-size="72%">t</tspan>k<tspan baseline-shift="sub" font-size="72%">t</tspan> = v<tspan baseline-shift="sub" font-size="72%">t</tspan>) + global topic clearing (&#945;<tspan baseline-shift="sub" font-size="72%">t</tspan>)</text>
+
+  <rect x="690" y="200" width="166" height="78" rx="9" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.4"/>
+  <text x="773" y="220" text-anchor="middle" fill="#1E3A8A" font-size="11.5" font-weight="700">Flat Readout</text>
+  <text x="773" y="244" text-anchor="middle" fill="#0F172A" font-size="14" font-family="Georgia, 'Times New Roman', serif" font-weight="700">y<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">flat</tspan> = M<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">T</tspan> q<tspan baseline-shift="sub" font-size="72%">t</tspan></text>
+  <text x="773" y="266" text-anchor="middle" fill="#059669" font-size="11" font-weight="700">99.9% MQAR Recall</text>
+
+  <!-- CROSS-FIBER BRIDGE: Flat M_{t-1} -> Curved p_t -->
+  <path d="M 426 292 L 426 332" fill="none" stroke="#2563EB" stroke-width="2" stroke-dasharray="4,3" marker-end="url(#arrBlue)"/>
+  <rect x="438" y="300" width="270" height="24" rx="6" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
+  <text x="573" y="316" text-anchor="middle" fill="#1D4ED8" font-size="11" font-weight="700">V7 Object Lookup: m<tspan baseline-shift="sub" font-size="72%">t</tspan> = M<tspan baseline-shift="sub" font-size="72%">t&#8722;1</tspan> q<tspan baseline-shift="sub" font-size="72%">t</tspan> &#8594; p&#770;<tspan baseline-shift="sub" font-size="72%">t</tspan></text>
+
+  <!-- BOTTOM BRANCH: CURVED NON-ABELIAN SPIN(4) FIBER -->
+  <rect x="274" y="336" width="596" height="226" rx="12" fill="url(#curvGrad)" stroke="#7C3AED" stroke-width="2"/>
+  <rect x="288" y="346" width="280" height="22" rx="11" fill="#7C3AED"/>
+  <text x="428" y="361" text-anchor="middle" fill="#FFFFFF" font-size="11.5" font-weight="700">CURVED FIBER (50% Heads &#183; Spin(4)<tspan baseline-shift="super" font-size="72%">r</tspan> &#8834; SO(16))</text>
+  <text x="582" y="361" fill="#5B21B6" font-size="11.5" font-weight="700">Non-Abelian Order &#183; Scope &#183; World Dynamics</text>
+
+  <!-- V7 Closed-Loop Operator Box -->
+  <rect x="288" y="378" width="286" height="168" rx="10" fill="url(#amberGrad)" stroke="#D97706" stroke-width="1.8" stroke-dasharray="5,3"/>
+  <text x="300" y="398" fill="#92400E" font-size="11.5" font-weight="800">V6.2 Open &#8594; V7 Closed-Loop Operator</text>
+  <text x="300" y="421" fill="#0F172A" font-size="13.2" font-family="Georgia, 'Times New Roman', serif" font-weight="700">z<tspan baseline-shift="sub" font-size="72%">t</tspan> = u&#770;<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">T</tspan> C<tspan baseline-shift="sub" font-size="72%">t&#8722;1</tspan> <tspan font-family="'Segoe UI', Arial, sans-serif">p&#770;</tspan><tspan baseline-shift="sub" font-size="72%">t</tspan> &#8712; [&#8722;1, 1]</text>
+  <text x="300" y="445" fill="#0F172A" font-size="13.5" font-family="Georgia, 'Times New Roman', serif" font-weight="700">R<tspan baseline-shift="sub" font-size="72%">t</tspan> = exp[(1 + &#947;<tspan baseline-shift="sub" font-size="72%">t</tspan> z<tspan baseline-shift="sub" font-size="72%">t</tspan>) &#951;<tspan baseline-shift="sub" font-size="72%">t</tspan> A<tspan baseline-shift="sub" font-size="72%">t</tspan>]</text>
+  <text x="300" y="465" fill="#475569" font-size="10.8">Closed-form qexp &#8594; (q<tspan baseline-shift="sub" font-size="72%">L</tspan>, q<tspan baseline-shift="sub" font-size="72%">R</tspan>): 8 floats/block</text>
+  <rect x="298" y="475" width="266" height="62" rx="7" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.2"/>
+  <text x="306" y="492" fill="#059669" font-size="10.5" font-weight="700">&#8226; &#947;<tspan baseline-shift="sub" font-size="72%">t</tspan> = 0 &#8658; Exact V6.2 (Continuous Superset)</text>
+  <text x="306" y="510" fill="#7C3AED" font-size="10.5" font-weight="700">&#8226; A<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">T</tspan>u&#770;<tspan baseline-shift="sub" font-size="72%">t</tspan> = 0 &#8658; J &#8801; 1 &amp; Explicit Inverse</text>
+  <text x="306" y="528" fill="#92400E" font-size="10.4">&#8226; Optional if-else: R<tspan baseline-shift="sub" font-size="72%">else</tspan> &#183; exp(s<tspan baseline-shift="sub" font-size="72%">t</tspan> B<tspan baseline-shift="sub" font-size="72%">t</tspan>)</text>
+
+  <!-- Arrow from Operator Box to Transport Box -->
+  <line x1="574" y1="448" x2="594" y2="448" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#arrViolet)"/>
+
+  <!-- State & Cumulative Frame Evolution Box -->
+  <rect x="598" y="378" width="258" height="168" rx="10" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.6"/>
+  <text x="610" y="398" fill="#5B21B6" font-size="11.5" font-weight="800">Orthogonal Transport &amp; Frame</text>
+  <text x="610" y="421" fill="#0F172A" font-size="12" font-family="Georgia, 'Times New Roman', serif" font-weight="700">H<tspan baseline-shift="sub" font-size="72%">t</tspan> = &#945;<tspan baseline-shift="sub" font-size="72%">t</tspan>R<tspan baseline-shift="sub" font-size="72%">t</tspan>(I&#8722;&#946;<tspan baseline-shift="sub" font-size="72%">t</tspan>k<tspan baseline-shift="sub" font-size="72%">t</tspan>k<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">T</tspan>)H<tspan baseline-shift="sub" font-size="72%">t&#8722;1</tspan> + &#947;<tspan baseline-shift="sub" font-size="72%">t</tspan>k<tspan baseline-shift="sub" font-size="72%">t</tspan>v<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">T</tspan></text>
+  <text x="610" y="440" fill="#64748B" font-size="10.5">Register-resident V5 Quat-Direct kernel</text>
+  <line x1="610" y1="452" x2="844" y2="452" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="610" y="472" fill="#7C3AED" font-size="13.2" font-family="Georgia, 'Times New Roman', serif" font-weight="700">C<tspan baseline-shift="sub" font-size="72%">t</tspan> = R<tspan baseline-shift="sub" font-size="72%">t</tspan> C<tspan baseline-shift="sub" font-size="72%">t&#8722;1</tspan> &#8712; Spin(4)<tspan baseline-shift="super" font-size="72%">r</tspan></text>
+  <text x="610" y="490" fill="#475569" font-size="10.5">Undecayed cumulative frame (21&#215; Triton)</text>
+  <line x1="610" y1="501" x2="844" y2="501" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="610" y="521" fill="#0F172A" font-size="13.2" font-family="Georgia, 'Times New Roman', serif" font-weight="700">y<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">curv</tspan> = H<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">T</tspan> q<tspan baseline-shift="sub" font-size="72%">t</tspan></text>
+  <text x="610" y="538" fill="#059669" font-size="10.5" font-weight="700">59.6% S<tspan baseline-shift="sub" font-size="72%">5</tspan> OOD (+21.9% vs DeltaNet)</text>
+
+  <!-- V7 Feedback Arc from C_t back to Operator Box -->
+  <path d="M 722 546 L 722 570 L 430 570 L 430 550" fill="none" stroke="#D97706" stroke-width="2.2" stroke-dasharray="5,3" marker-end="url(#arrAmber)"/>
+  <rect x="506" y="560" width="136" height="19" rx="9" fill="#FEF3C7" stroke="#D97706" stroke-width="1"/>
+  <text x="574" y="573" text-anchor="middle" fill="#92400E" font-size="10.2" font-weight="800">Closed-Loop C<tspan baseline-shift="sub" font-size="72%">t&#8722;1</tspan></text>
+
+  <!-- ===================== COLUMN 3: DUAL-FIBER GAUGE-ROPE SWA ===================== -->
+  <!-- Arrows from Column 2 to Column 3 -->
+  <line x1="888" y1="226" x2="928" y2="226" stroke="#2563EB" stroke-width="2.2" marker-end="url(#arrBlue)"/>
+  <line x1="888" y1="472" x2="928" y2="472" stroke="#7C3AED" stroke-width="2.4" marker-end="url(#arrViolet)"/>
+  <rect x="890" y="446" width="38" height="20" rx="5" fill="#F5F3FF" stroke="#C4B5FD"/>
+  <text x="909" y="460" text-anchor="middle" fill="#6D28D9" font-size="10.5" font-weight="800">C<tspan baseline-shift="sub" font-size="72%">t</tspan></text>
+
+  <g filter="url(#cardShadow)">
+    <rect x="932" y="108" width="344" height="474" rx="16" fill="#FCFCFD" stroke="#7C3AED" stroke-width="1.6"/>
+  </g>
+  <rect x="948" y="118" width="312" height="26" rx="13" fill="#5B21B6"/>
+  <text x="1104" y="135" text-anchor="middle" fill="#FFFFFF" font-size="11.5" font-weight="700">3. EVERY 4TH LAYER &#183; DUAL-FIBER SWA</text>
+
+  <!-- SWA Top: 50% Flat Heads -->
+  <rect x="948" y="158" width="312" height="118" rx="11" fill="url(#flatGrad)" stroke="#2563EB" stroke-width="1.8"/>
+  <rect x="960" y="168" width="182" height="20" rx="10" fill="#2563EB"/>
+  <text x="1051" y="182" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700">50% FLAT SWA HEADS</text>
+  <text x="962" y="210" fill="#0F172A" font-size="13" font-weight="700">Pure 1D RoPE (q, k)</text>
+  <text x="962" y="230" fill="#334155" font-size="11.2">&#8226; Exact 0.00e+00 Spin(4) leakage</text>
+  <text x="962" y="248" fill="#334155" font-size="11.2">&#8226; Verbatim local content lookup (W = 512)</text>
+  <text x="962" y="266" fill="#1D4ED8" font-size="10.6" font-weight="700">Protects exact copy &amp; dictionary recall</text>
+
+  <!-- SWA Bottom: 50% Curved Gauge-RoPE Heads -->
+  <rect x="948" y="292" width="312" height="190" rx="11" fill="url(#curvGrad)" stroke="#7C3AED" stroke-width="1.8"/>
+  <rect x="960" y="302" width="232" height="20" rx="10" fill="#7C3AED"/>
+  <text x="1076" y="316" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700">50% CURVED GAUGE-ROPE HEADS</text>
+  <text x="962" y="343" fill="#0F172A" font-size="12.5" font-weight="700">50% 1D RoPE + 50% Inverse Frame C<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">&#8722;1</tspan></text>
+
+  <rect x="960" y="356" width="288" height="76" rx="8" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.4"/>
+  <text x="1104" y="378" text-anchor="middle" fill="#0F172A" font-size="12.2" font-family="Georgia, 'Times New Roman', serif" font-weight="700">&#10216;C<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">&#8722;1</tspan>q<tspan baseline-shift="sub" font-size="72%">t</tspan>, C<tspan baseline-shift="sub" font-size="72%">s</tspan><tspan baseline-shift="super" font-size="72%">&#8722;1</tspan>k<tspan baseline-shift="sub" font-size="72%">s</tspan>&#10217; = q<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">T</tspan> (C<tspan baseline-shift="sub" font-size="72%">t</tspan> C<tspan baseline-shift="sub" font-size="72%">s</tspan><tspan baseline-shift="super" font-size="72%">&#8722;1</tspan>) k<tspan baseline-shift="sub" font-size="72%">s</tspan></text>
+  <text x="1104" y="401" text-anchor="middle" fill="#7C3AED" font-size="12.2" font-family="Georgia, 'Times New Roman', serif" font-weight="700">= q<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">T</tspan> (R<tspan baseline-shift="sub" font-size="72%">t</tspan> &#8943; R<tspan baseline-shift="sub" font-size="72%">s+1</tspan>) k<tspan baseline-shift="sub" font-size="72%">s</tspan> = q<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">T</tspan> P<tspan baseline-shift="sub" font-size="72%">t&#8592;s</tspan> k<tspan baseline-shift="sub" font-size="72%">s</tspan></text>
+  <text x="1104" y="422" text-anchor="middle" fill="#059669" font-size="10.5" font-weight="700">Exact Non-Abelian Prefix Cancellation</text>
+
+  <text x="962" y="452" fill="#4C1D95" font-size="11.2">&#8226; Zero extra parameters (reuses C<tspan baseline-shift="sub" font-size="72%">t</tspan>)</text>
+  <text x="962" y="471" fill="#059669" font-size="11.2" font-weight="700">&#8226; &#8722;3.78 PPL Zero-Shot WikiText OOD!</text>
+
+  <!-- Flash-SDPA Merge Bar -->
+  <rect x="948" y="498" width="312" height="66" rx="10" fill="#0F172A"/>
+  <text x="1104" y="525" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700">Standard Flash-SDPA (Window W = 512)</text>
+  <text x="1104" y="547" text-anchor="middle" fill="#94A3B8" font-size="11">100% Drop-In Compatible &#183; O(1) Sliding KV Cache</text>
+
+  <!-- ===================== COLUMN 4: FFN & OUTPUT ===================== -->
+  <line x1="1276" y1="344" x2="1312" y2="344" stroke="#334155" stroke-width="2.4" marker-end="url(#arrSlate)"/>
+
+  <g filter="url(#cardShadow)">
+    <rect x="1316" y="108" width="200" height="474" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  </g>
+  <rect x="1330" y="120" width="172" height="24" rx="12" fill="#059669"/>
+  <text x="1416" y="136" text-anchor="middle" fill="#FFFFFF" font-size="11.5" font-weight="700">4. FFN &amp; PREDICTION</text>
+
+  <rect x="1330" y="160" width="172" height="74" rx="10" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.4"/>
+  <text x="1416" y="184" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">Fiber Concat + O<tspan baseline-shift="sub" font-size="72%">proj</tspan></text>
+  <text x="1416" y="204" text-anchor="middle" fill="#475569" font-size="11.5">[y<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">flat</tspan> &#8853; y<tspan baseline-shift="sub" font-size="72%">t</tspan><tspan baseline-shift="super" font-size="72%">curv</tspan>] &#8594; R<tspan baseline-shift="super" font-size="72%">d</tspan></text>
+  <text x="1416" y="223" text-anchor="middle" fill="#64748B" font-size="10.5">+ Residual Connection</text>
+
+  <line x1="1416" y1="234" x2="1416" y2="264" stroke="#334155" stroke-width="2" marker-end="url(#arrSlate)"/>
+
+  <rect x="1330" y="268" width="172" height="76" rx="10" fill="#ECFDF5" stroke="#059669" stroke-width="1.6"/>
+  <text x="1416" y="294" text-anchor="middle" fill="#065F46" font-size="13" font-weight="700">RMSNorm + SwiGLU</text>
+  <text x="1416" y="314" text-anchor="middle" fill="#047857" font-size="11">Reclaimed Full FFN Width</text>
+  <text x="1416" y="332" text-anchor="middle" fill="#065F46" font-size="10.5">+ Residual (&#215; L Layers)</text>
+
+  <line x1="1416" y1="344" x2="1416" y2="374" stroke="#334155" stroke-width="2" marker-end="url(#arrSlate)"/>
+
+  <rect x="1330" y="378" width="172" height="82" rx="10" fill="#1E293B"/>
+  <text x="1416" y="405" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700">LM Head + Softmax</text>
+  <text x="1416" y="426" text-anchor="middle" fill="#CBD5E1" font-size="11.5">P(x<tspan baseline-shift="sub" font-size="72%">t+1</tspan> | x<tspan baseline-shift="sub" font-size="72%">&#8804;t</tspan>)</text>
+  <text x="1416" y="446" text-anchor="middle" fill="#34D399" font-size="10.6" font-weight="700">Pure CE Loss (Zero Aux!)</text>
+
+  <rect x="1330" y="476" width="172" height="88" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="1416" y="497" text-anchor="middle" fill="#0F172A" font-size="11.2" font-weight="700">Inter-Layer Coupling</text>
+  <text x="1416" y="517" text-anchor="middle" fill="#475569" font-size="11">M<tspan baseline-shift="super" font-size="72%">(l)</tspan> &#8594; C<tspan baseline-shift="super" font-size="72%">(l)</tspan> &#8594; M<tspan baseline-shift="super" font-size="72%">(l+1)</tspan></text>
+  <text x="1416" y="537" text-anchor="middle" fill="#64748B" font-size="10.2">Layer-local separable;</text>
+  <text x="1416" y="553" text-anchor="middle" fill="#64748B" font-size="10.2">cross-layer bidirectional</text>
+
+  <!-- ===================== ROW 2: 3 PUBLICATION SUMMARY PANELS ===================== -->
+  <!-- Panel A: Mathematical Progression -->
+  <g filter="url(#cardShadow)">
+    <rect x="24" y="608" width="482" height="236" rx="14" fill="#FAF5FF" stroke="#D8B4FE" stroke-width="1.5"/>
+  </g>
+  <text x="44" y="636" fill="#5B21B6" font-size="14" font-weight="800">A. Three-Tier Theoretical Progression</text>
+  <rect x="44" y="650" width="442" height="48" rx="8" fill="#FFFFFF" stroke="#E9D5FF"/>
+  <text x="56" y="670" fill="#1E293B" font-size="12" font-weight="700">Tier 1 &#183; Open-Loop Geometric Transport (V6.2 Verified)</text>
+  <text x="56" y="688" fill="#475569" font-size="10.6" font-family="Consolas, monospace">H<tspan baseline-shift="sub" font-size="75%">t</tspan> = R(x<tspan baseline-shift="sub" font-size="75%">t</tspan>)H<tspan baseline-shift="sub" font-size="75%">t&#8722;1</tspan> | Dual-Fiber Flat &#8853; Spin(4) + Gauge-RoPE</text>
+
+  <rect x="44" y="708" width="442" height="48" rx="8" fill="#FFFFFF" stroke="#E9D5FF"/>
+  <text x="56" y="728" fill="#1E293B" font-size="12" font-weight="700">Tier 2 &#183; Closed-Loop State Evolution (V7-Continuous)</text>
+  <text x="56" y="746" fill="#475569" font-size="10.6" font-family="Consolas, monospace">R<tspan baseline-shift="sub" font-size="75%">t</tspan> = exp[(1+&#947;<tspan baseline-shift="sub" font-size="75%">t</tspan> u&#770;<tspan baseline-shift="sub" font-size="75%">t</tspan><tspan baseline-shift="super" font-size="75%">T</tspan>C<tspan baseline-shift="sub" font-size="75%">t&#8722;1</tspan>p&#770;<tspan baseline-shift="sub" font-size="75%">t</tspan>)A<tspan baseline-shift="sub" font-size="75%">t</tspan>] | A/B/C + Causal Swap</text>
+
+  <rect x="44" y="766" width="442" height="62" rx="8" fill="#FFFFFF" stroke="#C084FC" stroke-width="1.4"/>
+  <text x="56" y="786" fill="#5B21B6" font-size="12" font-weight="700">Tier 3 &#183; Geometric Compatibility Principle (A<tspan baseline-shift="super" font-size="72%">T</tspan>u&#770; = 0)</text>
+  <text x="56" y="804" fill="#0F172A" font-size="10.6" font-family="Consolas, monospace">|&#947;|&#8214;A<tspan baseline-shift="super" font-size="75%">T</tspan>u&#770;&#8214;<tspan baseline-shift="sub" font-size="75%">2</tspan> &lt; 1 &#8660; Global Diffeomorphism | J = 1 + &#947;u&#770;<tspan baseline-shift="super" font-size="75%">T</tspan>ACp&#770;</text>
+  <text x="56" y="821" fill="#059669" font-size="10.8" font-weight="700">Unified stabilizer distance: &#8214;A &#8722; PAP&#8214;<tspan baseline-shift="sub" font-size="72%">F</tspan> = &#8730;2 &#8214;A<tspan baseline-shift="super" font-size="72%">T</tspan>u&#770;&#8214;<tspan baseline-shift="sub" font-size="72%">2</tspan></text>
+
+  <!-- Panel B: Systems & Triton Kernel Efficiency -->
+  <g filter="url(#cardShadow)">
+    <rect x="528" y="608" width="484" height="236" rx="14" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.5"/>
+  </g>
+  <text x="548" y="636" fill="#1E40AF" font-size="14" font-weight="800">B. Hardware-Native Triton CUDA Kernel Stack</text>
+  <rect x="548" y="650" width="444" height="52" rx="8" fill="#FFFFFF" stroke="#BFDBFE"/>
+  <text x="560" y="671" fill="#1E293B" font-size="12" font-weight="700">V5 Quat-Direct Register Scan (0 Dense R / dR HBM)</text>
+  <text x="560" y="691" fill="#475569" font-size="11">Direct Hamilton action on 4 register row-tiles &#8594; 2.16&#215; vs matrix</text>
+
+  <rect x="548" y="712" width="444" height="52" rx="8" fill="#FFFFFF" stroke="#BFDBFE"/>
+  <text x="560" y="733" fill="#1E293B" font-size="12" font-weight="700">V6.2 Single-Launch Fused QuatPrefix Scan (21.0&#215;)</text>
+  <text x="560" y="753" fill="#059669" font-size="11" font-weight="700">29.52 ms &#8594; 1.40 ms (B=16, T=1024, N=24) &#183; Exact S<tspan baseline-shift="super" font-size="72%">3</tspan> Adjoint</text>
+
+  <rect x="548" y="774" width="444" height="54" rx="8" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.4"/>
+  <text x="560" y="796" fill="#1E3A8A" font-size="12" font-weight="700">End-to-End 57M Throughput &amp; Exact Streaming</text>
+  <text x="560" y="816" fill="#0F172A" font-size="11">42.5k tok/s/GPU (97.7% of DeltaNet) &#183; O(1) decode err &lt; 2&#215;10<tspan baseline-shift="super" font-size="72%">&#8722;6</tspan></text>
+
+  <!-- Panel C: Verified Single-Factor Benchmarks -->
+  <g filter="url(#cardShadow)">
+    <rect x="1034" y="608" width="482" height="236" rx="14" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1.5"/>
+  </g>
+  <text x="1054" y="636" fill="#065F46" font-size="14" font-weight="800">C. Verified Single-Factor Evidence (57M &#183; Zero Overlap)</text>
+  <rect x="1054" y="650" width="442" height="52" rx="8" fill="#FFFFFF" stroke="#A7F3D0"/>
+  <text x="1066" y="671" fill="#1E293B" font-size="12" font-weight="700">Zero-Shot WikiText-103 OOD (L=4096, 0 Extra Params)</text>
+  <text x="1066" y="691" fill="#059669" font-size="11" font-weight="700">102.35 (Gauge-RoPE) / 103.67 (V6.2) vs 105.00 Delta / 106.13 RoPE</text>
+
+  <rect x="1054" y="712" width="442" height="52" rx="8" fill="#FFFFFF" stroke="#A7F3D0"/>
+  <text x="1066" y="733" fill="#1E293B" font-size="12" font-weight="700">Non-Abelian S<tspan baseline-shift="sub" font-size="72%">5</tspan> (L=32) &amp; Nested Dyck (10&#215; OOD L=512)</text>
+  <text x="1066" y="753" fill="#475569" font-size="11">S<tspan baseline-shift="sub" font-size="72%">5</tspan>: 59.6% (V6.2) vs 48.2% SO(2) vs 37.7% Delta &#183; Dyck: 99.0&#8211;99.4%</text>
+
+  <rect x="1054" y="774" width="442" height="54" rx="8" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.4"/>
+  <text x="1066" y="796" fill="#065F46" font-size="12" font-weight="700">Null Hypotheses Falsified &amp; Honest Scaling Frontier</text>
+  <text x="1066" y="816" fill="#475569" font-size="10.8">Dual-Key fails (44.4% var_exec) &#183; 136M/343M + V7 A/B/C in progress</text>
+</svg>

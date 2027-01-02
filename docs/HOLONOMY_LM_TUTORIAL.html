@@ -3,15 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Holonomy-LM 交互式讲课教程（从第一性原理到 V6.2 与 V7 闭环和乐）</title>
+<title>Holonomy-LM 深度图文交互讲课教程（故事 · 动画 · V6.2 · V7 闭环和乐 · 英文架构大图）</title>
 <style>
   :root {
     --bg: #faf9f6;
     --surface: #ffffff;
     --surface-alt: #f3f1ec;
     --ink: #181c24;
-    --ink-soft: #4b5563;
-    --ink-muted: #6b7280;
+    --ink-soft: #475569;
+    --ink-muted: #64748b;
     --border: #e5e2da;
     --flat: #2563eb;
     --flat-bg: #eff6ff;
@@ -37,51 +37,50 @@
     background: var(--bg);
     color: var(--ink);
     font-family: var(--font-sans);
-    line-height: 1.78;
+    line-height: 1.82;
     font-size: 16px;
   }
 
-  /* Top reading progress bar */
   #progress-bar {
-    position: fixed; top: 0; left: 0; height: 3px; width: 0%;
+    position: fixed; top: 0; left: 0; height: 3.5px; width: 0%;
     background: linear-gradient(90deg, var(--flat), var(--curved), var(--green));
     z-index: 1000; transition: width 0.08s linear;
   }
 
-  /* Layout */
   .layout {
     display: grid;
-    grid-template-columns: 270px minmax(0, 1fr);
-    max-width: 1380px;
+    grid-template-columns: 276px minmax(0, 1fr);
+    max-width: 1400px;
     margin: 0 auto;
     min-height: 100vh;
   }
 
-  /* Sidebar TOC */
+  /* Sidebar */
   aside.sidebar {
     position: sticky; top: 0; height: 100vh; overflow-y: auto;
-    padding: 28px 20px;
+    padding: 26px 18px;
     border-right: 1px solid var(--border);
-    background: rgba(250, 249, 246, 0.92);
+    background: rgba(250, 249, 246, 0.94);
     backdrop-filter: blur(8px);
   }
   .brand {
     font-weight: 800; font-size: 18px; letter-spacing: -0.02em;
-    display: flex; align-items: center; gap: 10px; margin-bottom: 6px;
+    display: flex; align-items: center; gap: 10px; margin-bottom: 5px;
   }
   .brand-dot {
     width: 12px; height: 12px; border-radius: 50%;
     background: linear-gradient(135deg, var(--flat), var(--curved));
     box-shadow: 0 0 12px rgba(124, 58, 237, 0.45);
   }
-  .brand-sub {
-    font-size: 12px; color: var(--ink-muted); margin-bottom: 22px; line-height: 1.45;
+  .brand-sub { font-size: 12px; color: var(--ink-muted); margin-bottom: 18px; line-height: 1.45; }
+  .toc-group {
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--ink-muted); margin: 16px 0 6px 8px;
   }
-  .toc-group { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-muted); margin: 18px 0 8px 8px; }
   .toc a {
     display: flex; align-items: baseline; gap: 8px;
-    padding: 7px 10px; border-radius: 8px; margin-bottom: 2px;
-    text-decoration: none; color: var(--ink-soft); font-size: 13.5px;
+    padding: 6px 10px; border-radius: 8px; margin-bottom: 2px;
+    text-decoration: none; color: var(--ink-soft); font-size: 13px;
     transition: all 0.15s ease;
   }
   .toc a:hover { background: var(--surface-alt); color: var(--ink); }
@@ -89,62 +88,87 @@
   .toc-num { font-family: var(--font-mono); font-size: 11px; opacity: 0.65; min-width: 22px; }
 
   .speaker-toggle-box {
-    margin-top: 22px; padding: 12px; border-radius: 12px;
+    margin-top: 18px; padding: 12px; border-radius: 12px;
     background: var(--surface); border: 1px solid var(--border);
-    font-size: 12.5px; color: var(--ink-soft);
+    font-size: 12px; color: var(--ink-soft);
   }
   .speaker-toggle-box label {
     display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; color: var(--ink);
   }
 
-  /* Main content */
-  main { padding: 48px 56px 120px; max-width: 980px; }
+  /* Main */
+  main { padding: 44px 56px 120px; max-width: 1000px; }
 
   /* Hero */
   .hero {
     padding: 36px 40px; border-radius: 22px;
-    background: linear-gradient(135deg, #121826 0%, #1e1b4b 58%, #312e81 100%);
+    background: linear-gradient(135deg, #111827 0%, #1e1b4b 55%, #312e81 100%);
     color: #f8fafc; margin-bottom: 44px; box-shadow: 0 20px 50px rgba(30, 27, 75, 0.22);
     position: relative; overflow: hidden;
   }
   .hero::after {
-    content: ""; position: absolute; right: -80px; top: -80px; width: 320px; height: 320px;
+    content: ""; position: absolute; right: -80px; top: -80px; width: 340px; height: 340px;
     border-radius: 50%;
-    background: radial-gradient(circle, rgba(167, 139, 250, 0.28), transparent 70%);
+    background: radial-gradient(circle, rgba(167, 139, 250, 0.30), transparent 70%);
     pointer-events: none;
   }
   .hero-badge {
     display: inline-flex; align-items: center; gap: 6px;
     padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
     background: rgba(255, 255, 255, 0.12); color: #ddd6fe; margin-bottom: 14px;
-    border: 1px solid rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.18);
   }
-  .hero h1 {
-    margin: 0 0 14px; font-size: 34px; line-height: 1.25; letter-spacing: -0.02em;
-  }
-  .hero p { margin: 0 0 18px; color: #cbd5e1; font-size: 16px; max-width: 720px; }
+  .hero h1 { margin: 0 0 14px; font-size: 33px; line-height: 1.26; letter-spacing: -0.02em; }
+  .hero p { margin: 0 0 18px; color: #cbd5e1; font-size: 15.8px; max-width: 760px; }
+  .hero strong, .hero b { color: #ffffff; }
+  .hero code { background: rgba(255, 255, 255, 0.14); color: #f8fafc; }
   .hero-pills { display: flex; flex-wrap: wrap; gap: 10px; }
   .hero-pill {
     padding: 6px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
-    background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.14); color: #f1f5f9;
+    background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.15); color: #f1f5f9;
   }
 
   /* Typography */
-  section { margin-bottom: 64px; scroll-margin-top: 28px; }
+  section { margin-bottom: 68px; scroll-margin-top: 26px; }
   .ch-tag {
-    display: inline-block; font-family: var(--font-mono); font-size: 12px; font-weight: 700;
+    display: inline-block; font-family: var(--font-mono); font-size: 11.5px; font-weight: 700;
     color: var(--curved); background: var(--curved-bg); padding: 3px 10px;
     border-radius: 6px; margin-bottom: 8px; letter-spacing: 0.04em;
   }
   h2 {
-    font-size: 26px; margin: 0 0 16px; line-height: 1.3; letter-spacing: -0.015em;
+    font-size: 26px; margin: 0 0 16px; line-height: 1.32; letter-spacing: -0.015em;
     border-bottom: 2px solid var(--border); padding-bottom: 10px;
   }
-  h3 { font-size: 19px; margin: 28px 0 10px; color: var(--ink); }
+  h3 { font-size: 19px; margin: 30px 0 10px; color: var(--ink); }
   p { margin: 0 0 14px; color: var(--ink-soft); }
   strong { color: var(--ink); }
+  ul.clean-list { margin: 8px 0 16px; padding-left: 20px; color: var(--ink-soft); }
+  ul.clean-list li { margin-bottom: 8px; }
 
-  /* Callout boxes */
+  /* Editorial Figures (AIGC Illustrations + Lightbox) */
+  figure.story-fig {
+    margin: 24px 0 28px; padding: 14px; border-radius: 18px;
+    background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
+  }
+  figure.story-fig img {
+    display: block; width: 100%; height: auto; border-radius: 12px;
+    cursor: zoom-in; transition: transform 0.2s ease;
+  }
+  figure.story-fig img:hover { transform: scale(1.006); }
+  figure.story-fig figcaption {
+    margin-top: 12px; padding: 0 6px; font-size: 13.5px; color: var(--ink-muted); line-height: 1.65;
+  }
+  figure.story-fig figcaption b { color: var(--ink); }
+
+  /* Lightbox modal */
+  #lightbox {
+    display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.90);
+    z-index: 2000; align-items: center; justify-content: center; padding: 28px; cursor: zoom-out;
+  }
+  #lightbox.open { display: flex; }
+  #lightbox img { max-width: 96vw; max-height: 92vh; border-radius: 12px; box-shadow: 0 24px 70px rgba(0,0,0,0.6); background: #fff; }
+
+  /* Callouts */
   .callout {
     padding: 18px 22px; border-radius: 14px; margin: 20px 0;
     border-left: 4px solid var(--flat); background: var(--flat-bg);
@@ -156,7 +180,6 @@
   .callout-title { font-weight: 700; font-size: 14.5px; margin-bottom: 6px; color: var(--ink); display: flex; align-items: center; gap: 6px; }
   .callout p:last-child { margin-bottom: 0; }
 
-  /* Speaker Cue Box (collapsible via sidebar toggle) */
   .speaker-note {
     margin: 16px 0 22px; padding: 15px 18px; border-radius: 12px;
     background: #fefce8; border: 1px dashed #eab308; font-size: 14.5px; color: #713f12;
@@ -164,29 +187,36 @@
   .speaker-note b { color: #854d0e; }
   body.hide-speaker .speaker-note { display: none; }
 
+  /* Story step strip */
+  .story-steps {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 18px 0 24px;
+  }
+  .story-step {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    padding: 14px 15px; position: relative;
+  }
+  .story-step .step-no {
+    display: inline-block; font-family: var(--font-mono); font-size: 11px; font-weight: 800;
+    padding: 2px 8px; border-radius: 99px; background: var(--ink); color: #fff; margin-bottom: 8px;
+  }
+  .story-step h5 { margin: 0 0 6px; font-size: 14.5px; color: var(--ink); }
+  .story-step p { margin: 0; font-size: 13px; line-height: 1.55; }
+
   /* Equations */
   .eq-box {
     margin: 20px 0; padding: 18px 24px; border-radius: 14px;
     background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
     text-align: center; overflow-x: auto;
   }
-  .eq-main {
-    font-family: var(--font-serif); font-size: 20px; color: var(--ink); letter-spacing: 0.01em;
-    line-height: 1.6;
-  }
-  .eq-sub {
-    margin-top: 8px; font-size: 13.5px; color: var(--ink-muted); font-family: var(--font-sans);
-  }
-  .math {
-    font-family: var(--font-serif); font-style: italic; color: var(--ink);
-    padding: 0 2px;
-  }
+  .eq-main { font-family: var(--font-serif); font-size: 19.5px; color: var(--ink); line-height: 1.65; }
+  .eq-sub { margin-top: 8px; font-size: 13.5px; color: var(--ink-muted); font-family: var(--font-sans); line-height: 1.6; }
+  .math { font-family: var(--font-serif); font-style: italic; color: var(--ink); padding: 0 2px; }
   code {
-    font-family: var(--font-mono); font-size: 13.5px;
+    font-family: var(--font-mono); font-size: 13px;
     background: var(--surface-alt); padding: 2px 6px; border-radius: 5px; color: #0f172a;
   }
 
-  /* Interactive Widget Card */
+  /* Interactive Widgets */
   .widget {
     margin: 24px 0 28px; padding: 24px; border-radius: var(--radius);
     background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
@@ -198,21 +228,22 @@
   .widget-title { font-weight: 800; font-size: 16px; color: var(--ink); display: flex; align-items: center; gap: 8px; }
   .widget-badge {
     font-size: 11px; font-family: var(--font-mono); font-weight: 700;
-    padding: 2px 8px; border-radius: 999px; background: var(--curved-bg); color: var(--curved);
+    padding: 2px 9px; border-radius: 999px; background: var(--curved-bg); color: var(--curved);
   }
   .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
-  button.btn {
+  button.btn, a.btn {
+    display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
     border: 1px solid var(--border); background: var(--surface-alt); color: var(--ink);
     padding: 8px 15px; border-radius: 10px; font-size: 13.5px; font-weight: 600;
     cursor: pointer; transition: all 0.15s ease; font-family: var(--font-sans);
   }
-  button.btn:hover { background: #e7e5df; transform: translateY(-1px); }
+  button.btn:hover, a.btn:hover { background: #e7e5df; transform: translateY(-1px); }
   button.btn.primary { background: var(--curved); color: #fff; border-color: var(--curved); }
   button.btn.primary:hover { background: #6d28d9; }
-  button.btn.blue { background: var(--flat); color: #fff; border-color: var(--flat); }
-  button.btn.blue:hover { background: #1d4ed8; }
-  button.btn.green { background: var(--green); color: #fff; border-color: var(--green); }
-  button.btn.green:hover { background: #047857; }
+  button.btn.blue, a.btn.blue { background: var(--flat); color: #fff; border-color: var(--flat); }
+  button.btn.blue:hover, a.btn.blue:hover { background: #1d4ed8; }
+  button.btn.green, a.btn.green { background: var(--green); color: #fff; border-color: var(--green); }
+  button.btn.green:hover, a.btn.green:hover { background: #047857; }
   button.btn.active-tab { background: var(--ink); color: #fff; border-color: var(--ink); }
 
   .slider-wrap {
@@ -228,11 +259,20 @@
     background: #0f172a; border-radius: 14px; padding: 12px; position: relative; overflow: hidden;
   }
   .canvas-box canvas { display: block; width: 100%; height: auto; border-radius: 8px; }
-  .canvas-caption {
-    margin-top: 8px; font-size: 12.5px; color: #cbd5e1; text-align: center; line-height: 1.5;
+  .canvas-caption { margin-top: 8px; font-size: 12.5px; color: #cbd5e1; text-align: center; line-height: 1.5; }
+  .canvas-caption strong, .canvas-caption b { color: #f8fafc; }
+
+  /* Matrix table for Delta-Rule interactive lab */
+  .mat-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px;
+  }
+  .mat-cell {
+    padding: 8px 4px; text-align: center; border-radius: 8px; font-family: var(--font-mono);
+    font-size: 12.5px; font-weight: 700; border: 1px solid var(--border);
+    transition: all 0.3s ease;
   }
 
-  /* Token strip for Chapter 2 */
+  /* Token strip */
   .token-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
   .tok-chip {
     padding: 8px 13px; border-radius: 10px; border: 1.5px solid var(--border);
@@ -246,7 +286,7 @@
   .tok-chip.tok-fact { border-bottom: 3px solid var(--flat); }
   .tok-chip.tok-stop { border-bottom: 3px solid #9ca3af; }
 
-  .meter-row { display: grid; grid-template-columns: 110px 1fr 56px; align-items: center; gap: 10px; margin: 8px 0; font-size: 13px; }
+  .meter-row { display: grid; grid-template-columns: 112px 1fr 54px; align-items: center; gap: 10px; margin: 8px 0; font-size: 13px; }
   .meter-bar { height: 10px; background: var(--surface-alt); border-radius: 99px; overflow: hidden; }
   .meter-fill { height: 100%; border-radius: 99px; transition: width 0.35s ease; }
 
@@ -256,6 +296,17 @@
     border: 1px solid var(--border); font-size: 12.5px; transition: all 0.25s ease;
   }
   .mem-slot.lit { background: var(--flat-bg); border-color: var(--flat); box-shadow: 0 0 0 2px rgba(37,99,235,0.15); }
+
+  /* Layer stack visual */
+  .layer-stack { display: flex; flex-direction: column; gap: 6px; }
+  .layer-pill {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 13px; border-radius: 9px; font-size: 12.5px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--surface);
+  }
+  .layer-pill.l-gauge { border-left: 4px solid var(--flat); background: #f8fbff; }
+  .layer-pill.l-pre { border-left: 4px solid var(--amber); background: var(--amber-bg); }
+  .layer-pill.l-swa { border-left: 4px solid var(--curved); background: var(--curved-bg); }
 
   /* Tables */
   table {
@@ -268,27 +319,17 @@
   tr:last-child td { border-bottom: none; }
   td.num, th.num { text-align: center; font-family: var(--font-mono); font-size: 13px; }
   tr.win-row { background: #f5f3ff; }
-  .tag-win {
-    display: inline-block; padding: 1px 7px; border-radius: 99px;
-    background: var(--green-bg); color: var(--green); font-weight: 700; font-size: 12px;
-  }
-  .tag-bad {
-    display: inline-block; padding: 1px 7px; border-radius: 99px;
-    background: var(--rose-bg); color: var(--rose); font-weight: 700; font-size: 12px;
-  }
 
-  /* Bar Chart */
   .chart-bar-row {
-    display: grid; grid-template-columns: 205px 1fr 82px; align-items: center; gap: 12px;
+    display: grid; grid-template-columns: 215px 1fr 92px; align-items: center; gap: 12px;
     margin: 10px 0; font-size: 13.5px;
   }
-  .chart-track { height: 22px; background: var(--surface-alt); border-radius: 7px; overflow: hidden; position: relative; }
+  .chart-track { height: 22px; background: var(--surface-alt); border-radius: 7px; overflow: hidden; }
   .chart-fill {
     height: 100%; border-radius: 7px; transition: width 0.45s cubic-bezier(.22,1,.36,1);
     display: flex; align-items: center; padding-left: 8px; color: #fff; font-size: 11.5px; font-weight: 700;
   }
 
-  /* Cards grid */
   .card {
     background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
     padding: 18px 20px; box-shadow: 0 3px 12px rgba(0,0,0,0.03);
@@ -296,7 +337,6 @@
   .card h4 { margin: 0 0 8px; font-size: 15.5px; color: var(--ink); }
   .card p { font-size: 14px; margin: 0; }
 
-  /* Accordion Q&A */
   details.qa {
     background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
     padding: 14px 18px; margin-bottom: 10px;
@@ -309,46 +349,51 @@
   details.qa[open] summary::after { content: "－"; }
   details.qa .qa-body { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14.5px; color: var(--ink-soft); }
 
-  /* Telemetry grid in V7 simulator */
   .telem-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 12px; }
-  .telem {
-    padding: 10px 12px; border-radius: 10px; background: var(--surface-alt); border: 1px solid var(--border);
-  }
+  .telem { padding: 10px 12px; border-radius: 10px; background: var(--surface-alt); border: 1px solid var(--border); }
   .telem-k { font-size: 11.5px; color: var(--ink-muted); font-weight: 600; }
-  .telem-v { font-family: var(--font-mono); font-size: 15px; font-weight: 800; color: var(--ink); margin-top: 2px; }
+  .telem-v { font-family: var(--font-mono); font-size: 14.5px; font-weight: 800; color: var(--ink); margin-top: 2px; }
 
-  /* Responsive */
+  .caption-code {
+    background: #0f172a; color: #e2e8f0; padding: 16px 18px; border-radius: 12px;
+    font-family: var(--font-mono); font-size: 12.5px; line-height: 1.65;
+    overflow-x: auto; margin-top: 14px;
+  }
+
   @media (max-width: 980px) {
     .layout { grid-template-columns: 1fr; }
     aside.sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
-    main { padding: 28px 20px 80px; }
-    .two-col, .three-col { grid-template-columns: 1fr; }
-    .chart-bar-row { grid-template-columns: 140px 1fr 68px; }
+    main { padding: 28px 18px 80px; }
+    .two-col, .three-col, .story-steps { grid-template-columns: 1fr; }
+    .chart-bar-row { grid-template-columns: 145px 1fr 74px; }
   }
 </style>
 </head>
 <body>
 <div id="progress-bar"></div>
+<div id="lightbox" title="点击任意处关闭"><img id="lightboxImg" src="" alt=""></div>
 
 <div class="layout">
   <aside class="sidebar">
     <div class="brand"><span class="brand-dot"></span> Holonomy-LM</div>
-    <div class="brand-sub">交互式深度讲课教程<br>从第一性原理 · V6.2 到 V7 闭环和乐</div>
+    <div class="brand-sub">深度图文交互讲课教程<br>故事 · 6大动画 · 5张精绘 · 英文架构图</div>
 
     <div class="toc">
-      <div class="toc-group">第一部分 · 直觉与物理</div>
-      <a href="#ch0"><span class="toc-num">00</span> 为什么需要新架构？</a>
-      <a href="#ch1"><span class="toc-num">01</span> 什么是和乐与非阿贝尔？</a>
+      <div class="toc-group">第一幕 · 故事与几何直觉</div>
+      <a href="#ch0"><span class="toc-num">00</span> 日记本 vs 活的世界状态</a>
+      <a href="#ch1"><span class="toc-num">01</span> 和乐、非阿贝尔与四元数故事</a>
 
-      <div class="toc-group">第二部分 · V6.2 核心架构</div>
-      <a href="#ch2"><span class="toc-num">02</span> 句子如何流过双纤维网络</a>
-      <a href="#ch3"><span class="toc-num">03</span> 科研反转：双纤维与逆标架</a>
-      <a href="#ch4"><span class="toc-num">04</span> 真实数据看板与 Triton 21×</a>
+      <div class="toc-group">第二幕 · 拆开黑盒看 V6.2</div>
+      <a href="#ch2"><span class="toc-num">02</span> 从文字到下一词：7 步全拆解</a>
+      <a href="#ch2b"><span class="toc-num">02+</span> Delta-Rule 擦写 &amp; 句子慢放</a>
+      <a href="#ch3"><span class="toc-num">03</span> 三次科研大反转与曲率雷达</a>
+      <a href="#ch4"><span class="toc-num">04</span> 真实数据看板 &amp; Triton 21×</a>
 
-      <div class="toc-group">第三部分 · V7 闭环与未来</div>
-      <a href="#ch5"><span class="toc-num">05</span> V7 闭环和乐与几何相容性</a>
-      <a href="#ch6"><span class="toc-num">06</span> 对话 LeCun 与六大颠覆理论</a>
-      <a href="#ch7"><span class="toc-num">07</span> 讲课提纲与灵魂拷问 Q&amp;A</a>
+      <div class="toc-group">第三幕 · V7 闭环与英文大图</div>
+      <a href="#ch5"><span class="toc-num">05</span> V7 闭环和乐与青鸟五位置</a>
+      <a href="#ch6"><span class="toc-num">06</span> 对话 LeCun 与六大物理颠覆</a>
+      <a href="#ch7"><span class="toc-num">07</span> 英文技术架构总图（可直接引用）</a>
+      <a href="#ch8"><span class="toc-num">08</span> 讲课提纲与 8 大灵魂拷问</a>
     </div>
 
     <div class="speaker-toggle-box">
@@ -357,7 +402,7 @@
         显示「讲课口播提示」
       </label>
       <div style="margin-top:6px;font-size:11.5px;color:#6b7280;">
-        投屏给听众看纯内容时，可取消勾选隐藏黄色讲稿提示框。
+        投屏演讲时可取消勾选隐藏黄色讲稿提示；点击任意插图可全屏放大！
       </div>
     </div>
   </aside>
@@ -365,114 +410,114 @@
   <main>
     <!-- HERO -->
     <div class="hero">
-      <div class="hero-badge">交互式原理讲义 · 含 4 套实时物理/算法演示 · 零外部依赖可离线投屏</div>
-      <h1>Holonomy-LM：用规范场几何重写大模型的记忆与状态演化</h1>
+      <div class="hero-badge">📖 深度科普 + 顶会级原理讲义 · 5 张高精插图 · 6 套实时交互实验室 · 离线可用</div>
+      <h1>Holonomy-LM：用规范场几何重写大模型的记忆、状态与思考</h1>
       <p>
-        如何向不同背景的听众，把<strong>纤维丛、非阿贝尔群 Spin(4)、全栈双纤维、逆标架 Gauge-RoPE、融合 Triton 核</strong>以及最新收敛的 <strong>V7 闭环和乐与几何相容性（A<sup>T</sup>û = 0）</strong>讲得深入浅出、旁征博引、无可挑剔？这份教程既是你的学习地图，也是可直接投屏演示的交互式讲义。
+        哪怕你此前从未学过李群、四元数或规范场论，这份教程也会像讲故事一样，从<strong>人类读侦探小说</strong>、<strong>地球仪扛长矛</strong>、<strong>1843 年爱尔兰桥头的数学刻字</strong>、<strong>墙上挂钟的钉子</strong>一路娓娓道来，把 <strong>V6.2 全栈双纤维</strong> 与 <strong>V7 闭环和乐</strong> 拆解到每一个矩阵、每一个门控、每一条实验曲线，并在文末附上可直接放进论文与 PPT 的<strong>英文技术 Framework 总图</strong>。
       </p>
       <div class="hero-pills">
-        <span class="hero-pill">几何运输（V6.2 已实证）</span>
-        <span class="hero-pill">→ 闭环状态演化（V7 封版待验）</span>
+        <span class="hero-pill">几何运输（V6.2 实证）</span>
+        <span class="hero-pill">→ 闭环状态演化（V7 封版）</span>
         <span class="hero-pill">→ 几何相容条件执行（A<sup>T</sup>û = 0）</span>
       </div>
     </div>
 
     <!-- CHAPTER 0 -->
     <section id="ch0">
-      <span class="ch-tag">PROLOGUE · 序章</span>
-      <h2>00. 开场两分钟：为什么说 Transformer 只是“爱翻日记本的复读机”？</h2>
+      <span class="ch-tag">ACT 00 · 故事开场</span>
+      <h2>00. 一场跨越百年的思想共振：为什么 Transformer 像“只会翻日记本的复读机”？</h2>
 
       <p>
-        如果给外行或同行做开场，<strong>千万不要一上来就抛 Lie Group（李群）和纤维丛公式</strong>。最好的开场，是用所有人都能秒懂的“<strong>人类大脑 vs Transformer</strong>”对比，把痛点直接扎透：
+        想象你正在读一本 500 页的侦探小说。读到第 480 页时，书中突然写道：“<em>管家把书房钥匙塞进了蓝色外套的口袋，然后把蓝色外套和棕色风衣互换了挂钩。</em>”
       </p>
+      <p>
+        此时有人问你：<strong>“钥匙现在在哪个挂钩上？”</strong> 你是怎么回答出来的？你绝不是把前 480 页的每一个字铺满客厅地板，然后做 50 万 × 50 万次的逐字对照——你的大脑里其实一直在默默维护着两套截然不同的东西：
+      </p>
+      <ul class="clean-list">
+        <li><strong>左脑 · 静态档案柜（事实字典）</strong>：牢牢记着“蓝色外套里装着书房钥匙”，不随废话改变；</li>
+        <li><strong>右脑 · 动态局势陀螺仪（状态机）</strong>：随着“互换挂钩”这个动作转动一下空间位置，立刻知道蓝外套现在跑到了 2 号挂钩。</li>
+      </ul>
 
-      <div class="three-col" style="margin: 20px 0;">
+      <figure class="story-fig">
+        <img src="assets/fig1_notebook_vs_holonomy_brain.jpg" alt="Transformer KV Cache vs Holonomy-LM Dual-Fiber Mind" class="zoomable">
+        <figcaption>
+          <b>图 1 · 两种截然不同的智能范式（点击可全屏放大）：</b>左侧是传统 Transformer，没有演化中的“活状态”，每读一个新词都要从头翻越无限膨胀的便利贴日记本（<i>O</i>(<i>T</i>) KV Cache）；右侧是 <b>Holonomy-LM 的全栈双纤维大脑</b>——蓝色左脑是精准有序的“平直档案柜”（Flat Fiber），紫色右脑是装有金色四维陀螺仪的“弯曲规范流形”（Curved Spin(4) Fiber），恒定 <i>O</i>(1) 显存即可随时间平滑演化！
+        </figcaption>
+      </figure>
+
+      <div class="three-col" style="margin: 18px 0;">
         <div class="card">
-          <h4>📖 Transformer（无状态）</h4>
-          <p>脑子里<strong>不维护任何演化中的世界状态</strong>。每来一个新词，就把从头到尾整本“历史日记本”（KV Cache）重新翻一遍。序列越长，显存和算力越炸（<i>O</i>(<i>T</i><sup>2</sup>)）。</p>
+          <h4>📖 Transformer（无状态检索机）</h4>
+          <p>脑子里<strong>没有内部状态</strong>，全靠把历史 token 摊平在 KV Cache 里反复检索。句子越长，显存线性暴涨、算力平方爆炸（<i>O</i>(<i>T</i><sup>2</sup>)）。</p>
         </div>
         <div class="card">
           <h4>📉 Mamba / DeltaNet（平直线性状态）</h4>
-          <p>终于有了固定大小的内部状态（<i>O</i>(1) 显存），但状态演化本质是<strong>衰减 + 平直叠加</strong>——像把不同颜色的颜料倒进同一个桶，或者只做可交换的标量缩放，面对复杂“先 A 后 B ≠ 先 B 后 A”的逻辑状态机容易混浊。</p>
+          <p>把历史压缩进固定大小的状态（<i>O</i>(1) 显存），但状态演化主要是<strong>标量衰减 + 线性叠加</strong>，就像把不同信息倒进同一个平直容器，面对“先 A 后 B ≠ 先 B 后 A”的复杂状态演化表达受限。</p>
         </div>
         <div class="card" style="border-color: var(--curved); background: var(--curved-bg);">
           <h4>🧭 Holonomy-LM（双纤维规范流形）</h4>
-          <p>把大脑一分为二：<strong>左脑“平直档案柜”</strong>精确记录不变的事实字典；<strong>右脑“弯曲陀螺仪”</strong>用严格保范数的非阿贝尔正交群 <code>Spin(4)</code> 演化语境与程序状态——既省显存、又保顺序、还能闭环决策！</p>
+          <p>让<strong>左脑平直档案柜</strong>专攻精确查表与事实覆写，让<strong>右脑弯曲陀螺仪</strong>用严格保范数的非阿贝尔群 <code>Spin(4)</code> 驱动状态演化——既省显存、又守顺序、还为闭环条件决策铺平道路！</p>
         </div>
       </div>
 
       <div class="callout purple">
-        <div class="callout-title">🌍 旁征博引：爱因斯坦、杨振宁与 Yann LeCun 竟然指向了同一个洞见</div>
+        <div class="callout-title">🌌 旁征博引：从爱因斯坦、杨振宁到 Yann LeCun</div>
         <p>
-          1915 年爱因斯坦建立广义相对论、1954 年杨振宁与米尔斯建立<strong>非阿贝尔规范场论（Yang-Mills Gauge Theory）</strong>，核心思想就一句话：<strong>物理定律不依赖绝对全局坐标，世界的演化是由“局部坐标系随路径发生的平行移动（Parallel Transport）”决定的</strong>。
+          1915 年爱因斯坦广义相对论、1954 年杨振宁与米尔斯的<strong>非阿贝尔规范场论（Yang-Mills Theory）</strong>揭示了宇宙的一条根本法则：<strong>世界不是靠上帝视角的绝对坐标来记录的，而是由“局部坐标系沿着路径不断发生平行移动（Parallel Transport）”来演化的</strong>。
         </p>
         <p style="margin-top:8px;">
-          70 年后，Yann LeCun 批评纯自回归 LLM：“只猜下一个离散词元不是理解世界，真正的智能必须维护一个连续演化的内部世界状态。”而 <strong>Holonomy-LM</strong> 干的事，就是把物理学中最优雅的几何动力学引擎——<strong>非阿贝尔平行移动与和乐（Holonomy）</strong>——直接装进神经网络的记忆心脏里。
+          70 年后的今天，图灵奖得主 Yann LeCun 痛批纯自回归 LLM：“只做离散词元接龙永远无法真正理解现实世界，智能必须建立在连续演化的内部世界状态上。” <strong>Holonomy-LM</strong> 的第一性原理野心，正是把物理学最深邃的<strong>规范平行移动与和乐（Holonomy）</strong>，变成下一代大模型与世界模型的几何心脏。
         </p>
       </div>
 
       <div class="speaker-note">
-        <b>🎤 讲课口播金句：</b>“大家平时读一本悬疑小说，读到第 300 页时，你并不是瞬间把前 299 页的每个字在脑子里做 300×300 的点积注意——你脑子里维护着两样东西：一张<strong>人物关系档案表</strong>（谁是谁），和一个<strong>随时更新的案情局势图</strong>（谁在哪、手里拿着什么）。Transformer 只有日记本没有局势图，而 Holonomy-LM 试图用最干净的几何方程把这两者统一起来。”
+        <b>🎤 讲课开场白：</b>把图 1 投到大屏上，先停顿 3 秒让听众看懂左右反差：“左边这台被便利贴淹没的机器，就是我们今天花了千亿美元买显卡去伺候的 KV Cache；右边这颗分左右半球的几何大脑，就是今天我们要从零拆解的 Holonomy-LM。”
       </div>
     </section>
 
     <!-- CHAPTER 1 -->
     <section id="ch1">
-      <span class="ch-tag">CHAPTER 01 · 核心几何直觉</span>
-      <h2>01. 十秒看懂两个吓人的词：什么是“和乐（Holonomy）”与“非阿贝尔”？</h2>
+      <span class="ch-tag">ACT 01 · 物理与数学直觉</span>
+      <h2>01. 三个听起来吓人、其实超好玩的概念：和乐、非阿贝尔、以及 1843 年桥头的四元数</h2>
 
       <p>
-        这两个词听起来像理论物理博士课，但用下面两个<strong>交互小实验</strong>，任何大学生甚至高中生 30 秒就能彻底明白，而且一辈子忘不掉：
+        讲这个架构时，听众最怕遇到三个黑话：<strong>和乐（Holonomy）</strong>、<strong>非阿贝尔（Non-Abelian）</strong>、<strong>双四元数 <code>Spin(4)</code></strong>。下面用一张图、两个实时动画和一个历史小故事，让完全不懂高等数学的人也能听得津津有味。
       </p>
 
-      <div class="two-col">
-        <div class="card">
-          <h4>1️⃣ 什么是「和乐（Holonomy）」？</h4>
-          <p>
-            想象你举着一根长矛站在地球赤道上，矛尖朝向正北。你<strong>全程保持矛尖“直着走、绝对不主动转弯”</strong>（数学上叫<strong>平行移动</strong>）：先沿赤道向东走 1/4 圈 → 再向正北走到北极点 → 再沿经线走回出发点。
-            <br><br>
-            回到原点那一刻，你惊奇地发现：<strong>长矛居然自己转了 90°！</strong>这个“走完一圈（或一段路径）后，内部坐标系净转过的角度”，就叫<strong>和乐（Holonomy）</strong>。平地上走一圈转角为 0°（曲率为 0）；弯曲空间里转角不为 0（曲率 ≠ 0）。
-          </p>
-        </div>
-        <div class="card">
-          <h4>2️⃣ 什么是「非阿贝尔（Non-Abelian）」？</h4>
-          <p>
-            中学学过加法交换律：<code>3 + 5 = 5 + 3</code>；平面转盘也是：先顺时针转 90° 再转 45°，等于先转 45° 再转 90°——这种<strong>顺序无所谓</strong>的变换叫<strong>阿贝尔（可交换）</strong>。
-            <br><br>
-            但现实世界和编程语言几乎全是<strong>不可交换（非阿贝尔）</strong>的！穿袜子再穿鞋 ≠ 穿鞋再穿袜子；代码里先 <code>x = x + 1</code> 再 <code>x = x * 2</code> ≠ 先乘 2 再加 1；三维空间里把一本书<strong>先往前翻 90° 再向右转 90°</strong>，和<strong>先向右转 90° 再往前翻 90°</strong>，封面朝向完全不同！
-          </p>
-        </div>
-      </div>
+      <figure class="story-fig">
+        <img src="assets/fig2_globe_holonomy_nonabelian.jpg" alt="Spherical Holonomy and Non-Abelian 3D Book Rotations" class="zoomable">
+        <figcaption>
+          <b>图 2 · 一图看懂两个核心几何概念：</b>（左）<b>和乐（Holonomy）</b>——在弯曲的地球仪上扛着一根长矛，沿三角形走完一圈全程“不转弯”，回到起点却相对蓝色出发方向净偏转了 90°，这个净转角把你走过的路径面积“刻”进了状态里；（右）<b>非阿贝尔（Non-Abelian）</b>——同一本水晶书，先绕紫轴翻 90° 再绕金轴转 90°（上排平躺）与先绕金轴再绕紫轴（下排立起），终态截然不同：<b>AB ≠ BA</b>！
+        </figcaption>
+      </figure>
 
       <!-- INTERACTIVE WIDGET 1 -->
       <div class="widget">
         <div class="widget-head">
-          <div class="widget-title">🎬 交互演示 ①：球面平行移动（和乐） &amp; 顺序交换对比（阿贝尔 vs 非阿贝尔）</div>
+          <div class="widget-title">🎬 交互实验室 ①：拖动空间曲率亲手制造「和乐」 &amp; 对比 3D 非交换 vs 2D 可交换</div>
           <span class="widget-badge">LIVE 3D CANVAS</span>
         </div>
 
         <div class="two-col">
-          <!-- Sphere Holonomy -->
           <div>
             <div class="canvas-box">
-              <canvas id="sphereCanvas" width="440" height="340"></canvas>
-              <div class="canvas-caption" id="sphereCaption">点击「播放漫步」：观察长矛全程“走直线”，回到原点却净转 90°！</div>
+              <canvas id="sphereCanvas" width="440" height="330"></canvas>
+              <div class="canvas-caption" id="sphereCaption">点击「播放平行移动」，再试着把「空间曲率 K」拉到 0 对比平地与球面！</div>
             </div>
             <div class="controls">
               <button class="btn primary" id="btnSpherePlay">▶ 播放平行移动</button>
               <button class="btn" id="btnSphereReset">重置</button>
               <span class="slider-wrap">
-                空间曲率 K：<input type="range" id="curvSlider" min="0" max="100" value="100" style="width:90px;">
+                空间曲率 K：<input type="range" id="curvSlider" min="0" max="100" value="100" style="width:86px;">
                 <b id="curvVal">1.00 (球面)</b>
               </span>
             </div>
           </div>
 
-          <!-- Non-Abelian Book Rotation -->
           <div>
             <div class="canvas-box">
-              <canvas id="orderCanvas" width="440" height="340"></canvas>
-              <div class="canvas-caption" id="orderCaption">对比同一对旋转操作 (Rx 90°, Ry 90°) 颠倒顺序后的终态差异</div>
+              <canvas id="orderCanvas" width="440" height="330"></canvas>
+              <div class="canvas-caption" id="orderCaption">同一对旋转操作颠倒先后顺序：观察 3D 书本如何牢记顺序，而 2D 转盘如何丢掉顺序</div>
             </div>
             <div class="controls">
               <button class="btn blue" id="btnOrderPlay">▶ 演示：先 X 后 Y vs 先 Y 后 X</button>
@@ -482,51 +527,223 @@
         </div>
       </div>
 
-      <div class="callout green">
-        <div class="callout-title">💡 为什么我们选 <code>Spin(4) ≅ SU(2)<sub>L</sub> × SU(2)<sub>R</sub></code> 而不是普通矩阵？</div>
+      <h3>1.5 旁征博引：1843 年爱尔兰桥头的刻字——什么是四元数，为什么 8 个数能干翻 4×4 矩阵？</h3>
+      <p>
+        讲到这里，听众一定会问：“道理我都懂，但 4D 旋转听起来像要算巨大的 <code>matrix_exp</code> 矩阵指数，GPU 算得动吗？” 这时你可以娓娓道来一个数学史上最浪漫的故事：
+      </p>
+
+      <div class="callout amber">
+        <div class="callout-title">🌉 哈密顿与布鲁姆桥的灵感（为什么选 <code>Spin(4) ≅ SU(2)<sub>L</sub> × SU(2)<sub>R</sub></code>）</div>
         <p>
-          如果直接用任意 <i>d</i>×<i>d</i> 矩阵乘下去，算 1000 步状态要么爆炸到无穷大、要么衰减到 0；如果用 2D 旋转 <code>SO(2)</code>（就像 RoPE 或复数 SSM），所有旋转彼此可交换，表达不了非交换程序逻辑。<br>
-          而四维旋转群的双覆盖 <strong><code>Spin(4)</code></strong> 恰好等价于<strong>一对单位四元数 (<i>q<sub>L</sub></i>, <i>q<sub>R</sub></i>)</strong>（总共仅 8 个浮点数！）：
-          ① 它是最小维度的非阿贝尔紧致双覆盖旋转组合之一，能直接精确容纳 5 对象偶置换群 <i>A</i><sub>5</sub>；
-          ② 乘法严格<strong>保范数、保内积</strong>（绝不爆炸）；
-          ③ 指数映射 <code>qexp</code> 是解析闭式（cos/sin），**不需要昂贵的 <code>matrix_exp</code>**，且能全部塞进 GPU 寄存器做极速 Triton 融合核！
+          大家高中都学过复数 <i>z</i> = <i>a</i> + <i>bi</i>：给平面上一个点乘以 <i>e</i><sup><i>iθ</i></sup> = cos<i>θ</i> + <i>i</i>sin<i>θ</i>，它就绕原点转了 <i>θ</i> 度——这就是 <b>Transformer 里 RoPE 位置编码</b> 的全部数学（但 2D 旋转彼此可交换，像右边动画里的 2D 转盘）。
+        </p>
+        <p style="margin-top:8px;">
+          1843 年 10 月 16 日，爱尔兰数学家威廉·哈密顿苦思十年如何把复数推广到三维空间旋转，在走过都柏林布鲁姆桥（Brougham Bridge）时突然顿悟：必须引入<strong>三个虚数单位 <i>i, j, k</i></strong>，并让它们<strong>不满足交换律</strong>（<i>ij</i> = <i>k</i>，但 <i>ji</i> = −<i>k</i>！）。他激动得掏出小刀把 <code>i² = j² = k² = ijk = −1</code> 直接刻在了桥石上——这就是<strong>四元数（Quaternion）</strong> <i>q</i> = <i>w</i> + <i>xi</i> + <i>yj</i> + <i>zk</i>（仅 4 个浮点数！）。
+        </p>
+        <p style="margin-top:8px;">
+          更神奇的是：<strong>任意一个四维空间的旋转矩阵 <i>R</i> ∈ SO(4)（16 个数）</strong>，都可以由<strong>一对单位四元数 (<i>q<sub>L</sub></i>, <i>q<sub>R</sub></i>)（总共仅 8 个数！）</strong>通过左右夹乘精确表达：
         </p>
       </div>
 
+      <div class="eq-box">
+        <div class="eq-main">
+          <b>四维旋转的双四元数表示：</b>&nbsp;
+          <span class="math">x</span> ↦ <span style="color:var(--curved);font-weight:700;">q<sub>L</sub></span> · <span class="math">x</span> · <span style="color:var(--flat);font-weight:700;">q̄<sub>R</sub></span>,&nbsp;&nbsp;&nbsp;
+          <b>解析指数映射：</b>&nbsp;
+          qexp(<span class="math">v</span>) = (cos‖<span class="math">v</span>‖,&nbsp; <span class="math">v</span> · sin‖<span class="math">v</span>‖ / ‖<span class="math">v</span>‖)
+        </div>
+        <div class="eq-sub">
+          ✨ <b>三大逆天工程红利</b>：① <b>零矩阵显存</b>：只需 8 个浮点数常驻 GPU 寄存器，不用生成 16 个数的 4×4 稠密矩阵；② <b>零成本求逆</b>：单位四元数的逆就是共轭 <code>q̄ = (w, −x, −y, −z)</code>，改三个负号 <b>0 FLOPs</b>；③ <b>严格保范数</b>：连乘一万步长度永远 = 1.000，绝不梯度爆炸！
+        </div>
+      </div>
+
       <div class="speaker-note">
-        <b>🎤 讲课动作建议：</b>讲到右边动画时，直接拿起讲台上的手机或一本书当场转两下——“屏幕朝上：先抬头 90° 再右转 90°（屏幕朝右）；还原，先右转 90° 再抬头 90°（屏幕朝你）！”听众瞬间笑出来，顺势接一句：“<strong>Mamba/RoPE 的世界里这俩结果被迫相等，而 Holonomy-LM 给了模型一只三维/四维陀螺仪，天然记得谁先发生、谁后发生。</strong>”
+        <b>🎤 讲课小技巧：</b>说到“四维旋转”时别让听众发怵，补一句：“在神经网络里，一个词向量本来就有 512 维。我们把查询/键维度 <code>d_k = 16</code> 整齐切成 <b>4 个 4 维小块（4 × Spin(4)）</b>，每个小块只需要 6 个旋转角度参数生成一对四元数——就像给大脑装了 4 个并联的微型四维陀螺仪！”
       </div>
     </section>
 
-    <!-- CHAPTER 2 -->
+    <!-- CHAPTER 2: DEEP WALKTHROUGH -->
     <section id="ch2">
-      <span class="ch-tag">CHAPTER 02 · 全景解剖 V6.2</span>
-      <h2>02. 一句话流进去、下一个词吐出来：Holonomy-LM V6.2 内部长什么样？</h2>
+      <span class="ch-tag">ACT 02 · 彻底拆开黑盒</span>
+      <h2>02. 从输入一句话到预测下一个词：把 Holonomy-LM 拆成看得见的 7 个零件</h2>
 
       <p>
-        如果你看得懂 Transformer（<code>Norm → Attention → Residual → Norm → FFN</code>），那你只需要 2 分钟就能彻底看懂 Holonomy-LM V6.2——它的宏观骨架完全兼容 Llama（Pre-RMSNorm + SwiGLU FFN + 残差连接），唯一的革新在于<strong>把 3/4 层的 Attention 换成了「双纤维规范记忆层」，并把剩下 1/4 层的滑动窗口注意力升级成了「双纤维 Gauge-RoPE」</strong>。
+        很多讲稿一笔带过“送入模型得到输出”，听众（甚至演讲者自己）心里其实还是一团黑盒。这里我们拿一个真实 57M 模型（<code>d_model=512, 8 层, 12 头, d_k=16, d_v=48</code>）举例，<strong>一帧不落地把一句话从进门到吐出下一个词的全过程摊在桌上</strong>：
       </p>
 
-      <div class="eq-box">
-        <div class="eq-main">
-          <b>双纤维状态演化方程：</b>&nbsp;
-          <span class="math">H<sub>t</sub></span> = <span class="math">α<sub>t</sub></span> · <span style="color:var(--curved);font-weight:700;">R<sub>t</sub></span> · (<span class="math">I</span> − <span class="math">β<sub>t</sub> k<sub>t</sub> k<sub>t</sub><sup>T</sup></span>) <span class="math">H<sub>t−1</sub></span> + <span class="math">γ<sub>t</sub> k<sub>t</sub> v<sub>t</sub><sup>T</sup></span>,&nbsp;&nbsp;&nbsp;
-          <span class="math">y<sub>t</sub></span> = <span class="math">H<sub>t</sub><sup>T</sup> q<sub>t</sub></span>
+      <div class="story-steps">
+        <div class="story-step">
+          <span class="step-no">STEP 1 · 进门</span>
+          <h5>分词与向量化</h5>
+          <p>原始句子切分成 BPE 词元 ID（词表 50,304），查表变成 512 维词向量 <i>x<sub>t</sub></i>，再过 <code>RMSNorm</code> 拉齐尺度。</p>
         </div>
-        <div class="eq-sub">
-          <span style="color:var(--flat);font-weight:700;">■ 前半头 · 平直纤维（R<sub>t</sub> ≡ I）</span>：精准档案柜，定向擦除旧值、写入新事实，绝不搅浑键值坐标；&nbsp;&nbsp;
-          <span style="color:var(--curved);font-weight:700;">■ 后半头 · 弯曲纤维（R<sub>t</sub> ∈ Spin(4)<sup>4</sup>）</span>：带稀疏门控 η<sub>t</sub> 的非阿贝尔陀螺仪，停用词几乎不转，动词/操作符精准旋转！
+        <div class="story-step">
+          <span class="step-no">STEP 2 · 局部视网膜</span>
+          <h5>短因果卷积 (k=4)</h5>
+          <p>单个子词往往不完整（如 <code>"SW"+"AP"</code>）。用 4 词宽的深度因果卷积看一眼最近 4 个词，把词元抬升成“语义操作符”。</p>
+        </div>
+        <div class="story-step">
+          <span class="step-no">STEP 3 · 产生 6 类指令</span>
+          <h5>线性投影拆解</h5>
+          <p>投影出查表键 <i>q, k, v</i>、遗忘门 <i>α<sub>t</sub></i>、擦写门 <i>β<sub>t</sub>, γ<sub>t</sub></i>、6 维旋转生成元 <i>A<sub>t</sub></i> 与稀疏旋转门 <i>η<sub>t</sub></i>。</p>
+        </div>
+        <div class="story-step">
+          <span class="step-no">STEP 4 · 双纤维演化</span>
+          <h5>左脑平直 ⊕ 右脑弯曲</h5>
+          <p>12 个头对半拆开：6 头平直纤维维护档案柜 <i>M<sub>t</sub></i>；6 头弯曲纤维执行 <code>Spin(4)</code> 旋转 <i>H<sub>t</sub></i> 与累计标架 <i>C<sub>t</sub></i>。</p>
         </div>
       </div>
 
-      <!-- INTERACTIVE WIDGET 2: SENTENCE PIPELINE -->
+      <div class="story-steps">
+        <div class="story-step">
+          <span class="step-no">STEP 5 · 每 4 层汇合</span>
+          <h5>双纤维 Gauge-RoPE</h5>
+          <p>每跑 3 层记忆层，进 1 层局部滑动窗口 SWA（窗口 512）：一半头纯 RoPE 精准抄字，一半头拿逆标架 <i>C<sub>t</sub></i><sup>−1</sup> 对齐语境！</p>
+        </div>
+        <div class="story-step">
+          <span class="step-no">STEP 6 · 非线性思考</span>
+          <h5>SwiGLU FFN + 残差</h5>
+          <p>把左右脑读出拼接投影回 512 维，加上残差，送进 SwiGLU 前馈层提炼逻辑与知识（与 Llama 完全一致！）。</p>
+        </div>
+        <div class="story-step">
+          <span class="step-no">STEP 7 · 预测下一词</span>
+          <h5>LM Head + Softmax</h5>
+          <p>跑完 8 层后，512 维向量乘以词表矩阵投影到 50,304 维 logits，经 Softmax 算出词表里每个词的概率分布！</p>
+        </div>
+        <div class="story-step" style="border-color:var(--green);background:var(--green-bg);">
+          <span class="step-no" style="background:var(--green);">TRAINING vs INFER</span>
+          <h5>训练并行 · 推理 O(1)</h5>
+          <p>训练期整句走融合 Triton 核；推理期每吐 1 词只需原地更新固定大小的 <i>H<sub>t</sub></i> 和 512 窗口，<b>显存永不膨胀</b>！</p>
+        </div>
+      </div>
+
+      <h3>细节解密 ①：为什么记忆要设计成“多尺度遗忘谱”（半衰期 3.5 → 1254 词）？</h3>
+      <p>
+        人脑记东西分“工作短时记忆”（刚读完半句话的语法主语，3 秒后就可以忘掉腾位置）和“长时篇章记忆”（第一章出场的凶手名字，读到 1000 词后还得记得）。我们给 12 个头的遗忘门偏置 <code>alpha_bias</code> 按等差初始化在 <code>1.5 → 7.5</code>，对应指数级跨越的记忆半衰期：
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>记忆头通道（平直与弯曲纤维各占完整频谱）</th>
+            <th class="num">初始化偏置</th>
+            <th class="num">单步保持率 α</th>
+            <th class="num">记忆半衰期（衰减至 50%）</th>
+            <th>在真实语言中的直觉分工</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>快头（短时工作记忆）</b></td>
+            <td class="num">1.5</td>
+            <td class="num">0.818</td>
+            <td class="num">~3.5 tokens</td>
+            <td>捕捉局部短语、相邻词搭配、括号即时闭合</td>
+          </tr>
+          <tr>
+            <td><b>中头（句子/段落级记忆）</b></td>
+            <td class="num">4.5</td>
+            <td class="num">0.989</td>
+            <td class="num">~63 tokens</td>
+            <td>追踪当前段落主语、代词指代、函数局部变量</td>
+          </tr>
+          <tr class="win-row">
+            <td><b>慢头（篇章/全局世界记忆）</b></td>
+            <td class="num">7.5</td>
+            <td class="num">0.99945</td>
+            <td class="num">~1,254 tokens</td>
+            <td>跨段落保留核心人物设定、全局配置与长链状态</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>细节解密 ②：8 层完整堆叠对比（Llama vs Holonomy-LM V6.2 + V7 落点）</h3>
+      <div class="two-col">
+        <div class="card">
+          <h4>📦 传统 Llama (8 层全注意力)</h4>
+          <div class="layer-stack" style="margin-top:10px;">
+            <div class="layer-pill"><span>Layer 1–8（全部 8 层一模一样）</span><span style="color:var(--rose);font-family:var(--font-mono);">Full RoPE Attn · O(T²)</span></div>
+            <div class="layer-pill" style="background:var(--rose-bg);border-color:#fecaca;"><span>KV Cache 显存代价</span><span style="color:var(--rose);font-family:var(--font-mono);">8 层 × 全部历史 T</span></div>
+          </div>
+          <p style="margin-top:10px;font-size:13px;">每层都把所有历史词元存满 KV Cache；超出训练长度 1024 后，1D RoPE 角度 OOD，在 4096/8192 长度上 PPL 剧烈恶化。</p>
+        </div>
+        <div class="card" style="border-color:var(--curved);">
+          <h4>🧭 Holonomy-LM V6.2（及 V7 闭环升级落点）</h4>
+          <div class="layer-stack" style="margin-top:10px;">
+            <div class="layer-pill l-gauge"><span>Layer 1, 2 · 双纤维记忆</span><span style="font-family:var(--font-mono);color:var(--flat);">50% 平直 ⊕ 50% Spin(4)</span></div>
+            <div class="layer-pill l-pre"><span>Layer 3 · 前置双纤维（V7 闭环落点 ①）</span><span style="font-family:var(--font-mono);color:var(--amber);">生成 Cₜ 传给 Layer 4 →</span></div>
+            <div class="layer-pill l-swa"><span>Layer 4 · 双纤维 Gauge-RoPE SWA</span><span style="font-family:var(--font-mono);color:var(--curved);">50% RoPE ⊕ 50% Cₜ⁻¹</span></div>
+            <div class="layer-pill l-gauge"><span>Layer 5, 6 · 双纤维记忆</span><span style="font-family:var(--font-mono);color:var(--flat);">50% 平直 ⊕ 50% Spin(4)</span></div>
+            <div class="layer-pill l-pre"><span>Layer 7 · 前置双纤维（V7 闭环落点 ②）</span><span style="font-family:var(--font-mono);color:var(--amber);">生成 Cₜ 传给 Layer 8 →</span></div>
+            <div class="layer-pill l-swa"><span>Layer 8 · 双纤维 Gauge-RoPE SWA</span><span style="font-family:var(--font-mono);color:var(--curved);">50% RoPE ⊕ 50% Cₜ⁻¹</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CHAPTER 2B: INTERACTIVE DELTA-RULE + SENTENCE MICROSCOPE -->
+    <section id="ch2b">
+      <span class="ch-tag">ACT 02+ · 动手摸一摸记忆矩阵</span>
+      <h2>02+. 两大交互显微镜：矩阵怎么当“档案柜”（Delta-Rule）？句子怎么流过双纤维？</h2>
+
+      <p>
+        很多人第一次看到外积矩阵更新公式 <code>M<sub>t</sub> = M<sub>t−1</sub> + β(v − M<sub>t−1</sub>k)k<sup>T</sup></code>（Delta-Rule）都是一头雾水：<strong>“一个 16×48 的二维数字表格，凭什么能像 Python 字典一样精准写入、定向擦除、还不串味？”</strong> 下面这个 4×4 实时数字实验室，点 3 下按钮你就彻底打通任督二脉！
+      </p>
+
+      <!-- NEW INTERACTIVE WIDGET 2A: DELTA-RULE MATRIX MICROSCOPE -->
       <div class="widget">
         <div class="widget-head">
-          <div class="widget-title">🎬 交互演示 ②：句子流过 Holonomy-LM V6.2 的逐 Token 慢动作显微镜</div>
-          <span class="widget-badge">INTERACTIVE FORWARD PASS</span>
+          <div class="widget-title">🎬 交互实验室 ②A：Delta-Rule「定向擦除 + 覆写」实时矩阵显微镜</div>
+          <span class="widget-badge">MATRIX AS DICTIONARY</span>
+        </div>
+        <p style="font-size:13.5px;margin-bottom:10px;">
+          假设记忆矩阵 <i>M</i> 是 4×4（4 个正交键方向：<code>青鸟=[1,0,0,0]</code>、<code>白鹤=[0,1,0,0]</code>、<code>玄猫=[0,0,1,0]</code>、<code>金鱼=[0,0,0,1]</code>）。亲手点击下面操作，观察 <b>旧值读出 → 橡皮擦除旧值 → 写入新值</b> 三步是如何做到<strong>“精准覆写青鸟，而白鹤纹丝不动”</strong>的：
+        </p>
+
+        <div class="controls" style="margin-top:0;margin-bottom:14px;">
+          <button class="btn blue" id="btnDrWrite1">1. 写入：青鸟 = [8, 2, 0, 1]</button>
+          <button class="btn blue" id="btnDrWrite2">2. 写入：白鹤 = [1, 9, 4, 0]</button>
+          <button class="btn primary" id="btnDrOverwrite">3. 覆写：青鸟 = [3, 0, 7, 5]（擦旧写新！）</button>
+          <button class="btn" id="btnDrCompareAdd">⚠️ 对比：不擦除直接相加（普通线性注意力会串味！）</button>
+          <button class="btn" id="btnDrReset">清空档案柜</button>
+        </div>
+
+        <div class="two-col">
+          <div class="card" style="background:var(--bg);">
+            <h4 style="color:var(--flat);margin-bottom:6px;">🗄️ 当前 4×4 记忆矩阵 M<sub>t</sub>（每行对应一个键的抽屉）</h4>
+            <div style="display:grid;grid-template-columns:62px 1fr;gap:8px;align-items:center;">
+              <div style="display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:700;color:var(--ink-soft);">
+                <div style="padding:8px 0;">🐦 青鸟</div>
+                <div style="padding:8px 0;">🦩 白鹤</div>
+                <div style="padding:8px 0;">🐈 玄猫</div>
+                <div style="padding:8px 0;">🐟 金鱼</div>
+              </div>
+              <div class="mat-grid" id="drMatrix"></div>
+            </div>
+          </div>
+
+          <div class="card" style="background:var(--bg);">
+            <h4 style="color:var(--ink);margin-bottom:8px;">🔍 本步数学拆解（一步步算给你看）</h4>
+            <div id="drLog" style="font-size:13.5px;line-height:1.7;color:var(--ink-soft);">
+              点击上方按钮 <b>1 → 2 → 3</b>，看清 Delta-Rule 如何先读出旧值 <code>u = M<sub>t−1</sub><sup>T</sup> k</code>、再减掉旧值、再写入新值！
+            </div>
+            <div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--border);font-size:12.5px;">
+              <b>实时查询验证 <code>M<sub>t</sub><sup>T</sup> q</code>：</b>
+              <div id="drQueryReadout" style="font-family:var(--font-mono);margin-top:4px;color:var(--flat);font-weight:700;">
+                查「青鸟」→ [0, 0, 0, 0] &nbsp;|&nbsp; 查「白鹤」→ [0, 0, 0, 0]
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- INTERACTIVE WIDGET 2B: SENTENCE PIPELINE -->
+      <div class="widget">
+        <div class="widget-head">
+          <div class="widget-title">🎬 交互实验室 ②B：完整句子流过 Holonomy-LM V6.2 的逐 Token 慢动作播放器</div>
+          <span class="widget-badge">DUAL-FIBER FORWARD PASS</span>
         </div>
         <p style="font-size:13.5px;margin-bottom:12px;">
-          点击下方任意 Token 或点击「自动播放」，实时观察每个词进入网络后，<strong>平直纤维档案柜</strong>、<strong>弯曲纤维陀螺仪</strong>与<strong>双纤维 Gauge-RoPE 注意力</strong>如何协同工作：
+          现在把平直档案柜和弯曲陀螺仪合在一起！点击任意 Token 或「自动播放」，看停用词如何零干扰滑行、操作符如何激活旋转、双纤维 <code>Gauge-RoPE</code> 如何抵消公共前缀：
         </p>
 
         <div class="token-strip" id="tokStrip"></div>
@@ -539,7 +756,6 @@
         </div>
 
         <div class="two-col">
-          <!-- Left: Token Gate & Flat Fiber -->
           <div class="card" style="background:var(--bg);">
             <h4 id="pipeTokHeader" style="color:var(--flat);">当前词元分析</h4>
             <p id="pipeTokDesc" style="font-size:13.5px;min-height:44px;"></p>
@@ -561,12 +777,11 @@
             </div>
 
             <div style="margin-top:14px;font-size:13px;font-weight:700;color:var(--flat);">
-              🗄️ 左脑：平直纤维档案柜（R<sub>t</sub> = I，零旋转干扰）
+              🗄️ 左脑：平直纤维档案柜（R<sub>t</sub> ≡ I，零旋转干扰）
             </div>
             <div class="slot-grid" id="flatSlots"></div>
           </div>
 
-          <!-- Right: Curved Gyroscope & Dual-Fiber Gauge-RoPE -->
           <div class="card" style="background:var(--bg);">
             <h4 style="color:var(--curved);">🧭 右脑：弯曲纤维 Spin(4) 陀螺仪 &amp; 累计标架 C<sub>t</sub></h4>
             <div class="canvas-box" style="padding:8px;">
@@ -583,85 +798,71 @@
           </div>
         </div>
       </div>
-
-      <h3>训练与推理（Inference）分别是怎么跑的？</h3>
-      <div class="two-col">
-        <div class="card">
-          <h4>⚡ 训练期（Parallel Chunk + 融合 Triton 核）</h4>
-          <p>
-            整条 1024–8192 长度的句子一次送入。线性记忆层使用 <strong>V5 四元数直算 Triton 核</strong>（直接用 8 个寄存器浮点数执行 4×4 旋转，绝不生成稠密 <code>R</code> 矩阵，省掉巨量显存带宽！），每 32 个词存一次状态检查点，反向传播做精确解析伴随；SWA 层用 <strong>V6.2 单次 Launch 融合 Triton 四元数前缀积</strong>（提速 <strong>21.0×</strong>）计算累计标架 <i>C<sub>t</sub></i> 后直接喂给标准 Flash-SDPA！
-          </p>
-        </div>
-        <div class="card">
-          <h4>🚀 推理期（严格 O(1) 流式演化）</h4>
-          <p>
-            每新吐出一个词，<strong>不需要重算历史</strong>：记忆层只需用当前词原地更新固定大小的状态矩阵 <i>H<sub>t−1</sub></i> → <i>H<sub>t</sub></i>；SWA 层只需维护长度固定为 512 的局部滑动窗口 KV，并把上一刻累计四元数 <i>C<sub>t−1</sub></i> 左乘一步 <i>C<sub>t</sub></i> = <i>R<sub>t</sub> C<sub>t−1</sub></i>。单元测试已证单步流式与整段并行<strong>误差 &lt; 2×10<sup>−6</sup></strong>！
-          </p>
-        </div>
-      </div>
     </section>
 
     <!-- CHAPTER 3 -->
     <section id="ch3">
-      <span class="ch-tag">CHAPTER 03 · 最抓人的科研侦探故事</span>
-      <h2>03. 两次惊心动魄的“排雷与大反转”：为什么必须是全栈双纤维 &amp; 逆标架？</h2>
+      <span class="ch-tag">ACT 03 · 最抓人的科研侦探故事</span>
+      <h2>03. 三次惊心动魄的“排雷与大反转”：从 +19 PPL 血案到零样本逆袭全场第一</h2>
 
       <p>
-        做技术演讲时，听众最喜欢听的从来不是“我们一拍脑袋就 SOTA 了”，而是<strong>真实的踩坑、独立评审质疑、单因子证伪与豁然开朗的瞬间</strong>。我们在 V6.0 → V6.1 → V6.2 经历了三次教科书般的科学反转：
+        给听众讲课，最抓人的永远不是平铺直叙的“我们提出了 XXX”，而是<strong>真实科研中跌宕起伏的侦探推理</strong>：怎么踩进致命坑、怎么被同行评审一针见血点醒、怎么靠严格单因子实验拍死假象、又怎么因为改对一个负号迎来惊天大翻盘！
       </p>
 
       <div class="callout rose">
-        <div class="callout-title">🔥 反转 ①：一个写反的符号（F<sub>t</sub> vs F<sub>t</sub><sup>−1</sup>），引发 +19 PPL 崩盘 → 修完直接变全场 #1！</div>
+        <div class="callout-title">🔥 侦探反转 ①：一个写反的负号（F<sub>t</sub> vs F<sub>t</sub><sup>−1</sup>），从 +19 PPL 惨崩逆袭成全场 #1！</div>
         <p>
-          在 V6.0 第一次加入 <code>Gauge-RoPE</code> 时，域内 PPL 很漂亮，但在<strong>零样本 OOD WikiText-103</strong> 上居然从 <code>72.67</code> 惨崩到 <code>91.79</code>（暴跌 +19 PPL）！<br>
-          外部评审顺藤摸瓜抓出了一个极其隐蔽的非阿贝尔代数 bug：累计左乘标架是 <i>F<sub>t</sub></i> = <i>U<sub>t</sub></i>⋯<i>U</i><sub>1</sub>。如果你直接拿<strong>正标架</strong> <i>F<sub>t</sub></i> 去转 <i>q<sub>t</sub>, k<sub>s</sub></i>，点积算出来是：
-          <code>&lt;F<sub>t</sub> q<sub>t</sub>, F<sub>s</sub> k<sub>s</sub>&gt; = q<sub>t</sub><sup>T</sup> (F<sub>t</sub><sup>T</sup> F<sub>s</sub>) k<sub>s</sub> = q<sub>t</sub><sup>T</sup> (U<sub>1</sub><sup>−1</sup>⋯U<sub>t</sub><sup>−1</sup> U<sub>s</sub>⋯U<sub>1</sub>) k<sub>s</sub></code> —— <strong>公共前缀根本抵消不掉！</strong><br>
-          而只要改成<strong>逆标架 <i>F<sub>t</sub><sup>−1</sup></i></strong>（四元数共轭，0 FLOPs！）：
-          <br>
-          <span style="display:inline-block;margin:6px 0;padding:4px 10px;background:#fff;border-radius:8px;font-family:var(--font-serif);font-size:17px;color:var(--ink);">
-            ⟨<i>F<sub>t</sub><sup>−1</sup> q<sub>t</sub></i>, <i>F<sub>s</sub><sup>−1</sup> k<sub>s</sub></i>⟩ = <i>q<sub>t</sub><sup>T</sup></i> (<i>F<sub>t</sub> F<sub>s</sub><sup>−1</sup></i>) <i>k<sub>s</sub></i> = <i>q<sub>t</sub><sup>T</sup></i> (<i>U<sub>t</sub></i>⋯<i>U<sub>s+1</sub></i>) <i>k<sub>s</sub></i> = <i>q<sub>t</sub><sup>T</sup> P<sub>t←s</sub> k<sub>s</sub></i>
-          </span><br>
-          <strong>奇迹立刻发生</strong>：同样参数量、<strong>0 额外权重</strong>，零样本 WikiText-103 从“全场崩盘”直接逆转为 <strong>全场 #1（102.35，暴赢纯 1D RoPE 3.78 PPL、赢 DeltaNet 2.65 PPL！）</strong>——证明相对路径和乐在跨领域泛化上天然强于纯词距 1D RoPE！
+          在 V6.0 第一次引入 <code>Gauge-RoPE</code> 时，域内 PPL 很漂亮，但在<strong>零样本 OOD WikiText-103</strong> 上竟然从 <code>72.67</code> 惨崩到 <code>91.79</code>（暴跌 +19 PPL）！<br>
+          外部评审用一个简单的 4 维反例揪出了元凶：累计左乘标架是 <i>F<sub>t</sub></i> = <i>U<sub>t</sub></i>⋯<i>U</i><sub>1</sub>。若直接用<strong>正标架</strong> <i>F<sub>t</sub></i> 旋转 <i>q<sub>t</sub>, k<sub>s</sub></i>，内积展开变成 <code>q<sub>t</sub><sup>T</sup> (U<sub>1</sub><sup>−1</sup>⋯U<sub>t</sub><sup>−1</sup> U<sub>s</sub>⋯U<sub>1</sub>) k<sub>s</sub></code> —— <strong>因为非阿贝尔乘法不交换，<i>s</i> 之前的共同历史根本消不掉！</strong><br>
+          只要改成<strong>逆标架 <i>F<sub>t</sub><sup>−1</sup></i></strong>（四元数共轭，<b>0 额外 FLOPs</b>！）：
+        </p>
+        <div style="margin:10px 0;padding:10px 14px;background:#fff;border-radius:10px;text-align:center;font-family:var(--font-serif);font-size:17.5px;color:var(--ink);">
+          ⟨<i>F<sub>t</sub><sup>−1</sup> q<sub>t</sub></i>, <i>F<sub>s</sub><sup>−1</sup> k<sub>s</sub></i>⟩ = <i>q<sub>t</sub><sup>T</sup></i> (<i>F<sub>t</sub> F<sub>s</sub><sup>−1</sup></i>) <i>k<sub>s</sub></i> = <i>q<sub>t</sub><sup>T</sup></i> (<i>U<sub>t</sub></i>⋯<i>U<sub>s+1</sub></i>) <i>k<sub>s</sub></i> = <i>q<sub>t</sub><sup>T</sup> P<sub>t←s</sub> k<sub>s</sub></i>
+        </div>
+        <p>
+          <strong>奇迹当场降临</strong>：同样参数、<strong>0 额外权重</strong>，零样本 WikiText-103 直接从崩盘逆转为<strong>全场 #1（102.35，暴赢纯 1D RoPE 3.78 PPL、赢 DeltaNet 2.65 PPL！）</strong>——证明用相对路径和乐对齐语义坐标系，跨领域泛化天然碾压死板的 1D 词距 RoPE！
         </p>
       </div>
 
       <div class="callout amber">
-        <div class="callout-title">⚡ 反转 ②：全旋转毁掉精确检索（21%），半平直半弯曲瞬间拉回 99.9%！</div>
+        <div class="callout-title">⚡ 侦探反转 ②：为什么必须“全栈双纤维”？（记忆层 + SWA 层缺一不可！）</div>
         <p>
-          如果让所有头都做旋转（不管是非阿贝尔 <code>Spin(4)</code> 还是可交换 <code>SO(2)</code>），在多键值覆盖检索任务 <code>mqar_overwrite</code> 上全部惨死在 <code>17–22%</code>——因为随机干扰词不停旋转键空间，把精确查表搅成了浆糊！<br>
-          一旦把一半头硬锁定为 <strong>平直纤维（<i>R<sub>t</sub></i> ≡ <i>I</i>）</strong>，MQAR 立刻飙回 <strong><code>99.6% → 98.9%</code></strong>。紧接着 V6.1 又发现：仅记忆层双纤维而 SWA 全头旋转，MQAR 又会掉到 <code>44.5%</code>；直到 V6.2 把 <strong>SWA 也对称拆成 50% 纯 1D RoPE + 50% 逆标架 Gauge-RoPE</strong>，MQAR 域内瞬间拉回 <strong><code>99.9%</code></strong>，同时 <code>s5_lm</code> 创下 <strong><code>59.6%</code>（+21.9% 领先 DeltaNet）</strong> 的历史纪录！
+          • 只要让记忆层全部头旋转（哪怕只是可交换的 <code>SO(2)</code>），在多键值覆盖检索 <code>mqar_overwrite</code> 上立刻集体惨死在 <code>17–22%</code>——因为随机词不停转动坐标架，把查表键彻底搅乱！<br>
+          • 一旦保留 50% 硬平直头（<i>R<sub>t</sub></i> ≡ <i>I</i>），MQAR 瞬间满血 <code>99.6% → 98.9%</code>。<br>
+          • 到了 V6.1，我们又发现只在记忆层做双纤维而让 SWA 全头旋转，MQAR 又会掉回 <code>44.5%</code>；直到 <strong>V6.2 把 SWA 也对称拆成 50% 纯 1D RoPE + 50% 逆标架 Gauge-RoPE</strong>，MQAR 域内瞬间拉回 <strong><code>99.9%</code></strong>，同时非交换群 <code>s5_lm</code> 轰出 <strong><code>59.6%</code>（领先 DeltaNet +21.9%）</strong> 的历史最高分！
         </p>
       </div>
 
-      <div class="callout">
-        <div class="callout-title">🧪 反转 ③：诚实排掉两个假象，保住了科研的纯粹性</div>
+      <div class="callout purple">
+        <div class="callout-title">🧭 进阶脉络：从 V3–V6.0 的「威尔逊曲率雷达 + 在线进化 (Curvature-TTT)」到 V6.2 的极简主义</div>
         <p>
-          ① <strong>拍死零假设（Dual-Key DeltaNet）</strong>：有人质疑旋转是不是等价于“解耦擦除键和写入键”？单因子实验证明，去掉正交约束的 <code>ablate_dual_key</code> 全线垫底（<code>var_exec 44.4%</code>、<code>s5_lm 76.7%</code>、LM 最差）——<strong>正交群结构不可替代！</strong><br>
-          ② <strong>诚实排雷</strong>：我们同样坦诚面对负面结果——对齐衰减谱后 DeltaNet 在有中间监督的 <code>var_exec</code> 追上来了；24 步纯盲算全部 <code>K=1</code> 模型均卡在随机水平；且无辅助损失的 <code>K=3</code> 循环核反而掉到 <code>31.4%</code>，让我们果断坚持<strong>极简 <code>K=1</code> 主干</strong>，绝不为了好看硬塞复杂模块。
+          很多听众还会好奇：“你们早期还做过<strong>威尔逊环曲率雷达 κ</strong> 和 <strong>测试时在线学习（Curvature-TTT）</strong>，它们去哪了？”<br>
+          你可以这样优雅地回答：早期我们在弯曲纤维上测量微观群乘积与宏观跨跳的偏差（<strong>威尔逊环曲率 κ</strong>），就像给大脑装了一台<strong>“困惑度地震仪”</strong>——遇到陌生语法或新编程语言 DSL 时曲率飙升，自动触发测试时快速微调（135M 模型上曾把陌生 DSL 困惑度从 <code>4.44</code> 现场学到 <code>2.19</code>！）。<br>
+          但为了回归第一性原理、绝不靠堆外挂刷分，<strong>V6.2 主动把所有辅助损失和外挂全部清零</strong>，先证明<strong>纯引擎本体（0 额外损失、K=1）</strong>就能在速度、域内、OOD 和状态机上全面胜出——“先把发动机的纯机械效率做到世界第一，以后再把曲率雷达与在线演化作为干净的上层能力接回来！”
         </p>
       </div>
     </section>
 
     <!-- CHAPTER 4 -->
     <section id="ch4">
-      <span class="ch-tag">CHAPTER 04 · 硬核数据与算子工程</span>
-      <h2>04. 真刀真枪的成绩单：7-Way 单因子消融 &amp; 21× 融合 Triton 核</h2>
+      <span class="ch-tag">ACT 04 · 硬核数据与 Triton 魔法</span>
+      <h2>04. 7-Way 严格单因子成绩单 &amp; 21.0× 融合 Triton 核的工程秘密</h2>
 
       <p>
-        以下全部数据均来自仓库真实实验记录（<code>exact_doc_overlap = 0</code> 严格文档级零重叠，176,594 训练文档 vs 3,032 验证文档，全部模型同为 <code>K=1</code>、相同衰减谱 <code>1.5..7.5</code>、相同 <code>288.4M tokens</code> 预算、零辅助损失）：
+        下面所有实验均来自仓库可复现的真实数据：<strong>严格文档级哈希零重叠</strong>（<code>exact_doc_overlap = 0</code>，176,594 篇训练文档 vs 3,032 篇验证文档），全部 7 个模型严格保持 <code>K=1</code>、相同衰减偏置 <code>1.5..7.5</code>、相同 <code>288.4M tokens</code> 训练预算、0 辅助损失：
       </p>
 
       <!-- INTERACTIVE WIDGET 3: BENCHMARK DASHBOARD -->
       <div class="widget">
         <div class="widget-head">
-          <div class="widget-title">📊 交互看板 ③：V6.1 → V6.2 七组单因子实证数据（100% 真实实验结果）</div>
-          <span class="widget-badge">ZERO-OVERLAP AUDIT = 0</span>
+          <div class="widget-title">📊 交互实验室 ③：V6.1 → V6.2 七组单因子实证数据看板（100% 仓库真数据）</div>
+          <span class="widget-badge">EXACT_DOC_OVERLAP = 0</span>
         </div>
 
         <div class="controls" style="margin-top:0;margin-bottom:18px;">
           <button class="btn active-tab" data-bench="wiki">零样本 WikiText-103 OOD (↓)</button>
           <button class="btn" data-bench="s5">非交换群 S₅ L=32 (↑)</button>
-          <button class="btn" data-bench="mqar">MQAR 覆盖检索 L=96/1024 (↑)</button>
+          <button class="btn" data-bench="mqar">MQAR 覆写检索 L=96/1024 (↑)</button>
           <button class="btn" data-bench="speed">Triton 21× 加速 &amp; 单卡吞吐 (↑)</button>
         </div>
 
@@ -669,118 +870,104 @@
         <div id="benchNote" style="margin-top:14px;padding:12px 14px;border-radius:10px;background:var(--surface-alt);font-size:13.5px;color:var(--ink-soft);"></div>
       </div>
 
-      <h3>为什么我们能跑到 DeltaNet 97.7% 的速度？（两级 Triton 硬件魔法）</h3>
+      <h3>为什么加了四维非阿贝尔旋转，速度还能跑到 DeltaNet 的 97.7%？</h3>
       <div class="two-col">
         <div class="card">
-          <h4>⚙️ V5 四元数直算核（零稠密矩阵 HBM 税）</h4>
+          <h4>⚙️ 魔法 1：V5 四元数直算核（零稠密矩阵 HBM 读写）</h4>
           <p>
-            传统实现先算 4×4 正交矩阵 <code>R</code> 写进显存（HBM），再读出来乘状态 <i>H</i>。我们的 V5 核直接把一对单位四元数 (<i>q<sub>L</sub></i>, <i>q<sub>R</sub></i>) 留在 <strong>GPU 寄存器</strong>里，用展开的汉密尔顿乘积直接旋转 <i>H</i> 的 4 行——<strong>彻底消灭 <code>R</code> 和 <code>dR</code> 显存张量</strong>，比矩阵版提速 <strong>2.16×</strong>！
+            普通写法要先算出 4×4 旋转矩阵 <code>R</code> 写进显存（HBM），再读出来乘状态 <i>H</i>——显存带宽瞬间爆炸。我们的 V5 Triton 核直接把 8 个浮点数的 <code>(q<sub>L</sub>, q<sub>R</sub>)</code> 留在 <strong>GPU 寄存器</strong>里，用展开的汉密尔顿乘法直接就地旋转 <i>H</i> 的 4 个行分片——彻底消灭 <code>R</code> 和 <code>dR</code> 显存张量，比矩阵版提速 <strong>2.16×</strong>！
           </p>
         </div>
         <div class="card">
-          <h4>⚡ V6.2 单次 Launch 融合前缀积（21.0× 加速）</h4>
+          <h4>⚡ 魔法 2：V6.2 单次 Launch 融合前缀积（21.0× 提速！）</h4>
           <p>
-            旧版 <code>Gauge-RoPE</code> 用 PyTorch Hillis-Steele 循环求累计标架 <i>C<sub>t</sub></i>，<code>T=1024</code> 要发射数百个碎核并存 10 份中间激活（<code>29.52 ms</code>）。V6.2 将 (<i>q<sub>L</sub>, q<sub>R</sub></i>) 合并进<strong>一次 Triton Kernel</strong>，反向采用严格解析 <i>S</i><sup>3</sup> 切空间伴随扫描，直降至 <strong><code>1.40 ms</code>（21.0× 提速！）</strong>，单卡吞吐飙回 <code>42.5k tok/s</code>（DeltaNet 的 <strong>97.7%</strong>）！
+            旧版 PyTorch Hillis-Steele 循环在 <code>T=1024</code> 要发射数百个小核、存 10 份中间激活（<code>29.52 ms</code>，拖慢整网 26%）。V6.2 把 (<i>q<sub>L</sub>, q<sub>R</sub></i>) 合并进<strong>一次 Triton Kernel</strong>，反向采用严格解析 <i>S</i><sup>3</sup> 切空间伴随扫描，把耗时压到 <strong><code>1.40 ms</code>（21.0× 提速！）</strong>，单卡吞吐飙回 <code>42.5k tok/s</code>（DeltaNet 的 <strong>97.7%</strong>）！
           </p>
         </div>
       </div>
 
       <div class="speaker-note">
-        <b>🎤 讲课诚实加分项（主动亮出边界，专家立刻肃然起敬）：</b>讲完数据后主动补充两句真话——① <code>s5_lm</code> 我们在 L=32 领先 <code>+21.9%</code>，但按前缀差分看 L=129–256 尾段已降到 <code>0.85%</code> 接近随机，说明超长纯群外推尚未彻底攻破；② <code>mqar_overwrite</code> V6.2 在 L=96 达到 <code>99.9%</code>，外推到 L=1024 噪声流时降至 <code>49.0%</code>，而真实自然语言 L=4096 则是全场 #1。<strong>主动说清局限，正是进入下一章 V7 的最佳铺垫！</strong>
+        <b>🎤 给专家级听众建立顶级公信力的话术：</b>讲完优势立刻主动亮出两个边界——① <code>s5_lm</code> 按前缀差分看 L=129–256 尾段已降到 <code>0.85%</code>（接近随机），真正拉开代差的是前 32 步衰减曲线；② <code>mqar_overwrite</code> V6.2 在 L=96 满分 <code>99.9%</code>，但外推到 L=1024 纯随机噪声流会衰减到 <code>49.0%</code>（而在真实自然语言 L=4096 上是全场 #1）。<strong>这种克制与坦诚，比任何浮夸吹嘘都更能赢得顶级学者的尊重，并丝滑引出下一章 V7！</strong>
       </div>
     </section>
 
-    <!-- CHAPTER 5 -->
+    <!-- CHAPTER 5: V7 -->
     <section id="ch5">
-      <span class="ch-tag">CHAPTER 05 · 下一代跃迁 V7-Continuous</span>
-      <h2>05. V7 闭环和乐：从“无条件传动轴”跃迁为“会看状态做决定的条件引擎”</h2>
+      <span class="ch-tag">ACT 05 · 理论跃迁 V7-Continuous</span>
+      <h2>05. V7 闭环和乐与「青鸟故事」：如何让旋转看一眼状态再决定动不动？</h2>
 
       <p>
-        理解了 V6.2 之后，请向听众抛出一个直击本质的问题：<strong>V6.2 已经这么优雅，它离真正的“世界状态机 / 程序执行引擎”还差哪最关键的一步？</strong>
+        前面 V6.2 已经非常优雅，但它有一个所有线性注意力/SSM 共同的“隐形玻璃天花板”——<strong>它的旋转算子 <i>R<sub>t</sub></i>(<i>x<sub>t</sub></i>) 是开环（Open-Loop）的</strong>：只看当前输入词 <i>x<sub>t</sub></i>，看不到内部世界现在到底长什么样！
+      </p>
+      <p>
+        举个直白的例子：如果收到指令 <em>“把位置 1 和 2 交换”</em>（无条件），开环 V6.2 轻松搞定；但如果收到 <strong><em>“如果青鸟现在位于位置 4，就把位置 (1 → 2 → 3) 轮换；否则保持不动！”</em></strong>——面对完全相同的指令词，系统必须先看看内部状态，再决定是旋转 120° 还是转 0°！
       </p>
 
       <div class="eq-box" style="border-color: var(--curved); background: linear-gradient(180deg, #ffffff, #faf7ff);">
         <div class="eq-main" style="font-size:18px;">
-          <span style="color:var(--ink-muted);">V6.2 开环几何运输：</span> <span class="math">H<sub>t</sub></span> = <span class="math">R</span>(<span class="math">x<sub>t</sub></span>) <span class="math">H<sub>t−1</sub></span>
+          <span style="color:var(--ink-muted);">第一层 · 几何运输 (V6.2)：</span> <span class="math">H<sub>t</sub></span> = <span class="math">R</span>(<span class="math">x<sub>t</sub></span>) <span class="math">H<sub>t−1</sub></span>
           &nbsp;&nbsp;<span style="color:var(--curved);font-weight:900;">━━▶</span>&nbsp;&nbsp;
-          <span style="color:var(--curved);font-weight:800;">V7 闭环状态演化：</span> <span class="math">H<sub>t</sub></span> = <span class="math">R</span>(<span class="math">x<sub>t</sub></span>, <span style="color:var(--curved);font-weight:800;">H<sub>t−1</sub></span>) <span class="math">H<sub>t−1</sub></span>
+          <span style="color:var(--curved);font-weight:800;">第二层 · 闭环演化 (V7)：</span> <span class="math">H<sub>t</sub></span> = <span class="math">R</span>(<span class="math">x<sub>t</sub></span>, <span style="color:var(--curved);font-weight:800;">C<sub>t−1</sub></span>) <span class="math">H<sub>t−1</sub></span>
         </div>
         <div class="eq-sub">
-          开环只能做“不管现在什么状态，来了 SWAP 就无脑转”；闭环让模型在单层内第一次拥有 <strong>“先看内部状态，再决定转不转、转多少、甚至反向转”</strong> 的条件执行能力！
+          经过多轮严格数学互审，我们定型了极其优美的 <b>V7-Continuous</b>：不另造脆弱自动机，而是<b>直接复用 V6.2 里已经存在的无衰减正交标架 C<sub>t</sub></b>，只需给它加一个标量反馈 <i>z<sub>t</sub></i>：
+          <br>
+          <span style="font-family:var(--font-serif);font-size:17px;color:var(--ink);">
+            <b><i>z<sub>t</sub></i> = <i>û<sub>t</sub><sup>T</sup> C<sub>t−1</sub> p̂<sub>t</sub></i> ∈ [−1, 1],&nbsp;&nbsp;&nbsp;
+            <i>R<sub>t</sub></i> = exp[(1 + <i>γ<sub>t</sub> z<sub>t</sub></i>) <i>A<sub>t</sub></i>],&nbsp;&nbsp;&nbsp;
+            <i>C<sub>t</sub></i> = <i>R<sub>t</sub> C<sub>t−1</sub></i></b>
+          </span>
+          <br>
+          当 <i>γ<sub>t</sub></i> = 0 时精确退化回 V6.2；因 <i>û<sub>t</sub>, p̂<sub>t</sub></i> 单位化且 <i>C<sub>t−1</sub></i> 正交，<i>z<sub>t</sub></i> 天然有界于 [−1, 1]（无需冗余 tanh！）；且若再加一步固定左乘 <i>R</i><sub>else</sub> exp(<i>s<sub>t</sub> B<sub>t</sub></i>)，单标量即可在任意两个不交换旋转之间执行 <code>if-else</code>！
         </div>
       </div>
 
-      <h3>1. V7-Continuous 的极简连续扩展（0 浪费，直接复用 V6.2 已有标架！）</h3>
-      <p>
-        经过多轮深度推演，我们发现根本不需要推翻 V6.2 另造一套脆弱的纯自动机——<strong>V6.2 里 <code>Gauge-RoPE</code> 原本就已经在维护一条严格正交、无衰减的累计旋转标架 <i>C<sub>t</sub></i> = <i>R<sub>t</sub> C<sub>t−1</sub></i>！</strong> 只要给它加上<strong>一个标量状态反馈 <i>z<sub>t</sub></i></strong>：
-      </p>
-
-      <div class="eq-box">
-        <div class="eq-main">
-          <span class="math">z<sub>t</sub></span> = <span class="math">û<sub>t</sub><sup>T</sup> C<sub>t−1</sub> p̂<sub>t</sub></span> ∈ [−1, 1],&nbsp;&nbsp;&nbsp;
-          <span class="math">R<sub>t</sub></span> = exp[(1 + <span class="math">γ<sub>t</sub> z<sub>t</sub></span>) <span class="math">A<sub>t</sub></span>],&nbsp;&nbsp;&nbsp;
-          <span class="math">C<sub>t</sub></span> = <span class="math">R<sub>t</sub> C<sub>t−1</sub></span>
+      <h3>两个超好懂的生活类比，瞬间讲透 V7 最难的两个数学点！</h3>
+      <div class="two-col" style="margin-bottom:20px;">
+        <div class="card">
+          <h4>🔺 类比 ①：什么是“四维正单纯形”？（为什么内积刚好是 +1 和 −1/4？）</h4>
+          <p>
+            怎么在空间里摆 <i>N</i> 个点，让任意两点距离完全对称？<br>
+            • 2D 平面摆 3 个点 = <strong>正三角形</strong>（任意两不同顶点夹角 120°，内积 = <code>−1/2</code>）；<br>
+            • 3D 空间摆 4 个点 = <strong>正四面体</strong>（内积 = <code>−1/3</code>）；<br>
+            • 4D 空间摆 5 个点 = <strong>正五胞体（正单纯形）</strong>（任意两不同顶点内积严格 = <code>−1/4</code>，自己和自己 = <code>+1</code>）！<br>
+            所以只要设 <i>γ</i> = 4、<i>A</i> = (1/5)<i>B</i>：青鸟在位置 4 时 <code>1 + 4×(1) = 5</code> → 刚好执行整份 120° 轮换 <i>e<sup>B</sup></i>；青鸟在其余任何位置时 <code>1 + 4×(−1/4) = 0</code> → 刚好乘以 0 纹丝不动！
+          </p>
         </div>
-        <div class="eq-sub">
-          ① 当 <i>γ<sub>t</sub></i> = 0 时<strong>精确退化回 V6.2</strong>（连续扩展，完整保留遗忘门 α<sub>t</sub>、联想记忆与双纤维）；
-          ② 因 <i>û<sub>t</sub>, p̂<sub>t</sub></i> 单位化且 <i>C<sub>t−1</sub></i> 正交，<i>z<sub>t</sub></i> 天然落在 [−1, 1]，<strong>无需冗余 tanh</strong>；
-          ③ <i>p̂<sub>t</sub></i> 可来自平直档案柜的查表结果 <i>M<sub>t−1</sub> q<sub>t</sub></i>（“先查青鸟是谁 → 再看青鸟在哪 → 再决定动不动！”）；
-          ④ 若需单步任意非交换 <code>if-else</code>，只需加一步固定左乘 <i>R</i><sub>else</sub> exp(<i>s<sub>t</sub> B<sub>t</sub></i>)。
+        <div class="card" style="border-color:var(--green);background:var(--green-bg);">
+          <h4>🕰️ 类比 ②：什么是“几何相容性 <code>A<sup>T</sup>û = 0</code>”？（墙上挂钟的钉子！）</h4>
+          <p>
+            闭环最怕“反馈太强导致信息丢失、没法倒推”。严格数学证明单步全局可逆的<strong>精确充要条件</strong>是 <code>|γ|‖A<sup>T</sup>û‖<sub>2</sub> &lt; 1</code>。<br>
+            怎么做到转 120° 甚至 180° 依然 100% 精确可逆？就像<strong>拨动墙上挂钟的指针（旋转平面 1,2,3），但把挂钟钉在墙上的那颗钉子（条件方向 û<sub>4</sub>）一动不动</strong>！<br>
+            数学上就是 <code>A<sup>T</sup>û = 0</code>：因为动作不破坏用来判断的条件读数（类比量子非破坏性测量 QND），无论旋转多强，体积倍率恒为 <b><i>J</i> ≡ 1</b>，且存在显式精确逆！更绝的是，任意生成元到相容子空间的最小距离恰好也是同一个量：<code>‖A − PAP‖<sub>F</sub> = √2‖A<sup>T</sup>û‖<sub>2</sub></code>！
+          </p>
         </div>
       </div>
 
-      <h3>2. 最惊艳的理论发现：几何相容性 <code>A<sup>T</sup>û = 0</code>（三位一体数学定理！）</h3>
-      <p>
-        引入闭环后，单步映射在切空间里的雅可比不再是纯正交，而是“恒等 + 秩一修正”，其精确体积倍率是 <strong><i>J</i>(<i>C</i>) = 1 + <i>γ û<sup>T</sup> A C p̂</i></strong>，而单步存在唯一光滑全局逆的<strong>精确充要条件</strong>是 <strong>|<i>γ</i>| ‖<i>A<sup>T</sup> û</i>‖<sub>2</sub> &lt; 1</strong>。
-      </p>
-      <p>
-        这直接引出了整套理论里最美的一条几何法则——<strong>让旋转生成元 <i>A</i> 与条件读取方向 <i>û</i> 正交（<i>A<sup>T</sup> û</i> = 0）</strong>：
-      </p>
+      <figure class="story-fig">
+        <img src="assets/fig3_bluebird_v7_closed_loop.jpg" alt="V7 Bluebird Five-Position Closed-Loop Geometric Compatibility" class="zoomable">
+        <figcaption>
+          <b>图 3 · V7「青鸟五位置」闭环条件执行与几何相容性（A<sup>T</sup>û = 0）意境图：</b>左侧宝石蓝青鸟安稳栖息在纹丝不动的翡翠锚环（位置 4，检测方向 û<sub>4</sub>）上，射出一道金色条件光束驱动右侧紫色三宝石轨道顺时针轮换 120°——动作剧烈发生，但检测栖木本身不受任何扰动，因此随时可以无损时间倒流！
+        </figcaption>
+      </figure>
 
-      <table>
-        <thead>
-          <tr>
-            <th>核心物理/数学性质</th>
-            <th class="num">统一数学表达式</th>
-            <th>人话怎么给听众讲？</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr class="win-row">
-            <td><b>条件读取的几何相容性</b></td>
-            <td class="num">‖A<sup>T</sup>û‖<sub>2</sub> = 0</td>
-            <td>旋转动作在“观察尺子 û”上投影为零——<strong>转完之后，刚才用来判断的条件值纹丝不动</strong>（类比量子非破坏性测量 QND）！</td>
-          </tr>
-          <tr class="win-row">
-            <td><b>任意强度下的严格全局可逆</b></td>
-            <td class="num">|γ|‖A<sup>T</sup>û‖<sub>2</sub> = 0 &lt; 1 ⇒ J ≡ 1</td>
-            <td>哪怕转 120°、180°、任意大角度，都能用显式公式 <code>exp[−(1+γz)A] C<sub>t</sub></code> <strong>一键精确时间倒流</strong>，不丢一丁点信息！</td>
-          </tr>
-          <tr class="win-row">
-            <td><b>到相容子空间的最小距离</b></td>
-            <td class="num">‖A − P A P‖<sub>F</sub> = √2 ‖A<sup>T</sup>û‖<sub>2</sub></td>
-            <td>同一个量 ‖A<sup>T</sup>û‖<sub>2</sub> 同时刻画了“相容性、可逆性、几何投影距离”三件事（其中 <i>P</i> = <i>I</i> − <i>ûû<sup>T</sup></i>）！</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <!-- INTERACTIVE WIDGET 4: V7 BLUEBIRD SIMPLEX SIMULATOR -->
+      <!-- INTERACTIVE WIDGET 4: V7 BLUEBIRD SIMULATOR -->
       <div class="widget" style="border-color: #c4b5fd;">
         <div class="widget-head">
-          <div class="widget-title">🎬 交互演示 ④：V7「青鸟五位置」闭环条件执行 &amp; 几何相容性 (A<sup>T</sup>û = 0) 实时模拟器</div>
+          <div class="widget-title">🎬 交互实验室 ④：V7「青鸟五位置」闭环条件执行 &amp; 几何相容性 (A<sup>T</sup>û = 0) 实时模拟器</div>
           <span class="widget-badge">V7-CONTINUOUS LAB</span>
         </div>
 
         <div class="callout purple" style="margin-top:0;padding:12px 16px;">
-          <div class="callout-title" style="margin-bottom:2px;">🎯 固定测试指令（同一条输入，不同初态！）</div>
-          <p style="font-size:14px;">“<b>先查平直档案柜</b>得知 <code>青鸟 → 对象3</code>；<b>再读弯曲标架</b>：<b>如果青鸟在位置 4，就把位置 (1 → 2 → 3) 顺时针轮换 120°；否则保持原地不动！</b>”</p>
+          <div class="callout-title" style="margin-bottom:2px;">🎯 固定指令（同一条输入，只变内部状态！）</div>
+          <p style="font-size:14px;">“<b>如果青鸟在位置 4，就把位置 (1 → 2 → 3) 顺时针轮换 120°；否则保持原地不动！</b>”</p>
         </div>
 
         <div class="two-col">
           <div>
             <div class="canvas-box">
               <canvas id="v7Canvas" width="430" height="330"></canvas>
-              <div class="canvas-caption" id="v7Caption">点击「执行条件指令」观察 120° 轮换 vs 0° 静止，再点「时间倒流」体验精确可逆！</div>
+              <div class="canvas-caption" id="v7Caption">先点「执行条件指令」，再点「时间倒流」，然后拖动相容性滑块亲眼见证漂移！</div>
             </div>
           </div>
 
@@ -791,16 +978,16 @@
               <button class="btn" id="btnPos0">🐦 青鸟在位置 0 (条件为假)</button>
             </div>
 
-            <div style="font-size:13px;font-weight:700;margin-bottom:6px;color:var(--ink);">2. 选择模型架构模式</div>
+            <div style="font-size:13px;font-weight:700;margin-bottom:6px;color:var(--ink);">2. 切换开环 / 闭环 / 反条件因果交换</div>
             <div class="controls" style="margin-top:0;margin-bottom:12px;">
               <button class="btn" id="btnModeOpen">A. 开环 V6.2 (γ = 0)</button>
               <button class="btn active-tab" id="btnModeClosed">C. 闭环 V7 (γ = 4)</button>
               <button class="btn" id="btnModeSwap" title="仅在反馈读口把对方状态的标架换进来，保留本样本真实状态！">🔀 反条件因果交换</button>
             </div>
 
-            <div style="font-size:13px;font-weight:700;margin-bottom:6px;color:var(--ink);">3. 调节几何相容性破坏度 ‖A<sup>T</sup>û‖<sub>2</sub></div>
+            <div style="font-size:13px;font-weight:700;margin-bottom:6px;color:var(--ink);">3. 拖动几何相容性破坏度 ‖A<sup>T</sup>û‖<sub>2</sub></div>
             <div class="slider-wrap" style="width:100%;justify-content:space-between;margin-bottom:12px;">
-              <span>相容 (0.0)</span>
+              <span>相容 (0.00)</span>
               <input type="range" id="compatSlider" min="0" max="100" value="0" style="flex:1;">
               <span>破坏 (0.40)</span>
             </div>
@@ -818,7 +1005,7 @@
               </div>
               <div class="telem">
                 <div class="telem-k">实际触发转角 (1+γz)·24°</div>
-                <div class="telem-v" id="tvAng">120.0° (执行!)</div>
+                <div class="telem-v" id="tvAng">120.0° (触发轮换!)</div>
               </div>
               <div class="telem">
                 <div class="telem-k">雅可比体积倍率 J(C)</div>
@@ -830,36 +1017,36 @@
               </div>
             </div>
             <div id="v7StatusBox" style="margin-top:10px;padding:9px 12px;border-radius:10px;background:var(--green-bg);color:#065f46;font-size:12.5px;line-height:1.5;">
-              就绪：在 4D 正单纯形中，û<sub>4</sub> 与 (1,2,3) 生成元正交（A<sup>T</sup>û=0），即使 |γ|‖A‖=1.676 &gt; 1，依然 J≡1 精确全局可逆！
+              就绪：A<sup>T</sup>û=0 时即使 |γ|‖A‖=1.676 &gt; 1，依然 J≡1 精确全局可逆！
             </div>
           </div>
         </div>
       </div>
 
-      <h3>3. 接下来怎么做最无懈可击的 V7 实验裁决？（黄金 A / B / C 三对照）</h3>
+      <h3>黄金三对照实验协议（等 136M 基线跑完后立即上卡裁决！）</h3>
       <table>
         <thead>
           <tr>
             <th>对照组</th>
-            <th>公式差异（仅改一个因子，升级前置 SWA 层 3→4, 7→8）</th>
-            <th>回答的科学问题</th>
+            <th>公式差异（仅升级前置 SWA 层 3→4, 7→8）</th>
+            <th>裁决什么？</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td><b>A · 开环基线</b></td>
             <td>原 V6.2（<i>γ</i> ≡ 0）</td>
-            <td>无状态反馈时的强基线表现</td>
+            <td>无历史状态反馈时的强基线</td>
           </tr>
           <tr>
             <td><b>B · 等参阴性对照</b></td>
             <td><i>z<sub>t</sub></i> = <i>û<sub>t</sub><sup>T</sup> p̂<sub>t</sub></i>（无标架 <i>C<sub>t−1</sub></i>，同参数量！）</td>
-            <td>排除“只是多了一条非线性输入调制”的假阳性！</td>
+            <td>排除“多一条非线性输入调制就变好”的假阳性！</td>
           </tr>
           <tr class="win-row">
             <td><b>C · 真闭环和乐</b></td>
-            <td><i>z<sub>t</sub></i> = <i>û<sub>t</sub><sup>T</sup> C<sub>t−1</sub> p̂<sub>t</sub></i> + <b>测试期流形安全反条件交换</b></td>
-            <td>证明历史几何状态本身是否带来独立收益，以及模型是否<strong>自发涌现 <i>A<sup>T</sup>û</i> → 0</strong>！</td>
+            <td><i>z<sub>t</sub></i> = <i>û<sub>t</sub><sup>T</sup> C<sub>t−1</sub> p̂<sub>t</sub></i> + <b>流形安全反条件交换干预</b></td>
+            <td>验证历史几何反馈的独立因果收益 + 观察是否<strong>自发涌现 <i>A<sup>T</sup>û</i> → 0</strong>！</td>
           </tr>
         </tbody>
       </table>
@@ -867,20 +1054,20 @@
 
     <!-- CHAPTER 6 -->
     <section id="ch6">
-      <span class="ch-tag">CHAPTER 06 · 十年大视野</span>
-      <h2>06. 跳出传统 LLM：与 LeCun 世界模型（JEPA）及六大物理颠覆理论合流</h2>
+      <span class="ch-tag">ACT 06 · 十年级格局</span>
+      <h2>06. 通向下一个十年：与 LeCun 世界模型（JEPA）及六大物理颠覆理论合流</h2>
 
-      <p>
-        如果你的听众格局很大（投资人、架构师、高校教授），这一章就是把视野直接拉到<strong>下一个十年 AI 架构革命</strong>的高潮收尾：
-      </p>
+      <figure class="story-fig">
+        <img src="assets/fig4_world_model_horizon.jpg" alt="Dual-Fiber Bridge from Language Symbols to 3D Physical World Model" class="zoomable">
+        <figcaption>
+          <b>图 4 · 十年终极远景：</b>双纤维之河贯通语言符号与物理现实——蓝色平直纤维承载离散文字、代码与静态知识（语言接口），紫色弯曲纤维无缝延伸进连续三维物理空间、机器人轨迹与天体动力学（世界模型引擎）。
+        </figcaption>
+      </figure>
 
       <div class="callout green">
-        <div class="callout-title">🤝 与 Yann LeCun（JEPA 世界模型）和 World Labs Atlas 的深度共鸣</div>
+        <div class="callout-title">🤝 为什么说 Holonomy-LM 与 LeCun 的 JEPA 是天作之合？</div>
         <p>
-          LeCun 指出：纯离散词元预测不适合理解现实世界，未来通用智能体必然分离为“<strong>语言接口</strong>”和“<strong>连续世界动力学模型</strong>”。这与我们实证撞出来的<strong>全栈双纤维几何</strong>惊人地同构：<br>
-          • <strong>平直纤维（Flat Fiber）</strong> = 离散符号字典与语言接口；<br>
-          • <strong>弯曲纤维（Curved Fiber，<code>Spin(4)</code> → 未来推广至对偶四元数 <code>SE(3)</code>）</strong> = 连续流形上的刚体/世界状态演化引擎。<br>
-          而我们比现有 JEPA 更进一步的是：JEPA 的状态转移器还是无结构的黑盒 MLP，容易坍缩漂移；而我们把<strong>非阿贝尔正交群 + 闭环条件演化</strong>直接焊进了状态转移方程里！下一步一旦把训练目标从“纯猜离散字”升级为 <strong><code>Holonomy-JEPA</code>（隐流形未来状态预测 + 不吐字的隐空间多分支规划）</strong>，就真正跨越了传统 LLM 的边界。
+          LeCun 指出纯词元预测不是世界模型，未来通用智能体必然拆成<strong>“语言接口”</strong>和<strong>“隐空间世界动力学引擎”</strong>——这和我们实证撞出来的<strong>全栈双纤维</strong>高度同构！而现有 JEPA 的痛点是隐状态转移器还是无几何约束的黑盒 MLP，容易坍缩漂移；把我们的<strong>非阿贝尔正交群（未来推广至对偶四元数 <code>SE(3)</code> 统一 3D 回环闭合）+ 闭环条件演化</strong>装进 JEPA 隐空间预测目标（<strong><code>Holonomy-JEPA</code></strong>），就能在隐流形里直接预测未来状态并做多分支想象规划！
         </p>
       </div>
 
@@ -888,53 +1075,91 @@
       <div class="three-col">
         <div class="card">
           <h4>1. 辛几何可逆双纤维</h4>
-          <p>把平直纤维与弯曲纤维配成哈密顿共轭对 (<i>q, p</i>)，跨层辛耦合反推输入——<strong>省 5–10× 训练显存且免除重算开销</strong>，天然消灭梯度爆炸。</p>
+          <p>平直与弯曲纤维配成哈密顿共轭对 (<i>q, p</i>)，跨层辛耦合反推输入——<strong>省 5–10× 训练显存且免除重算开销</strong>。</p>
         </div>
         <div class="card">
           <h4>2. 规范轨道权重共享</h4>
-          <p>多层共享核心定律 <i>W</i><sub>base</sub>，每层仅存 &lt;0.5% 四元数标架 <i>W<sub>l</sub></i> = <i>g<sub>l</sub> W</i><sub>base</sub> <i>g<sub>l</sub></i><sup>−1</sup>——权重常驻 L2 Cache，<strong>显存砍 4–8×、推理提速 3–5×</strong>。</p>
+          <p>多层共享核心定律 <i>W</i><sub>base</sub>，每层仅存 &lt;0.5% 标架 <i>W<sub>l</sub></i> = <i>g<sub>l</sub> W</i><sub>base</sub> <i>g<sub>l</sub></i><sup>−1</sup>——常驻 L2 Cache，<strong>显存砍 4–8×、推理提速 3–5×</strong>。</p>
         </div>
         <div class="card">
           <h4>3. 重整化群曲率事件时钟</h4>
-          <p>按旋转曲率 ‖Ω<sub><i>t</i></sub>‖ 动态跳层：平庸虚词零 FLOPs 群乘积无损折叠，仅在逻辑转折点唤醒深层——<strong>长上下文省 4–8× 算力</strong>。</p>
+          <p>按旋转曲率 ‖Ω<sub><i>t</i></sub>‖ 动态跳层：平庸虚词零 FLOPs 群乘积无损折叠，仅在事件转折点唤醒深层——<strong>长文省 4–8× 算力</strong>。</p>
         </div>
         <div class="card">
           <h4>4. 内禀规范固定优化器</h4>
-          <p>超越平直矩阵 Muon，扣除相邻层 <i>W</i><sub>2</sub><i>G·G</i><sup>−1</sup><i>W</i><sub>1</sub> 规范冗余并在李代数切空间走测地线——<strong>优化器显存砍半、收敛更快</strong>。</p>
+          <p>扣除相邻层 <i>W</i><sub>2</sub><i>G·G</i><sup>−1</sup><i>W</i><sub>1</sub> 规范冗余并在李代数水平切空间走测地线——<strong>优化器显存砍半、收敛更快</strong>。</p>
         </div>
         <div class="card">
           <h4>5. 几何非对称极端量化</h4>
-          <p>占 90% 参数的平直纤维与静态 FFN 压至 <strong>1.58-bit / 热带 Max-Plus 无乘法加法</strong>，仅占 &lt;10% 的弯曲 <code>Spin(4)</code> 逻辑齿轮保高精度！</p>
+          <p>90% 参数的平直纤维与静态 FFN 压至 <strong>1.58-bit / 热带 Max-Plus 无乘法加法</strong>，仅 &lt;10% 的弯曲 <code>Spin(4)</code> 逻辑齿轮保高精度。</p>
         </div>
         <div class="card">
           <h4>6. 规范流形平衡态传播</h4>
-          <p>基于规范自由能的自由态 vs 微扰态局部更新，彻底抛弃全局 BPTT 显存墙——通向<strong>脑级 20W 模拟/光子计算</strong>的终极远景。</p>
+          <p>基于统一自由能的自由态 vs 微扰态局部更新，彻底打破全局 BPTT 显存墙——通往<strong>脑级 20W 模拟/光子芯片</strong>。</p>
         </div>
       </div>
     </section>
 
-    <!-- CHAPTER 7 -->
+    <!-- CHAPTER 7: ENGLISH PUBLICATION FRAMEWORK FIGURE -->
     <section id="ch7">
-      <span class="ch-tag">CHAPTER 07 · 讲课弹药库</span>
-      <h2>07. 讲课提纲 &amp; 听众最爱问的 8 个灵魂拷问（直接拿去答！）</h2>
+      <span class="ch-tag">ACT 07 · 论文 / 汇报专用英文技术大图</span>
+      <h2>07. Technical Framework Figure（可直接放入英文论文 / 重要技术章节 / Keynote）</h2>
+
+      <p>
+        为你准备了<strong>两套完全匹配、可直接放进论文或技术报告的英文架构总图</strong>，支持下方一键切换对比、点击全屏放大或直接下载原文件：
+      </p>
+
+      <div class="widget" style="border-color: var(--flat);">
+        <div class="widget-head">
+          <div class="widget-title">📐 Publication-Grade English Technical Framework（高清总览图 + 无限缩放矢量 SVG 蓝图）</div>
+          <span class="widget-badge" style="background:var(--flat-bg);color:var(--flat);">READY FOR PAPER / PPT</span>
+        </div>
+
+        <div class="controls" style="margin-top:0;margin-bottom:16px;">
+          <button class="btn active-tab" id="btnFwOverview">版式 A · 论文/PPT 极简英文总览图 (JPG)</button>
+          <button class="btn" id="btnFwVector">版式 B · 全公式 + Triton + 指标矢量蓝图 (SVG)</button>
+          <a class="btn blue" href="assets/fig_holonomy_framework_en.jpg" download="Holonomy_LM_Framework_Overview_EN.jpg">⬇ 下载版式 A (JPG)</a>
+          <a class="btn green" href="assets/holonomy_framework_en.svg" download="Holonomy_LM_Framework_Detailed_EN.svg">⬇ 下载版式 B (矢量 SVG)</a>
+        </div>
+
+        <figure class="story-fig" style="margin:0;box-shadow:none;background:#ffffff;">
+          <img id="fwImg" src="assets/fig_holonomy_framework_en.jpg" alt="Holonomy-LM English Technical Framework" class="zoomable" style="border:1px solid #e2e8f0;">
+          <figcaption id="fwCaption">
+            <b>Figure (Overview Edition — <code>docs/assets/fig_holonomy_framework_en.jpg</code>):</b> Clean publication-ready overview showing Input Lifting, the 3/4 Dual-Fiber Gauge Memory layers (Flat Gated Delta-Rule Fiber <i>M<sub>t</sub></i> ⊕ Curved Non-Abelian <code>Spin(4)</code> Fiber <i>H<sub>t</sub>, C<sub>t</sub></i> with V7 Closed-Loop Feedback &amp; Geometric Compatibility <i>A<sup>T</sup>u</i> = 0), every 4th-layer Dual-Fiber Gauge-RoPE SWA, SwiGLU FFN, and Next-Token LM Head. Click image to zoom!
+          </figcaption>
+        </figure>
+
+        <div style="margin-top:16px;font-size:13px;font-weight:700;color:var(--ink);">📋 可直接复制到论文 / 英文技术章节的图注（Figure Caption）：</div>
+        <div class="caption-code" id="enCaptionText">Figure X: Overview of the Unified Dual-Fiber Non-Abelian Gauge Architecture (Holonomy-LM V6.2 -&gt; V7-Continuous). Every recurrent layer (3/4 of backbone) splits heads symmetrically into a Flat Euclidean Fiber (R_t = I, Gated Delta-Rule associative memory M_t for verbatim fact storage and overwrite) and a Curved Non-Abelian Fiber (Spin(4)^r orthogonal parallel transport H_t with undecayed cumulative frame C_t = R_t C_{t-1} for order-sensitive state evolution). Every 4th layer applies Dual-Fiber Gauge-RoPE Sliding-Window Attention (50% pure 1D RoPE heads + 50% inverse-frame C_t^{-1} relative holonomy heads with exact common-prefix cancellation &lt;C_t^{-1}q_t, C_s^{-1}k_s&gt; = q_t^T P_{t&lt;-s} k_s). V7-Continuous extends the pre-SWA cumulative frame into a closed-loop state-conditioned operator R_t = exp[(1 + gamma_t u_t^T C_{t-1} p_t) A_t] that strictly recovers V6.2 at gamma_t = 0 and achieves exact global diffeomorphism (J = 1) under geometric compatibility A_t^T u_t = 0.</div>
+        <div class="controls">
+          <button class="btn" id="btnCopyCaption">📋 一键复制英文 Figure Caption</button>
+          <span id="copyStatus" style="font-size:12.5px;color:var(--green);font-weight:600;"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- CHAPTER 8: SPEAKER PLAYBOOK & Q&A -->
+    <section id="ch8">
+      <span class="ch-tag">ACT 08 · 讲课弹药库</span>
+      <h2>08. 讲课节奏提纲 &amp; 听众最爱问的 8 个灵魂拷问（标准答法）</h2>
 
       <div class="two-col" style="margin-bottom:24px;">
         <div class="card" style="background:var(--flat-bg);border-color:#bfdbfe;">
           <h4>⏱️ 10 分钟精华演讲节奏</h4>
           <p style="font-size:13.5px;">
-            1. <b>2 min（序章）</b>：日记本 vs 活状态 + 拿书演示 3D 非交换旋转；<br>
-            2. <b>3 min（第 1–2 章）</b>：点开「球面和乐」+「句子双纤维慢放」；<br>
-            3. <b>3 min（第 3–4 章）</b>：讲逆标架负号大反转（−3.78 PPL WikiText OOD）+ Triton 21×（97.7% DeltaNet 速度）；<br>
-            4. <b>2 min（第 5–6 章）</b>：演示「青鸟 V7 闭环 + 一键倒流」收尾升华！
+            1. <b>2 min（序章 + 图 1）</b>：日记本 vs 双纤维大脑 + 拿一本书现场演示非交换旋转；<br>
+            2. <b>3 min（第 1–2 章）</b>：演示球面和乐 + Delta-Rule 覆写 + 句子双纤维慢放；<br>
+            3. <b>3 min（第 3–4 章）</b>：逆标架负号大反转（−3.78 PPL WikiText OOD）+ Triton 21×（97.7% 速度）；<br>
+            4. <b>2 min（第 5–7 章）</b>：演示「青鸟 V7 闭环 + 时间倒流」+ 亮出英文架构总图收尾！
           </p>
         </div>
         <div class="card" style="background:var(--curved-bg);border-color:#ddd6fe;">
           <h4>🎓 30 分钟深度研讨节奏</h4>
           <p style="font-size:13.5px;">
-            • 0–6 min：第一性原理痛点 + 物理溯源（平行移动、非阿贝尔群、LeCun 世界模型）；<br>
-            • 6–14 min：V6.2 全栈双纤维方程 + V5/V6.2 Triton 寄存器级系统优化；<br>
+            • 0–6 min：第一性原理痛点 + 物理溯源（平行移动、哈密顿四元数故事、LeCun 世界模型）；<br>
+            • 6–14 min：7 步完整拆解 + Delta-Rule 矩阵实验 + V5/V6.2 Triton 寄存器级系统优化；<br>
             • 14–21 min：7-Way 单因子消融、诚实剖析 <code>s5_lm</code> 尾段与 <code>MQAR</code> 边界；<br>
-            • 21–30 min：V7 闭环和乐 + 几何相容性定理（<i>A<sup>T</sup>û</i>=0）+ A/B/C 因果干预 + 未来六大方向。
+            • 21–30 min：V7 闭环和乐 + 几何相容性定理（<i>A<sup>T</sup>û</i>=0）+ A/B/C 因果交换 + 英文 Framework 图总结。
           </p>
         </div>
       </div>
@@ -942,56 +1167,57 @@
       <details class="qa">
         <summary>Q1：你们和标准 Transformer（Llama）最大的本质区别是什么？</summary>
         <div class="qa-body">
-          Transformer 是<strong>无状态检索机</strong>，每个 token 必须保留 KV Cache 回看全历史（<i>O</i>(<i>T</i><sup>2</sup>) 计算、<i>O</i>(<i>T</i>) 显存）；而且 1D RoPE 只编码“词距”，换陌生领域长度外推容易崩。Holonomy-LM 用 <strong>3/4 层 <i>O</i>(1) 双纤维规范状态层 + 1/4 层双纤维 Gauge-RoPE 局部窗口</strong>，既把长文本显存压缩到常数级，又在语义流形坐标系里做相对对齐——零样本 WikiText-103 OOD 和 8× 长度外推全面超越纯 1D RoPE。
+          Transformer 是<strong>无状态检索机</strong>，每个 token 必须存进 KV Cache 回看全历史（<i>O</i>(<i>T</i><sup>2</sup>) 计算、<i>O</i>(<i>T</i>) 显存）；而且 1D RoPE 只编码“词距”。Holonomy-LM 用 <strong>3/4 层 <i>O</i>(1) 双纤维规范状态层 + 1/4 层双纤维 Gauge-RoPE 局部窗口</strong>，既把长文本显存压缩到常数级，又在语义流形坐标系里做相对对齐——零样本 WikiText-103 OOD 和长程外推全面超越纯 1D RoPE。
         </div>
       </details>
 
       <details class="qa">
-        <summary>Q2：既然 Mamba / Gated DeltaNet 也是线性 O(1) 状态，你们为什么要多加一个 Spin(4) 旋转？</summary>
+        <summary>Q2：Mamba / Gated DeltaNet 也是线性 O(1) 状态，为什么还要多加 Spin(4) 旋转？</summary>
         <div class="qa-body">
-          Mamba 的状态转移是对角衰减（可交换）；DeltaNet 虽有秩一 Householder 擦写，但在严格单因子对照中，我们在真非交换群复合 <code>s5_lm</code>（L=32）上比对齐衰减谱的 DeltaNet 高 <strong>+21.9%</strong>，在 10× 外推 <code>dyck_scope</code> 上错误率低至其 <strong>1/3–1/4</strong>，且在严格零重叠 57M 真实 LM 域内和零样本 WikiText-103 上全面击败 DeltaNet（Wiki 领先 1.4–2.65 PPL），而融合 Triton 核把速度拉回了 DeltaNet 的 <strong>97.7%</strong>。我们甚至专门测了去掉正交群的 <code>Dual-Key DeltaNet</code> 零假设，结果全线垫底，证明正交群几何结构本身不可替代。
+          Mamba 的状态转移是对角衰减（可交换）；DeltaNet 虽有秩一 Householder 擦写，但在严格单因子对齐对照中，我们在真非交换群复合 <code>s5_lm</code>（L=32）上比 DeltaNet 高 <strong>+21.9%</strong>，在 10× 外推 <code>dyck_scope</code> 上错误率低至其 <strong>1/3–1/4</strong>，在严格零重叠 57M 域内和零样本 WikiText-103 上全面击败 DeltaNet（Wiki 领先 1.4–2.65 PPL），且融合 Triton 核把速度拉回 DeltaNet 的 <strong>97.7%</strong>。同时去掉正交约束的 <code>Dual-Key</code> 零假设全线垫底，证明正交群几何结构不可替代。
         </div>
       </details>
 
       <details class="qa">
-        <summary>Q3：既然旋转这么好，为什么不把所有头都做成旋转？为什么一定要“一半平直、一半弯曲”？</summary>
+        <summary>Q3：既然旋转这么好，为什么必须“一半平直、一半弯曲”？</summary>
         <div class="qa-body">
-          这是我们用实验血淋淋撞出来的一条物理规律：<strong>精确内容检索（字典查表）需要坐标架静止不动，而状态演进需要坐标架随动作旋转——两者在单个子空间里天然互斥！</strong>实测只要全头旋转（哪怕是简单的 <code>SO(2)</code>），MQAR 覆盖检索立刻从 99% 暴跌到 17–22%；只有把记忆层和 SWA 层都做成<strong>平直纤维 ⊕ 弯曲纤维</strong>，才能既管住事实查表，又打穿非交换状态演化。
+          实证发现了极清晰的几何分工：<strong>精确内容查表需要静止坐标系，状态演化需要动态旋转坐标系——二者在单空间里天然冲突</strong>。全头旋转会让 MQAR 覆盖检索崩到 17–22%；只有记忆层与 SWA 层都坚持<strong>全栈双纤维（平直 ⊕ 弯曲）</strong>，才能既守住 99.9% 检索，又打穿非交换状态机与 OOD 语言建模。
         </div>
       </details>
 
       <details class="qa">
-        <summary>Q4：Gauge-RoPE 和普通 RoPE 有什么区别？为什么修一个负号就差了 20 个 PPL？</summary>
+        <summary>Q4：Gauge-RoPE 为什么修一个负号（F<sub>t</sub> → F<sub>t</sub><sup>−1</sup>）就能差出 20 个 PPL？</summary>
         <div class="qa-body">
-          普通 1D RoPE 是可交换的 2D 平面旋转，<i>R<sub>t</sub><sup>T</sup> R<sub>s</sub></i> = <i>R</i><sub><i>t</i>−<i>s</i></sub> 只取决于词距。但在非阿贝尔群里 <i>AB</i> ≠ <i>BA</i>，对于左乘累计标架 <i>F<sub>t</sub></i> = <i>U<sub>t</sub></i>⋯<i>U</i><sub>1</sub>，必须用<strong>逆标架 <i>F<sub>t</sub><sup>−1</sup></i></strong> 作用在 <i>q<sub>t</sub>, k<sub>s</sub></i> 上，内积才会变成 <i>q<sub>t</sub><sup>T</sup></i> (<i>F<sub>t</sub> F<sub>s</sub><sup>−1</sup></i>) <i>k<sub>s</sub></i> = <i>q<sub>t</sub><sup>T</sup></i> (<i>U<sub>t</sub></i>⋯<i>U</i><sub><i>s</i>+1</sub>) <i>k<sub>s</sub></i>，把 <i>s</i> 之前的共同历史干净抵消掉！写反符号会导致共同前缀无法抵消，一换到 OOD 语料就崩；修对符号后，0 额外参数直接在零样本 WikiText-103 拿下全场第一。
+          普通 1D RoPE 可交换；但非阿贝尔左乘累计标架 <i>F<sub>t</sub></i> = <i>U<sub>t</sub></i>⋯<i>U</i><sub>1</sub> 不交换，必须用<strong>逆标架 <i>F<sub>t</sub><sup>−1</sup></i></strong> 作用在 <i>q<sub>t</sub>, k<sub>s</sub></i> 上，内积才等于 <i>q<sub>t</sub><sup>T</sup></i> (<i>F<sub>t</sub> F<sub>s</sub><sup>−1</sup></i>) <i>k<sub>s</sub></i> = <i>q<sub>t</sub><sup>T</sup></i> (<i>U<sub>t</sub></i>⋯<i>U</i><sub><i>s</i>+1</sub>) <i>k<sub>s</sub></i>，精准抵消 <i>s</i> 之前的共同历史！写反符号会导致共同前缀抵消失败、OOD 崩盘；修对后 0 额外参数立刻拿零样本 WikiText #1。
         </div>
       </details>
 
       <details class="qa">
-        <summary>Q5：加了四元数和旋转，训练和推理是不是很慢？</summary>
+        <summary>Q5：引入四元数和旋转，训练和推理会不会很慢？</summary>
         <div class="qa-body">
-          如果用纯 PyTorch 写确实很慢（曾慢 200 倍、且前缀积慢 21%）。但因为 <code>Spin(4)</code> 的每个 4D 旋转块只需 <strong>8 个寄存器浮点数</strong>，我们手写了全套融合 Triton CUDA 算子：① V5 四元数直算核彻底省去 4×4 稠密矩阵读写；② V6.2 单次 Launch 融合前缀积核把 <code>29.52 ms</code> 压到 <strong><code>1.40 ms</code>（21.0× 加速）</strong>。最终 57M 真实端到端训练速度达到 DeltaNet 的 <strong>97.7%</strong>，几乎零速度代价！
+          纯 PyTorch 写确实很慢，但因为 <code>Spin(4)</code> 每块只需 <strong>8 个寄存器浮点数</strong>，我们手写了 V5 四元数直算 Triton 核（0 稠密 <code>R/dR</code> 显存）和 V6.2 单次 Launch 融合前缀积核（<code>29.52 ms → 1.40 ms</code>，<strong>21.0× 加速</strong>），使 57M 端到端真实训练速度达到 DeltaNet 的 <strong>97.7%</strong>！
         </div>
       </details>
 
       <details class="qa">
-        <summary>Q6：V7 闭环和乐的核心突破到底是什么？它跟 V6.2 怎么衔接？</summary>
+        <summary>Q6：V7 闭环和乐的核心跃迁是什么？会不会把 V6.2 已经跑通的优势搞坏？</summary>
         <div class="qa-body">
-          V6.2 虽然是非交换旋转，但旋转矩阵 <i>R<sub>t</sub></i>(<i>x<sub>t</sub></i>) 只看当前输入，属于<strong>开环线性动力学</strong>——单层里没法根据“当前内部状态是什么”去决定“执行还是保持”。V7-Continuous 直接复用 V6.2 里已经存在的无衰减累计标架 <i>C<sub>t</sub></i>，只需加一个标量观测 <i>z<sub>t</sub></i> = <i>û<sub>t</sub><sup>T</sup> C<sub>t−1</sub> p̂<sub>t</sub></i> 调制旋转角 <i>R<sub>t</sub></i> = exp[(1+<i>γ<sub>t</sub> z<sub>t</sub></i>)<i>A<sub>t</sub></i>]。<i>γ</i>=0 时精确退化回 V6.2，没有任何浪费，且可以靠 A（开环）/ B（等参无标架调制）/ C（真标架闭环）+ <strong>反条件标架交换</strong>做出铁板钉钉的因果裁决。
+          V6.2 是开环 <i>R<sub>t</sub></i>(<i>x<sub>t</sub></i>)，无法在单层内看状态做条件分支；V7-Continuous 直接复用 V6.2 已有的无衰减标架 <i>C<sub>t</sub></i>，仅加一个有界标量反馈 <i>z<sub>t</sub></i> = <i>û<sub>t</sub><sup>T</sup> C<sub>t−1</sub> p̂<sub>t</sub></i> 调制旋转角，完整保留遗忘门、联想容量与双纤维结构，且 <i>γ</i>=0 时<strong>精确退化回 V6.2</strong>，随后用 A（开环）/ B（等参无标架）/ C（真标架闭环）+ <strong>反条件交换</strong>做无懈可击的因果裁决。
         </div>
       </details>
 
       <details class="qa">
-        <summary>Q7：V7 的 <code>A<sup>T</sup>û = 0</code> 几何相容性为什么这么重要？</summary>
+        <summary>Q7：几何相容性 <code>A<sup>T</sup>û = 0</code> 为什么让人眼前一亮？</summary>
         <div class="qa-body">
-          闭环系统最大的理论担心是“反馈太强就不可逆/丢失信息”。数学推导给出单步全局微分同胚的精确充要条件是 <code>|γ|‖A<sup>T</sup>û‖<sub>2</sub> &lt; 1</code>。如果粗暴限制 <code>|γ|‖A‖<sub>2</sub> &lt; 1</code>，会把分支最大转角卡死在 114.6°，连 120° 的三循环都做不出来！但只要旋转生成元与读取方向正交（<code>A<sup>T</sup>û = 0</code>），体积倍率恒为 <i>J</i> ≡ 1、旋转不破坏读取的条件、且在<strong>任意大角度下都存在显式全局逆</strong>；更妙的是，原始生成元到相容子空间的 Frobenius 距离恰好就是 <code>√2 ‖A<sup>T</sup>û‖<sub>2</sub></code>！我们首轮先不硬加约束，直接观察模型在真实语言建模中会不会<strong>自发涌现几何相容性</strong>。
+          闭环单步全局可逆的精确充要条件是 <code>|γ|‖A<sup>T</sup>û‖<sub>2</sub> &lt; 1</code>。如果粗暴限制 <code>|γ|‖A‖<sub>2</sub> &lt; 1</code>，会把分支转角锁死在 114.6° 以下、连 120° 三循环都做不了。而满足 <code>A<sup>T</sup>û = 0</code>（像拨挂钟指针但不动钉子）时，任意旋转强度下恒有 <i>J</i> ≡ 1、不破坏条件读数、存在显式全局逆，且原始生成元到相容子空间的 Frobenius 距离恰好就是 <code>√2‖A<sup>T</sup>û‖<sub>2</sub></code>！
         </div>
       </details>
 
       <details class="qa">
-        <summary>Q8：这套东西目前跑到了什么规模？有没有过度吹嘘？</summary>
+        <summary>Q8：目前实证跑到了什么阶段？哪些已证实、哪些待验证？</summary>
         <div class="qa-body">
-          我们坚持极严格的科研诚实：目前 <strong>57M 参数、288.4M 严格零重叠 token</strong> 的 7-Way 单因子消融已全部实证完毕（无隐藏混杂、零文档重叠、公开原始 JSON），<strong>136M × 600M tokens</strong> 的三强 Scaling Law（<code>holonomy_v62</code> vs <code>deltanet_hybrid</code> vs <code>llama_rope</code>）正在多卡上运行；同时我们也坦诚指出 <code>s5_lm</code> 超长尾段和随机噪声 MQAR 外推的边界，以及 <strong>V7-Continuous 目前处于理论封版、即将进入 A/B/C 实验裁决阶段</strong>。一切以大规模真实 GPU 数据说话。
+          <strong>已证实</strong>：57M × 288.4M 严格零重叠 token 的 7-Way 单因子消融、Zero-Shot WikiText-103 OOD 逆袭、Triton 21.0× 核加速（97.7% 吞吐）与 <code>O(1)</code> 流式误差 &lt; 2×10<sup>−6</sup>。<br>
+          <strong>正在跑 / 下一步</strong>：136M × 600M 严格零重叠三强 Scaling Law（<code>holonomy_v62</code> vs <code>deltanet_hybrid</code> vs <code>llama_rope</code>）正在服务器上跑；跑完后立刻启动 V7-Continuous 的 A/B/C 与反条件因果验证。绝不把未跑完的假设当结论！
         </div>
       </details>
     </section>
@@ -1000,17 +1226,16 @@
 
 <script>
 // =========================================================================
-// 0. Global Reading Progress, Active TOC & Speaker Notes Toggle
+// 0. Navigation, Progress Bar, Speaker Notes & Image Lightbox
 // =========================================================================
-(function initNav() {
+(function initChrome() {
   const bar = document.getElementById("progress-bar");
   const links = Array.from(document.querySelectorAll(".toc a"));
   const secs = links.map(a => document.querySelector(a.getAttribute("href")));
 
   function onScroll() {
     const h = document.documentElement;
-    const pct = (h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight)) * 100;
-    bar.style.width = pct + "%";
+    bar.style.width = ((h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight)) * 100) + "%";
     let cur = 0;
     for (let i = 0; i < secs.length; i++) {
       if (secs[i] && secs[i].getBoundingClientRect().top <= 160) cur = i;
@@ -1023,6 +1248,18 @@
   document.getElementById("toggleSpeaker").addEventListener("change", (e) => {
     document.body.classList.toggle("hide-speaker", !e.target.checked);
   });
+
+  // Lightbox click-to-zoom for all tutorial figures
+  const lb = document.getElementById("lightbox");
+  const lbImg = document.getElementById("lightboxImg");
+  document.querySelectorAll("img.zoomable").forEach(img => {
+    img.addEventListener("click", () => {
+      lbImg.src = img.src;
+      lb.classList.add("open");
+    });
+  });
+  lb.addEventListener("click", () => lb.classList.remove("open"));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") lb.classList.remove("open"); });
 })();
 
 function setupHiDPI(canvas, logicalW, logicalH) {
@@ -1035,114 +1272,78 @@ function setupHiDPI(canvas, logicalW, logicalH) {
 }
 
 // =========================================================================
-// 1. Interactive Demo 1A: Sphere Parallel Transport & Holonomy
+// 1A. Interactive Lab 1A: Sphere Parallel Transport & Holonomy
 // =========================================================================
 (function initSphereDemo() {
   const canvas = document.getElementById("sphereCanvas");
-  const ctx = setupHiDPI(canvas, 440, 340);
+  const ctx = setupHiDPI(canvas, 440, 330);
   const cap = document.getElementById("sphereCaption");
   const curvSlider = document.getElementById("curvSlider");
   const curvVal = document.getElementById("curvVal");
 
-  let progress = 0; // 0..3 (3 legs)
-  let playing = false;
-  let rafId = null;
+  let progress = 0, playing = false;
 
-  // Isometric camera projection of 3D point (x, y, z) on unit sphere
   function proj(x, y, z, cx, cy, R) {
-    // Rotate view slightly so A=(1,0,0), B=(0,1,0), N=(0,0,1) form a clean front triangle
     const az = -0.62, el = 0.42;
     const x1 = x * Math.cos(az) - y * Math.sin(az);
     const y1 = x * Math.sin(az) + y * Math.cos(az);
     const z2 = z * Math.cos(el) - y1 * Math.sin(el);
-    const y2 = z * Math.sin(el) + y1 * Math.cos(el);
-    return { sx: cx + x1 * R, sy: cy - z2 * R, depth: y2 };
+    return { sx: cx + x1 * R, sy: cy - z2 * R };
   }
 
   function drawArrow2D(x1, y1, x2, y2, color, lw) {
-    const dx = x2 - x1, dy = y2 - y1;
-    const len = Math.hypot(dx, dy);
+    const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy);
     if (len < 2) return;
     const ux = dx / len, uy = dy / len;
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = lw;
-    ctx.lineCap = "round";
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = lw; ctx.lineCap = "round";
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
     const ah = 10;
     ctx.beginPath();
     ctx.moveTo(x2, y2);
     ctx.lineTo(x2 - ux * ah - uy * ah * 0.48, y2 - uy * ah + ux * ah * 0.48);
     ctx.lineTo(x2 - ux * ah + uy * ah * 0.48, y2 - uy * ah - ux * ah * 0.48);
-    ctx.closePath();
-    ctx.fill();
+    ctx.closePath(); ctx.fill();
   }
 
   function getPointAndVector(t, K) {
-    // Returns 3D point P and parallel-transported tangent vector V on sphere (K=1),
-    // smoothly interpolated with flat plane behavior (K=0 -> vector returns with 0° rotation!)
-    let P, V_sphere, V_flat;
+    let P, V;
     if (t <= 1) {
       const phi = t * Math.PI / 2;
       P = [Math.cos(phi), Math.sin(phi), 0];
-      V_sphere = [0, 0, 1];
-      V_flat = [0, 0, 1];
+      V = [0, 0, 1];
     } else if (t <= 2) {
-      const u = t - 1;
-      const th = (1 - u) * Math.PI / 2; // pi/2 -> 0 along phi = pi/2
-      P = [0, Math.sin(th), Math.cos(th)];
-      V_sphere = [0, -Math.cos(th), Math.sin(th)];
-      // On flat plane, returning vector stays constant along initial heading
-      V_flat = [0, -Math.cos(th) * 0.0, 1];
-    } else {
-      const u = Math.min(1, t - 2);
-      const th = u * Math.PI / 2; // 0 -> pi/2 along phi = 0
-      P = [Math.sin(th), 0, Math.cos(th)];
-      V_sphere = [0, -1, 0];
-      V_flat = [0, 0, 1];
-    }
-    // Interpolate holonomy angle cleanly at final return leg using curvature K
-    let V = V_sphere;
-    if (t > 2) {
-      const ang = K * Math.PI / 2;
-      // Tangent space at (sin(th), 0, cos(th)): e_north = (-cos(th), 0, sin(th)), e_west = (0, -1, 0)
-      const u = Math.min(1, t - 2), th = u * Math.PI / 2;
-      const en = [-Math.cos(th), 0, Math.sin(th)];
-      const ew = [0, -1, 0];
-      // At u=0 (north pole), smoothly rotate based on K
-      V = [
-        Math.cos(ang) * en[0] + Math.sin(ang) * ew[0],
-        Math.cos(ang) * en[1] + Math.sin(ang) * ew[1],
-        Math.cos(ang) * en[2] + Math.sin(ang) * ew[2],
-      ];
-    } else if (t > 1) {
       const u = t - 1, th = (1 - u) * Math.PI / 2;
-      // Blend smoothly toward K-scaled turn at north pole
-      const ang = u * K * Math.PI / 2;
-      const v0 = [0, -Math.cos(th), Math.sin(th)];
-      const v1 = [Math.sin(ang) * 0, -Math.cos(th) * K, Math.sin(th) + (1 - K) * (1 - Math.sin(th))];
+      P = [0, Math.sin(th), Math.cos(th)];
+      const v1 = [0, -Math.cos(th) * K, Math.sin(th) + (1 - K) * (1 - Math.sin(th))];
       const n = Math.hypot(v1[0], v1[1], v1[2]) || 1;
       V = [v1[0]/n, v1[1]/n, v1[2]/n];
+    } else {
+      const u = Math.min(1, t - 2), th = u * Math.PI / 2;
+      P = [Math.sin(th), 0, Math.cos(th)];
+      const ang = K * Math.PI / 2;
+      const en = [-Math.cos(th), 0, Math.sin(th)], ew = [0, -1, 0];
+      V = [
+        Math.cos(ang)*en[0] + Math.sin(ang)*ew[0],
+        Math.cos(ang)*en[1] + Math.sin(ang)*ew[1],
+        Math.cos(ang)*en[2] + Math.sin(ang)*ew[2]
+      ];
     }
     return { P, V };
   }
 
   function render() {
-    const W = 440, H = 340, cx = 220, cy = 175, R = 118;
+    const W = 440, H = 330, cx = 220, cy = 170, R = 115;
     const K = parseInt(curvSlider.value, 10) / 100;
     curvVal.textContent = K.toFixed(2) + (K > 0.85 ? " (球面)" : (K < 0.15 ? " (平直)" : " (缓弯)"));
 
     ctx.clearRect(0, 0, W, H);
-    // Subtle sphere glow
     const grad = ctx.createRadialGradient(cx - 35, cy - 40, 12, cx, cy, R);
     grad.addColorStop(0, K > 0.05 ? "#312e81" : "#1e293b");
     grad.addColorStop(1, "#0f172a");
     ctx.fillStyle = grad;
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "rgba(148,163,184,0.35)"; ctx.lineWidth = 1.5;
-    ctx.stroke();
+    ctx.strokeStyle = "rgba(148,163,184,0.35)"; ctx.lineWidth = 1.5; ctx.stroke();
 
-    // Wireframe lat/lon lines
     ctx.strokeStyle = "rgba(148,163,184,0.14)"; ctx.lineWidth = 1;
     for (let lat = -60; lat <= 60; lat += 30) {
       const th = (90 - lat) * Math.PI / 180;
@@ -1165,18 +1366,15 @@ function setupHiDPI(canvas, logicalW, logicalH) {
       ctx.stroke();
     }
 
-    // Draw closed spherical triangle A -> B -> N -> A
     function drawArc(pts, color, lw, dash) {
-      ctx.save();
-      ctx.strokeStyle = color; ctx.lineWidth = lw;
+      ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = lw;
       if (dash) ctx.setLineDash(dash);
       ctx.beginPath();
       pts.forEach((pt, i) => {
         const p = proj(pt[0], pt[1], pt[2], cx, cy, R);
         if (i === 0) ctx.moveTo(p.sx, p.sy); else ctx.lineTo(p.sx, p.sy);
       });
-      ctx.stroke();
-      ctx.restore();
+      ctx.stroke(); ctx.restore();
     }
     const arc1 = [], arc2 = [], arc3 = [];
     for (let i = 0; i <= 32; i++) {
@@ -1189,44 +1387,33 @@ function setupHiDPI(canvas, logicalW, logicalH) {
     drawArc(arc2, "rgba(167,139,250,0.45)", 2, [4, 4]);
     drawArc(arc3, "rgba(52,211,153,0.45)", 2, [4, 4]);
 
-    // Highlight traversed path
     const steps = Math.max(1, Math.floor(progress * 32));
     const trail = [];
     for (let i = 0; i <= steps; i++) {
-      const t = (i / 32);
+      const t = i / 32;
       if (t <= progress) trail.push(getPointAndVector(t, K).P);
     }
     trail.push(getPointAndVector(progress, K).P);
     drawArc(trail, "#fbbf24", 3.2, null);
 
-    // Draw initial reference vector at A=(1,0,0) pointing North (0,0,1)
-    const pA = proj(1, 0, 0, cx, cy, R);
-    const pA_tip = proj(1, 0, 0.42, cx, cy, R);
-    drawArrow2D(pA.sx, pA.sy, pA_tip.sx, pA_tip.sy, "rgba(96,165,250,0.65)", 2.5);
+    const pA = proj(1, 0, 0, cx, cy, R), pA_tip = proj(1, 0, 0.42, cx, cy, R);
+    drawArrow2D(pA.sx, pA.sy, pA_tip.sx, pA_tip.sy, "rgba(96,165,250,0.7)", 2.5);
 
-    // Labels for A, B, N
-    const pB = proj(0, 1, 0, cx, cy, R);
-    const pN = proj(0, 0, 1, cx, cy, R);
+    const pB = proj(0, 1, 0, cx, cy, R), pN = proj(0, 0, 1, cx, cy, R);
     ctx.fillStyle = "#e2e8f0"; ctx.font = "bold 12px sans-serif";
     ctx.fillText("起点 A", pA.sx - 40, pA.sy + 18);
     ctx.fillText("赤道点 B", pB.sx + 8, pB.sy + 6);
     ctx.fillText("北极 N", pN.sx - 18, pN.sy - 12);
 
-    // Draw moving point and transported tangent spear
     const { P, V } = getPointAndVector(progress, K);
     const pCur = proj(P[0], P[1], P[2], cx, cy, R);
     const pTip = proj(P[0] + V[0]*0.45, P[1] + V[1]*0.45, P[2] + V[2]*0.45, cx, cy, R);
-
-    ctx.fillStyle = "#fbbf24";
-    ctx.beginPath(); ctx.arc(pCur.sx, pCur.sy, 5.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#fbbf24"; ctx.beginPath(); ctx.arc(pCur.sx, pCur.sy, 5.5, 0, Math.PI * 2); ctx.fill();
     drawArrow2D(pCur.sx, pCur.sy, pTip.sx, pTip.sy, "#f43f5e", 3.6);
 
-    // HUD readout
     const holDeg = Math.round(K * 90);
-    ctx.fillStyle = "rgba(15,23,42,0.78)";
-    ctx.fillRect(12, 12, 175, 48);
-    ctx.strokeStyle = "rgba(167,139,250,0.45)";
-    ctx.strokeRect(12, 12, 175, 48);
+    ctx.fillStyle = "rgba(15,23,42,0.80)"; ctx.fillRect(12, 12, 178, 48);
+    ctx.strokeStyle = "rgba(167,139,250,0.45)"; ctx.strokeRect(12, 12, 178, 48);
     ctx.fillStyle = "#e2e8f0"; ctx.font = "12px monospace";
     ctx.fillText(`回路净转角(和乐): ${holDeg}°`, 20, 32);
     ctx.fillStyle = progress >= 2.99 ? "#34d399" : "#fbbf24";
@@ -1234,23 +1421,17 @@ function setupHiDPI(canvas, logicalW, logicalH) {
 
     if (progress >= 2.99) {
       cap.innerHTML = K > 0.05
-        ? `回到起点 A！蓝箭是出发朝向，红箭是归来朝向——<strong>全程没转弯，却净转了 ${holDeg}°（这就是和乐 Holonomy！）</strong>`
-        : `平直空间 (K=0)：走完一圈红箭与蓝箭完全重合（0° 偏转）——<strong>零曲率 = 无路径记忆！</strong>`;
-    } else if (progress > 0) {
-      cap.textContent = "长矛始终沿测地线平行移动（局部视角看绝对没有转弯）...";
+        ? `回到起点 A！蓝箭是出发朝向，红箭是归来朝向——<strong>全程不转弯却净转 ${holDeg}°（和乐 Holonomy！）</strong>`
+        : `平直空间 (K=0)：走完一圈红蓝重合（0° 偏转）——<strong>零曲率 = 无路径记忆！</strong>`;
     }
   }
 
   function tick() {
     if (!playing) return;
     progress += 0.018;
-    if (progress >= 3) {
-      progress = 3;
-      playing = false;
-      document.getElementById("btnSpherePlay").textContent = "▶ 重新播放";
-    }
+    if (progress >= 3) { progress = 3; playing = false; document.getElementById("btnSpherePlay").textContent = "▶ 重新播放"; }
     render();
-    if (playing) rafId = requestAnimationFrame(tick);
+    if (playing) requestAnimationFrame(tick);
   }
 
   document.getElementById("btnSpherePlay").addEventListener("click", () => {
@@ -1260,89 +1441,60 @@ function setupHiDPI(canvas, logicalW, logicalH) {
     if (playing) tick();
   });
   document.getElementById("btnSphereReset").addEventListener("click", () => {
-    playing = false; progress = 0;
-    document.getElementById("btnSpherePlay").textContent = "▶ 播放平行移动";
-    render();
+    playing = false; progress = 0; document.getElementById("btnSpherePlay").textContent = "▶ 播放平行移动"; render();
   });
   curvSlider.addEventListener("input", render);
   render();
 })();
 
 // =========================================================================
-// 1B. Interactive Demo 1B: Non-Abelian 3D Rotation Order vs Abelian 2D
+// 1B. Interactive Lab 1B: Non-Abelian 3D Rotation vs Abelian 2D
 // =========================================================================
 (function initOrderDemo() {
   const canvas = document.getElementById("orderCanvas");
-  const ctx = setupHiDPI(canvas, 440, 340);
+  const ctx = setupHiDPI(canvas, 440, 330);
   const cap = document.getElementById("orderCaption");
-  let mode3D = true;
-  let animT = 0; // 0..2 (0..1 first op, 1..2 second op)
-  let playing = false;
+  let mode3D = true, animT = 0, playing = false;
 
-  function rotX(p, a) {
-    const c = Math.cos(a), s = Math.sin(a);
-    return [p[0], p[1]*c - p[2]*s, p[1]*s + p[2]*c];
-  }
-  function rotY(p, a) {
-    const c = Math.cos(a), s = Math.sin(a);
-    return [p[0]*c + p[2]*s, p[1], -p[0]*s + p[2]*c];
-  }
-  function rotZ(p, a) {
-    const c = Math.cos(a), s = Math.sin(a);
-    return [p[0]*c - p[1]*s, p[0]*s + p[1]*c, p[2]];
-  }
+  const rotX = (p, a) => [p[0], p[1]*Math.cos(a) - p[2]*Math.sin(a), p[1]*Math.sin(a) + p[2]*Math.cos(a)];
+  const rotY = (p, a) => [p[0]*Math.cos(a) + p[2]*Math.sin(a), p[1], -p[0]*Math.sin(a) + p[2]*Math.cos(a)];
 
   function drawBook(cx, cy, seq, t) {
-    // Book dimensions: width=54, height=74, thickness=18
-    const w = 38, h = 52, d = 14;
-    const verts = [
-      [-w,-h,-d],[w,-h,-d],[w,h,-d],[-w,h,-d],
-      [-w,-h, d],[w,-h, d],[w,h, d],[-w,h, d]
-    ];
+    const w = 38, h = 50, d = 14;
+    const verts = [[-w,-h,-d],[w,-h,-d],[w,h,-d],[-w,h,-d],[-w,-h,d],[w,-h,d],[w,h,d],[-w,h,d]];
     const faces = [
-      { idx: [4,5,6,7], color: "#7c3aed", label: "封面" }, // front (+z)
-      { idx: [0,3,2,1], color: "#334155", label: "封底" }, // back (-z)
-      { idx: [0,4,7,3], color: "#f59e0b", label: "书脊" }, // left (-x)
-      { idx: [1,2,6,5], color: "#e2e8f0", label: "" },     // right (+x pages)
-      { idx: [3,7,6,2], color: "#38bdf8", label: "顶" },   // top (+y)
-      { idx: [0,1,5,4], color: "#0f766e", label: "" },     // bottom (-y)
+      { idx: [4,5,6,7], color: "#7c3aed", label: "封面" },
+      { idx: [0,3,2,1], color: "#334155", label: "封底" },
+      { idx: [0,4,7,3], color: "#f59e0b", label: "书脊" },
+      { idx: [1,2,6,5], color: "#e2e8f0", label: "" },
+      { idx: [3,7,6,2], color: "#38bdf8", label: "顶" },
+      { idx: [0,1,5,4], color: "#0f766e", label: "" }
     ];
-
     const t1 = Math.min(1, t), t2 = Math.max(0, Math.min(1, t - 1));
     const a1 = t1 * Math.PI / 2, a2 = t2 * Math.PI / 2;
-
     const tv = verts.map(v => {
       let p = v.slice();
       if (seq === "XY") { p = rotX(p, a1); p = rotY(p, a2); }
       else { p = rotY(p, a1); p = rotX(p, a2); }
-      // Slight camera tilt so 3D depth is always legible
-      p = rotX(p, 0.35);
-      p = rotY(p, -0.32);
-      return p;
+      return rotY(rotX(p, 0.35), -0.32);
     });
-
-    const sorted = faces.map(f => {
-      const zAvg = f.idx.reduce((s, k) => s + tv[k][2], 0) / 4;
-      return { ...f, zAvg };
-    }).sort((a, b) => a.zAvg - b.zAvg);
-
-    sorted.forEach(f => {
-      ctx.beginPath();
-      f.idx.forEach((k, i) => {
-        const px = cx + tv[k][0], py = cy - tv[k][1];
-        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    faces.map(f => ({ ...f, zAvg: f.idx.reduce((s, k) => s + tv[k][2], 0) / 4 }))
+      .sort((a, b) => a.zAvg - b.zAvg)
+      .forEach(f => {
+        ctx.beginPath();
+        f.idx.forEach((k, i) => {
+          const px = cx + tv[k][0], py = cy - tv[k][1];
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.closePath(); ctx.fillStyle = f.color; ctx.fill();
+        ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.6; ctx.stroke();
+        if (f.label && f.zAvg > 0) {
+          const mx = f.idx.reduce((s, k) => s + tv[k][0], 0) / 4;
+          const my = f.idx.reduce((s, k) => s + tv[k][1], 0) / 4;
+          ctx.fillStyle = "#fff"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center";
+          ctx.fillText(f.label, cx + mx, cy - my + 4);
+        }
       });
-      ctx.closePath();
-      ctx.fillStyle = f.color;
-      ctx.fill();
-      ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.6; ctx.stroke();
-      if (f.label && f.zAvg > 0) {
-        const mx = f.idx.reduce((s, k) => s + tv[k][0], 0) / 4;
-        const my = f.idx.reduce((s, k) => s + tv[k][1], 0) / 4;
-        ctx.fillStyle = "#fff"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center";
-        ctx.fillText(f.label, cx + mx, cy - my + 4);
-      }
-    });
     ctx.textAlign = "left";
   }
 
@@ -1355,38 +1507,32 @@ function setupHiDPI(canvas, logicalW, logicalH) {
     ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 4; ctx.lineCap = "round";
     ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(rad)*48, cy + Math.sin(rad)*48); ctx.stroke();
     ctx.fillStyle = "#f8fafc"; ctx.font = "bold 13px monospace"; ctx.textAlign = "center";
-    ctx.fillText(`${Math.round(a)}°`, cx, cy + 78);
-    ctx.textAlign = "left";
+    ctx.fillText(`${Math.round(a)}°`, cx, cy + 78); ctx.textAlign = "left";
   }
 
   function render() {
-    ctx.clearRect(0, 0, 440, 340);
-    ctx.fillStyle = "#0f172a"; ctx.fillRect(0, 0, 440, 340);
-    ctx.strokeStyle = "rgba(148,163,184,0.22)"; ctx.beginPath(); ctx.moveTo(220, 20); ctx.lineTo(220, 315); ctx.stroke();
-
+    ctx.clearRect(0, 0, 440, 330);
+    ctx.fillStyle = "#0f172a"; ctx.fillRect(0, 0, 440, 330);
+    ctx.strokeStyle = "rgba(148,163,184,0.22)"; ctx.beginPath(); ctx.moveTo(220, 20); ctx.lineTo(220, 305); ctx.stroke();
     ctx.fillStyle = "#e2e8f0"; ctx.font = "bold 13px sans-serif"; ctx.textAlign = "center";
     if (mode3D) {
       ctx.fillText("路径 1：先 Rx(90°) 后 Ry(90°)", 110, 34);
       ctx.fillText("路径 2：先 Ry(90°) 后 Rx(90°)", 330, 34);
-      drawBook(110, 175, "XY", animT);
-      drawBook(330, 175, "YX", animT);
-      ctx.fillStyle = animT >= 1.99 ? "#f43f5e" : "#94a3b8";
-      ctx.font = "bold 13px monospace";
-      ctx.fillText(animT >= 1.99 ? "终态完全不同！AB ≠ BA (记住顺序!)" : "3D 非阿贝尔旋转 Spin(4)", 220, 315);
+      drawBook(110, 170, "XY", animT); drawBook(330, 170, "YX", animT);
+      ctx.fillStyle = animT >= 1.99 ? "#f43f5e" : "#94a3b8"; ctx.font = "bold 13px monospace";
+      ctx.fillText(animT >= 1.99 ? "终态完全不同！AB ≠ BA (记住顺序!)" : "3D 非阿贝尔旋转 Spin(4)", 220, 308);
       cap.innerHTML = animT >= 1.99
-        ? `看紫色「封面」与橙色「书脊」的朝向：<strong>一模一样的两个操作换个顺序，终态完全不同（AB ≠ BA）！</strong>`
-        : `3D 非阿贝尔模式：点击演示观察同一对旋转颠倒顺序后的差别`;
+        ? `看紫色「封面」与橙色「书脊」：<strong>同样两个动作换顺序，终态完全不同（AB ≠ BA）！</strong>`
+        : `3D 非阿贝尔模式：点击按钮对比颠倒顺序的终态差异`;
     } else {
       ctx.fillText("路径 1：先 +90° 后 +45°", 110, 34);
       ctx.fillText("路径 2：先 +45° 后 +90°", 330, 34);
-      drawDial(110, 165, "XY", animT);
-      drawDial(330, 165, "YX", animT);
-      ctx.fillStyle = animT >= 1.99 ? "#fbbf24" : "#94a3b8";
-      ctx.font = "bold 13px monospace";
-      ctx.fillText(animT >= 1.99 ? "终态一模一样！AB = BA (丢失顺序!)" : "2D 阿贝尔旋转 SO(2) / RoPE", 220, 315);
+      drawDial(110, 162, "XY", animT); drawDial(330, 162, "YX", animT);
+      ctx.fillStyle = animT >= 1.99 ? "#fbbf24" : "#94a3b8"; ctx.font = "bold 13px monospace";
+      ctx.fillText(animT >= 1.99 ? "终态一模一样！AB = BA (丢失顺序!)" : "2D 阿贝尔旋转 SO(2) / RoPE", 220, 308);
       cap.innerHTML = animT >= 1.99
-        ? `2D 阿贝尔旋转：不管先转哪个角，最后都是 <strong>135°</strong>——<strong>单靠可交换旋转无法分辨操作顺序！</strong>`
-        : `2D 阿贝尔模式（RoPE / 复数 SSM）：点击演示观察顺序丢失现象`;
+        ? `2D 阿贝尔旋转：不管谁先谁后都是 <strong>135°</strong>——<strong>可交换旋转天生分不清操作顺序！</strong>`
+        : `2D 阿贝尔模式（RoPE / 复数 SSM）：点击观察顺序丢失`;
     }
     ctx.textAlign = "left";
   }
@@ -1398,84 +1544,146 @@ function setupHiDPI(canvas, logicalW, logicalH) {
     render();
     if (playing) requestAnimationFrame(tick);
   }
+  document.getElementById("btnOrderPlay").addEventListener("click", () => { animT = 0; playing = true; tick(); });
+  document.getElementById("btnOrderMode").addEventListener("click", () => { mode3D = !mode3D; animT = 0; playing = true; tick(); });
+  render();
+})();
 
-  document.getElementById("btnOrderPlay").addEventListener("click", () => {
-    animT = 0; playing = true; tick();
+// =========================================================================
+// 2A. Interactive Lab 2A: Delta-Rule Exact Overwrite Matrix Microscope
+// =========================================================================
+(function initDeltaRuleLab() {
+  let M = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+  let litRow = -1;
+  let badMode = false;
+
+  const matEl = document.getElementById("drMatrix");
+  const logEl = document.getElementById("drLog");
+  const qryEl = document.getElementById("drQueryReadout");
+
+  function render() {
+    matEl.innerHTML = "";
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        const val = M[r][c];
+        const cell = document.createElement("div");
+        cell.className = "mat-cell";
+        const isLit = (r === litRow);
+        cell.style.background = isLit ? (badMode ? "var(--rose-bg)" : "var(--flat-bg)") : (val !== 0 ? "#ffffff" : "var(--surface-alt)");
+        cell.style.borderColor = isLit ? (badMode ? "var(--rose)" : "var(--flat)") : "var(--border)";
+        cell.style.color = isLit ? (badMode ? "var(--rose)" : "var(--flat)") : (val !== 0 ? "var(--ink)" : "#94a3b8");
+        cell.textContent = val;
+        matEl.appendChild(cell);
+      }
+    }
+    qryEl.textContent = `查「青鸟」→ [${M[0].join(", ")}]  |  查「白鹤」→ [${M[1].join(", ")}]`;
+    qryEl.style.color = badMode ? "var(--rose)" : "var(--flat)";
+  }
+
+  document.getElementById("btnDrWrite1").addEventListener("click", () => {
+    badMode = false; litRow = 0;
+    const oldV = M[0].slice();
+    const newV = [8, 2, 0, 1];
+    M[0] = newV.slice();
+    logEl.innerHTML = `✅ <b>写入「青鸟」</b>（键 <code>k=[1,0,0,0]</code>，值 <code>v=[8,2,0,1]</code>，β=1）：<br>
+      ① 读旧值 <code>u = M<sup>T</sup>k = [${oldV.join(",")}]</code>；<br>
+      ② 擦除旧值 <code>M − k u<sup>T</sup></code>，再加新外积 <code>+ k v<sup>T</sup></code>；<br>
+      ③ 结果：第 1 行精确变为 <b><code>[8, 2, 0, 1]</code></b>，其他 3 行 0 干扰！`;
+    render();
   });
-  document.getElementById("btnOrderMode").addEventListener("click", () => {
-    mode3D = !mode3D; animT = 0; playing = true; tick();
+
+  document.getElementById("btnDrWrite2").addEventListener("click", () => {
+    badMode = false; litRow = 1;
+    const newV = [1, 9, 4, 0];
+    M[1] = newV.slice();
+    logEl.innerHTML = `✅ <b>写入「白鹤」</b>（键 <code>k=[0,1,0,0]</code>，与青鸟严格正交 <code>k₁·k₂=0</code>）：<br>
+      因为键正交，更新项 <code>(v−u)k<sup>T</sup></code> 只落在第 2 行，<b>青鸟抽屉的 <code>[${M[0].join(",")}]</code> 丝毫不乱</b>！`;
+    render();
+  });
+
+  document.getElementById("btnDrOverwrite").addEventListener("click", () => {
+    badMode = false; litRow = 0;
+    const oldV = M[0].slice();
+    const newV = [3, 0, 7, 5];
+    const diff = newV.map((v, i) => v - oldV[i]);
+    M[0] = newV.slice();
+    logEl.innerHTML = `🎯 <b>Delta-Rule 精确覆写「青鸟」</b>（目标 <code>v=[3,0,7,5]</code>）：<br>
+      ① 先读出旧值 <code>u = [${oldV.join(",")}]</code>；<br>
+      ② 计算纠偏差值 <code>v − u = [${diff.join(",")}]</code>；<br>
+      ③ 精确擦净旧值并写入新值：<code>M<sub>new</sub><sup>T</sup>k = <b>[3, 0, 7, 5]</b></code>，且白鹤仍是 <code>[${M[1].join(",")}]</code>！这就是平直纤维 MQAR 拿 99.9% 的数学秘密！`;
+    render();
+  });
+
+  document.getElementById("btnDrCompareAdd").addEventListener("click", () => {
+    badMode = true; litRow = 0;
+    if (M[0].every(x => x === 0)) M[0] = [8, 2, 0, 1];
+    const oldV = M[0].slice();
+    const addV = [3, 0, 7, 5];
+    M[0] = oldV.map((v, i) => v + addV[i]);
+    logEl.innerHTML = `🚨 <b>反面教材：不擦除直接相加（普通线性注意力 <code>M + k v<sup>T</sup></code>）</b>：<br>
+      旧值 <code>[${oldV.join(",")}]</code> 没擦掉，直接叠上 <code>[3,0,7,5]</code>，结果青鸟抽屉串味变成 <b><code>[${M[0].join(",")}]</code></b>——既不是旧值也不是新值，覆写任务彻底崩盘！`;
+    render();
+  });
+
+  document.getElementById("btnDrReset").addEventListener("click", () => {
+    badMode = false; litRow = -1;
+    M = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+    logEl.innerHTML = "已清空档案柜！按顺序点击按钮 <b>1 → 2 → 3</b> 体验 Delta-Rule 定向擦写。";
+    render();
   });
   render();
 })();
 
 // =========================================================================
-// 2. Interactive Demo 2: Sentence Forward Pass Through Dual-Fiber V6.2
+// 2B. Interactive Lab 2B: Full Sentence Forward Pass Through Dual-Fiber V6.2
 // =========================================================================
 (function initPipelineDemo() {
   const tokens = [
-    {
-      tok: "SET", kind: "fact", alpha: 0.96, beta: 0.18, eta: 0.06, angle: 0,
+    { tok: "SET", kind: "fact", alpha: 0.96, beta: 0.18, eta: 0.06, angle: 0,
       title: "Token 1: SET（准备写入档案）",
       desc: "系统识别到赋值前缀，保持旋转门控 η≈0（右脑陀螺仪静止），准备打开左脑平直档案柜写入通道。",
       slots: { "青鸟": "空", "白鹤": "obj1", "位置表": "初始 (0,1,2,3,4)", "作用域": "Global" }, lit: [],
-      swa: "前缀刚开始，纯 1D RoPE 头与 Gauge-RoPE 头均以恒等标架 C₁=I 初始化。"
-    },
-    {
-      tok: "青鸟=obj3", kind: "fact", alpha: 0.98, beta: 0.96, eta: 0.04, angle: 0,
+      swa: "前缀刚开始，纯 1D RoPE 头与 Gauge-RoPE 头均以恒等标架 C₁=I 初始化。" },
+    { tok: "青鸟=obj3", kind: "fact", alpha: 0.98, beta: 0.96, eta: 0.04, angle: 0,
       title: "Token 2: 青鸟=obj3（左脑精确覆写！）",
       desc: "平直纤维触发定向擦写（β=0.96），精确将键「青鸟」指向「obj3」；旋转门控 η=0.04 保持静止，绝不搅浑键空间！",
       slots: { "青鸟": "→ obj3 ✓", "白鹤": "obj1", "位置表": "初始 (0,1,2,3,4)", "作用域": "Global" }, lit: ["青鸟"],
-      swa: "平直纤维把「青鸟=obj3」牢牢存入静态档案；弯曲标架 C₂≈I 仍未转动。"
-    },
-    {
-      tok: "the", kind: "stop", alpha: 0.97, beta: 0.03, eta: 0.02, angle: 0,
-      title: "Token 3: the（虚词/停用词 → 零干扰滑行！）",
-      desc: "稀疏门控发挥关键作用：β≈0、η≈0，左脑不覆盖、右脑不乱转，像在平直冰面上无损滑过！",
+      swa: "平直纤维把「青鸟=obj3」牢牢存入静态档案；弯曲标架 C₂≈I 仍未转动。" },
+    { tok: "the", kind: "stop", alpha: 0.97, beta: 0.03, eta: 0.02, angle: 0,
+      title: "Token 3: the（停用词 → 零干扰滑行！）",
+      desc: "稀疏门控发挥作用：β≈0、η≈0，左脑不覆盖、右脑不乱转，像在冰面上无损滑过！",
       slots: { "青鸟": "→ obj3 ✓", "白鹤": "obj1", "位置表": "初始 (0,1,2,3,4)", "作用域": "Global" }, lit: [],
-      swa: "因为 R₃ ≈ I，累计路径标架 C₃ ≈ C₂，停用词不会产生无意义的旋转噪声。"
-    },
-    {
-      tok: "of", kind: "stop", alpha: 0.97, beta: 0.02, eta: 0.02, angle: 0,
-      title: "Token 4: of（虚词/填充词 → 继续零干扰滑行）",
-      desc: "继续低能耗平直滑过。即使后面塞入上百个废话词，只要门控压住，平直档案和弯曲标架都能保真存活。",
+      swa: "因 R₃ ≈ I，累计路径标架 C₃ ≈ C₂，停用词不产生多余旋转噪声。" },
+    { tok: "of", kind: "stop", alpha: 0.97, beta: 0.02, eta: 0.02, angle: 0,
+      title: "Token 4: of（填充词 → 继续零干扰滑行）",
+      desc: "继续低能耗平直滑过。即使后面塞入大量修饰语，平直档案和弯曲标架都保真存活。",
       slots: { "青鸟": "→ obj3 ✓", "白鹤": "obj1", "位置表": "初始 (0,1,2,3,4)", "作用域": "Global" }, lit: [],
-      swa: "SWA 前半头（纯 1D RoPE）依然一眼锁定「青鸟=obj3」。"
-    },
-    {
-      tok: "SWAP(1,3)", kind: "op", alpha: 0.96, beta: 0.12, eta: 0.92, angle: 68,
-      title: "Token 5: SWAP(1,3)（右脑陀螺仪瞬间激活！）",
+      swa: "SWA 前半头（纯 1D RoPE）依然一眼锁定「青鸟=obj3」。" },
+    { tok: "SWAP(1,3)", kind: "op", alpha: 0.96, beta: 0.12, eta: 0.92, angle: 68,
+      title: "Token 5: SWAP(1,3)（右脑陀螺仪激活！）",
       desc: "检测到状态变换操作符！稀疏旋转门控飙升至 η=0.92，Spin(4) 弯曲纤维执行正交平行移动 R₅，同步更新 H₅ 与累计标架 C₅ = R₅ C₄。",
       slots: { "青鸟": "→ obj3 ✓", "白鹤": "obj1", "位置表": "已交换(1↔3)", "作用域": "Global" }, lit: ["位置表"],
-      swa: "弯曲纤维记录了第一个非交换变换 R₅；左脑「青鸟=obj3」因 R≡I 丝毫不受旋转污染！"
-    },
-    {
-      tok: "ROT(1,2,3)", kind: "op", alpha: 0.96, beta: 0.10, eta: 0.95, angle: 162,
+      swa: "弯曲纤维记录首个非交换变换 R₅；左脑「青鸟=obj3」因 R≡I 丝毫不受旋转污染！" },
+    { tok: "ROT(1,2,3)", kind: "op", alpha: 0.96, beta: 0.10, eta: 0.95, angle: 162,
       title: "Token 6: ROT(1,2,3)（非交换群连续复合！）",
-      desc: "第二个动作 R₆ 从左侧复合进累计标架 C₆ = R₆ R₅ C₄！如果先 ROT 再 SWAP，C₆ 会落在完全不同的旋转坐标点上。",
+      desc: "第二个动作 R₆ 从左侧复合进累计标架 C₆ = R₆ R₅ C₄！若颠倒成先 ROT 再 SWAP，C₆ 会落在截然不同的旋转点上。",
       slots: { "青鸟": "→ obj3 ✓", "白鹤": "obj1", "位置表": "ROT∘SWAP 后新态", "作用域": "Global" }, lit: ["位置表"],
-      swa: "逆标架 Gauge-RoPE 计算 ⟨C₆⁻¹q₆, C₂⁻¹k₂⟩ = q₆ᵀ (R₆ R₅) k₂——精确抵消 C₂ 之前前缀，对齐复合后的相对状态！"
-    },
-    {
-      tok: "QUERY", kind: "fact", alpha: 0.98, beta: 0.05, eta: 0.08, angle: 162,
+      swa: "逆标架 Gauge-RoPE 计算 ⟨C₆⁻¹q₆, C₂⁻¹k₂⟩ = q₆ᵀ (R₆ R₅) k₂——精准抵消 C₂ 之前前缀！" },
+    { tok: "QUERY", kind: "fact", alpha: 0.98, beta: 0.05, eta: 0.08, angle: 162,
       title: "Token 7: QUERY（准备双纤维联合读出）",
-      desc: "查询指令到来，门控关闭写入和旋转，准备同时从平直纤维查字典、从弯曲纤维读演化后的位置。",
+      desc: "查询指令到来，门控关闭写入和旋转，准备同时从左脑查字典、从右脑读演化后的位置。",
       slots: { "青鸟": "→ obj3 ✓", "白鹤": "obj1", "位置表": "ROT∘SWAP 后新态", "作用域": "Querying" }, lit: ["青鸟", "位置表"],
-      swa: "双纤维 SWA 分工：前半头（纯 RoPE）精准召回原文词条「青鸟」，后半头（Gauge-RoPE）按相对和乐 P₇←₂ 校准语义坐标系！"
-    },
-    {
-      tok: "青鸟?", kind: "op", alpha: 0.98, beta: 0.02, eta: 0.05, angle: 162,
-      title: "Token 8: 青鸟? → 联合输出准确预测位置！",
-      desc: "左脑输出「青鸟 = obj3」，右脑用当前旋转标架 C₈ 作用在 obj3 上，双纤维拼接经输出投影 + SwiGLU FFN，直接给出正确预测！",
+      swa: "双纤维 SWA 分工：前半头（纯 RoPE）召回词条「青鸟」，后半头（Gauge-RoPE）按相对和乐 P₇←₂ 校准语义坐标系！" },
+    { tok: "青鸟?", kind: "op", alpha: 0.98, beta: 0.02, eta: 0.05, angle: 162,
+      title: "Token 8: 青鸟? → 联合输出预测下一词！",
+      desc: "左脑输出「青鸟 = obj3」，右脑用当前旋转标架 C₈ 作用在 obj3 上，拼接经 SwiGLU FFN 与 LM Head Softmax 输出正确位置！",
       slots: { "青鸟": "命中 obj3!", "白鹤": "obj1", "位置表": "读出新位置 ✓", "作用域": "输出 Logits" }, lit: ["青鸟", "位置表"],
-      swa: "全程 8 个词（哪怕 8000 个词！），Holonomy 状态显存始终 O(1) 恒定，单步流式推理误差 < 2×10⁻⁶！"
-    }
+      swa: "无论 8 个词还是 8000 个词，Holonomy 状态显存始终 O(1) 恒定，单步流式推理误差 < 2×10⁻⁶！" }
   ];
 
   const strip = document.getElementById("tokStrip");
-  const gyroCanvas = document.getElementById("gyroCanvas");
-  const gctx = setupHiDPI(gyroCanvas, 380, 175);
-  let cur = 0;
-  let timer = null;
+  const gctx = setupHiDPI(document.getElementById("gyroCanvas"), 380, 175);
+  let cur = 0, timer = null;
 
   tokens.forEach((t, idx) => {
     const el = document.createElement("div");
@@ -1486,48 +1694,34 @@ function setupHiDPI(canvas, logicalW, logicalH) {
   });
 
   function drawGyro(angleDeg, eta, stepIdx) {
-    const W = 380, H = 175;
-    gctx.clearRect(0, 0, W, H);
-    gctx.fillStyle = "#0f172a"; gctx.fillRect(0, 0, W, H);
-
-    // Left ring: Spin(4) Gyroscope frame C_t
-    const cx = 92, cy = 90, R = 58;
+    gctx.clearRect(0, 0, 380, 175);
+    gctx.fillStyle = "#0f172a"; gctx.fillRect(0, 0, 380, 175);
+    const cx = 92, cy = 90, R = 56;
     gctx.strokeStyle = eta > 0.5 ? "#a78bfa" : "rgba(148,163,184,0.35)";
     gctx.lineWidth = eta > 0.5 ? 2.8 : 1.5;
     gctx.beginPath(); gctx.arc(cx, cy, R, 0, Math.PI * 2); gctx.stroke();
-
-    // Inner ellipse to suggest 4D/3D frame
     gctx.strokeStyle = "rgba(167,139,250,0.3)"; gctx.lineWidth = 1.2;
     gctx.beginPath(); gctx.ellipse(cx, cy, R, R * 0.38, angleDeg * Math.PI / 180, 0, Math.PI * 2); gctx.stroke();
-
-    const rad = (-90 + angleDeg) * Math.PI / 180;
-    const rad2 = rad + Math.PI / 2;
-    // Axis 1
+    const rad = (-90 + angleDeg) * Math.PI / 180, rad2 = rad + Math.PI / 2;
     gctx.strokeStyle = "#c084fc"; gctx.lineWidth = 3.2; gctx.lineCap = "round";
     gctx.beginPath(); gctx.moveTo(cx, cy); gctx.lineTo(cx + Math.cos(rad)*(R-8), cy + Math.sin(rad)*(R-8)); gctx.stroke();
-    // Axis 2
     gctx.strokeStyle = "#38bdf8"; gctx.lineWidth = 2.6;
     gctx.beginPath(); gctx.moveTo(cx, cy); gctx.lineTo(cx + Math.cos(rad2)*(R-14), cy + Math.sin(rad2)*(R-14)); gctx.stroke();
     gctx.fillStyle = "#f8fafc"; gctx.beginPath(); gctx.arc(cx, cy, 4, 0, Math.PI * 2); gctx.fill();
 
-    // Right: Holonomy cumulative product chain visual
     gctx.fillStyle = "#cbd5e1"; gctx.font = "bold 12px monospace";
-    gctx.fillText(`累计标架 C_${stepIdx+1} 转角: ${angleDeg}°`, 178, 36);
-    gctx.fillStyle = eta > 0.5 ? "#c084fc" : "#34d399";
-    gctx.font = "12px sans-serif";
-    gctx.fillText(eta > 0.5 ? "⚡ 稀疏门控激活：正在平行旋转!" : "🧊 稀疏门控静默：R_t ≈ I 保真滑行", 178, 60);
+    gctx.fillText(`累计标架 C_${stepIdx+1} 转角: ${angleDeg}°`, 174, 34);
+    gctx.fillStyle = eta > 0.5 ? "#c084fc" : "#34d399"; gctx.font = "12px sans-serif";
+    gctx.fillText(eta > 0.5 ? "⚡ 稀疏门控激活：执行平行旋转!" : "🧊 稀疏门控静默：R_t ≈ I 滑行", 174, 58);
 
-    // Draw prefix cancellation box
-    gctx.fillStyle = "rgba(30,41,59,0.9)";
-    gctx.fillRect(178, 78, 186, 78);
-    gctx.strokeStyle = "rgba(124,58,237,0.5)";
-    gctx.strokeRect(178, 78, 186, 78);
+    gctx.fillStyle = "rgba(30,41,59,0.92)"; gctx.fillRect(174, 76, 192, 80);
+    gctx.strokeStyle = "rgba(124,58,237,0.5)"; gctx.strokeRect(174, 76, 192, 80);
     gctx.fillStyle = "#ddd6fe"; gctx.font = "bold 11.5px monospace";
-    gctx.fillText("逆标架前缀抵消 (Gauge-RoPE)", 186, 98);
+    gctx.fillText("逆标架前缀抵消 (Gauge-RoPE)", 182, 96);
     gctx.fillStyle = "#94a3b8"; gctx.font = "11px monospace";
-    gctx.fillText(`F_t F_s⁻¹ = (R_${stepIdx+1}⋯R_1)(R_2⋯R_1)⁻¹`, 186, 120);
+    gctx.fillText(`F_t F_s⁻¹ = (R_${stepIdx+1}⋯R_1)(R_2⋯R_1)⁻¹`, 182, 118);
     gctx.fillStyle = "#34d399"; gctx.font = "bold 11.5px monospace";
-    gctx.fillText(`= 精确相对和乐 P_{${stepIdx+1}←s}`, 186, 142);
+    gctx.fillText(`= 精确相对和乐 P_{${stepIdx+1}←s}`, 182, 142);
   }
 
   function render() {
@@ -1539,7 +1733,6 @@ function setupHiDPI(canvas, logicalW, logicalH) {
     document.getElementById("pipeStepLabel").textContent = `Step ${cur+1} / ${tokens.length}`;
     document.getElementById("pipeTokHeader").textContent = t.title;
     document.getElementById("pipeTokDesc").textContent = t.desc;
-
     document.getElementById("mAlpha").style.width = (t.alpha * 100) + "%";
     document.getElementById("vAlpha").textContent = t.alpha.toFixed(2);
     document.getElementById("mBeta").style.width = (t.beta * 100) + "%";
@@ -1555,7 +1748,6 @@ function setupHiDPI(canvas, logicalW, logicalH) {
       div.innerHTML = `<div style="font-size:11px;color:#6b7280;">键: ${k}</div><div style="font-weight:700;color:#0f172a;">${v}</div>`;
       slotsEl.appendChild(div);
     });
-
     document.getElementById("swaExplain").textContent = t.swa;
     document.getElementById("kvCompare").textContent = `Transformer KV: ${cur+1} 份历史 vs Holonomy 状态: 恒定 1 份`;
     drawGyro(t.angle, t.eta, cur);
@@ -1565,17 +1757,12 @@ function setupHiDPI(canvas, logicalW, logicalH) {
     if (timer) { clearInterval(timer); timer = null; }
     document.getElementById("btnPipePlay").textContent = "▶ 自动逐步播放";
   }
-
   document.getElementById("btnPipePlay").addEventListener("click", () => {
     if (timer) { stopAuto(); return; }
     if (cur >= tokens.length - 1) cur = 0;
     render();
     document.getElementById("btnPipePlay").textContent = "⏸ 暂停播放";
-    timer = setInterval(() => {
-      cur++;
-      if (cur >= tokens.length) { cur = tokens.length - 1; stopAuto(); return; }
-      render();
-    }, 1500);
+    timer = setInterval(() => { cur++; if (cur >= tokens.length) { cur = tokens.length - 1; stopAuto(); return; } render(); }, 1500);
   });
   document.getElementById("btnPipePrev").addEventListener("click", () => { stopAuto(); cur = Math.max(0, cur - 1); render(); });
   document.getElementById("btnPipeNext").addEventListener("click", () => { stopAuto(); cur = Math.min(tokens.length - 1, cur + 1); render(); });
@@ -1583,53 +1770,53 @@ function setupHiDPI(canvas, logicalW, logicalH) {
 })();
 
 // =========================================================================
-// 3. Interactive Demo 3: Real V6.1 -> V6.2 Benchmark Dashboard
+// 3. Interactive Lab 3: Real V6.1 -> V6.2 Benchmark Dashboard
 // =========================================================================
 (function initBenchDashboard() {
   const data = {
     wiki: {
-      note: "<b>零样本 OOD WikiText-103 (L=4096，越低越好 ↓)：</b>完全同参数(57M)、同 288.4M 无重叠训练 token。仅修对逆标架符号 F<sub>t</sub><sup>−1</sup>（0 额外权重），就从 V6.0 崩盘逆转为全场 #1（102.35），压过纯 1D RoPE 双纤维 3.78 PPL、压过 DeltaNet 2.65 PPL！",
+      note: "<b>零样本 OOD WikiText-103 (L=4096，越低越好 ↓)：</b>同参数(57M)、同 288.4M 无重叠训练 token。修对逆标架符号 F<sub>t</sub><sup>−1</sup>（0 额外权重），从 V6.0 崩盘逆转为全场 #1（102.35），压过纯 1D RoPE 双纤维 3.78 PPL、压过 DeltaNet 2.65 PPL！",
       rows: [
-        { name: "全头 Gauge-RoPE (逆标架 #1)", val: 102.35, pct: 74, color: "#059669", label: "102.35 ★" },
-        { name: "V6.2 全栈双纤维 Gauge-RoPE", val: 103.67, pct: 79, color: "#7c3aed", label: "103.67 (#2)" },
-        { name: "Spin(4) All (全头旋转)", val: 103.71, pct: 80, color: "#8b5cf6", label: "103.71" },
-        { name: "DeltaNet (对齐衰减谱)", val: 105.00, pct: 88, color: "#2563eb", label: "105.00" },
-        { name: "Dual-Key (解耦双键零假设)", val: 105.25, pct: 90, color: "#64748b", label: "105.25" },
-        { name: "Abelian SO(2) (可交换旋转)", val: 105.51, pct: 92, color: "#0ea5e9", label: "105.51" },
-        { name: "原双纤维 (纯 1D RoPE SWA)", val: 106.13, pct: 98, color: "#94a3b8", label: "106.13" }
+        { name: "全头 Gauge-RoPE (逆标架 #1)", pct: 74, color: "#059669", label: "102.35 ★" },
+        { name: "V6.2 全栈双纤维 Gauge-RoPE", pct: 79, color: "#7c3aed", label: "103.67 (#2)" },
+        { name: "Spin(4) All (全头旋转)", pct: 80, color: "#8b5cf6", label: "103.71" },
+        { name: "DeltaNet (对齐衰减谱)", pct: 88, color: "#2563eb", label: "105.00" },
+        { name: "Dual-Key (解耦双键零假设)", pct: 90, color: "#64748b", label: "105.25" },
+        { name: "Abelian SO(2) (可交换旋转)", pct: 92, color: "#0ea5e9", label: "105.51" },
+        { name: "原双纤维 (纯 1D RoPE SWA)", pct: 98, color: "#94a3b8", label: "106.13" }
       ]
     },
     s5: {
-      note: "<b>非交换群复合 S₅ 外推 (train L=12 → eval L=32，越高越好 ↑)：</b>完美呈现数学阶梯：Dual-Key (30.2%) < DeltaNet (37.7%) < 可交换 SO(2) (48.2%) < Spin(4) (50.5%) < <b>V6.2 全栈双纤维 (59.6%，领先 DeltaNet +21.9%!)</b>。<br><span style='color:#92400e;'>诚实注记：若外推至 L=256，按前缀差分第 129–256 步尾段已降至 ~0.85%（接近 1/120 随机），真正的优势集中在 L=12→32 区间。</span>",
+      note: "<b>非交换群复合 S₅ 外推 (train L=12 → eval L=32，越高越好 ↑)：</b>教科书级单调阶梯：Dual-Key (30.2%) < DeltaNet (37.7%) < 可交换 SO(2) (48.2%) < Spin(4) (50.5%) < <b>V6.2 全栈双纤维 (59.6%，+21.9% 领先 DeltaNet!)</b>。<br><span style='color:#92400e;'>诚实注记：L=129–256 尾段差分准确率约 0.85%（接近 1/120 随机），真正优势集中在 L=12→32 区间。</span>",
       rows: [
-        { name: "V6.2 全栈双纤维 Gauge-RoPE", val: 59.6, pct: 98, color: "#7c3aed", label: "59.6% ★" },
-        { name: "全头 Gauge-RoPE (V6.1)", val: 52.0, pct: 85, color: "#8b5cf6", label: "52.0%" },
-        { name: "Spin(4) All", val: 50.5, pct: 83, color: "#a78bfa", label: "50.5%" },
-        { name: "原双纤维 (纯 RoPE)", val: 49.5, pct: 81, color: "#6366f1", label: "49.5%" },
-        { name: "Abelian SO(2) (可交换)", val: 48.2, pct: 79, color: "#0ea5e9", label: "48.2%" },
-        { name: "DeltaNet (对齐衰减谱)", val: 37.7, pct: 62, color: "#2563eb", label: "37.7%" },
-        { name: "Dual-Key (零假设证伪)", val: 30.2, pct: 50, color: "#dc2626", label: "30.2%" }
+        { name: "V6.2 全栈双纤维 Gauge-RoPE", pct: 98, color: "#7c3aed", label: "59.6% ★" },
+        { name: "全头 Gauge-RoPE (V6.1)", pct: 85, color: "#8b5cf6", label: "52.0%" },
+        { name: "Spin(4) All", pct: 83, color: "#a78bfa", label: "50.5%" },
+        { name: "原双纤维 (纯 RoPE)", pct: 81, color: "#6366f1", label: "49.5%" },
+        { name: "Abelian SO(2) (可交换)", pct: 79, color: "#0ea5e9", label: "48.2%" },
+        { name: "DeltaNet (对齐衰减谱)", pct: 62, color: "#2563eb", label: "37.7%" },
+        { name: "Dual-Key (零假设证伪)", pct: 50, color: "#dc2626", label: "30.2%" }
       ]
     },
     mqar: {
-      note: "<b>多键值覆写检索 MQAR (train L=96，越高越好 ↑)：</b>只要全头旋转（SO(2) 或 Spin(4) All），立刻崩到 ~21%；保留硬静态纤维（原双纤维）拉回 99.6% (L=1024 仍 98.9%)；V6.2 全栈双纤维 SWA 将 L=96 从 44.5% 救回 <b>99.9%</b>！<br><span style='color:#92400e;'>诚实注记：在 L=1024 合成随机噪声外推上，V6.2 降至 49.0%（原双纤维 98.9%），这也是后续 V7 重点关注长程抗噪的原因。</span>",
+      note: "<b>多键值覆写检索 MQAR (train L=96，越高越好 ↑)：</b>全头旋转立刻崩到 ~21%；双纤维记忆拉回 99.6% (L=1024 仍 98.9%)；V6.2 双纤维 SWA 将 L=96 从 44.5% 救回 <b>99.9%</b>！<br><span style='color:#92400e;'>诚实注记：L=1024 合成随机噪声外推降至 49.0%，而在真实自然语言 L=4096 上为全场 #1 (45.878)。</span>",
       rows: [
-        { name: "V6.2 全栈双纤维 (L=96)", val: 99.9, pct: 100, color: "#059669", label: "99.9% ★" },
-        { name: "原双纤维 (L=96 / L=1024)", val: 99.6, pct: 99.6, color: "#7c3aed", label: "99.6% / 98.9%" },
-        { name: "DeltaNet (L=96 / L=1024)", val: 99.0, pct: 99, color: "#2563eb", label: "99.0% / 99.1%" },
-        { name: "全头 Gauge-RoPE (无平直SWA)", val: 44.5, pct: 44.5, color: "#d97706", label: "44.5%" },
-        { name: "Abelian SO(2) (全头旋转)", val: 21.9, pct: 21.9, color: "#dc2626", label: "21.9% 崩" },
-        { name: "Spin(4) All (全头旋转)", val: 21.5, pct: 21.5, color: "#dc2626", label: "21.5% 崩" }
+        { name: "V6.2 全栈双纤维 (L=96)", pct: 100, color: "#059669", label: "99.9% ★" },
+        { name: "原双纤维 (L=96 / L=1024)", pct: 99.6, color: "#7c3aed", label: "99.6% / 98.9%" },
+        { name: "DeltaNet (L=96 / L=1024)", pct: 99, color: "#2563eb", label: "99.0% / 99.1%" },
+        { name: "全头 Gauge-RoPE (无平直SWA)", pct: 44.5, color: "#d97706", label: "44.5%" },
+        { name: "Abelian SO(2) (全头旋转)", pct: 21.9, color: "#dc2626", label: "21.9% 崩" },
+        { name: "Spin(4) All (全头旋转)", pct: 21.5, color: "#dc2626", label: "21.5% 崩" }
       ]
     },
     speed: {
-      note: "<b>57M 真实端到端单卡吞吐（tok/s/GPU，越高越好 ↑）+ 前缀积核提速：</b>V6.2 单次 Launch 融合 Triton 四元数前缀积将前缀计算从 <code>29.52 ms</code> 暴压至 <b><code>1.40 ms（21.0× 加速！）</code></b>，让真实训练速度直接从 DeltaNet 的 74% 飙回 <b>97.7%（42.5k vs 43.5k tok/s/GPU）</b>！",
+      note: "<b>57M 真实端到端单卡吞吐（tok/s/GPU，越高越好 ↑）：</b>V6.2 单次 Launch 融合 Triton 前缀积将前缀计算从 <code>29.52 ms</code> 压至 <b><code>1.40 ms（21.0× 加速！）</code></b>，真实训练速度直接从 DeltaNet 的 74% 飙回 <b>97.7%（42.5k vs 43.5k）</b>！",
       rows: [
-        { name: "DeltaNet (8卡单卡均值)", val: 43.5, pct: 100, color: "#2563eb", label: "43.5k (100%)" },
-        { name: "V6.2 全栈双纤维 (新 Triton 核)", val: 42.5, pct: 97.7, color: "#059669", label: "42.5k (97.7%) ★" },
-        { name: "Abelian SO(2)", val: 41.6, pct: 95.6, color: "#0ea5e9", label: "41.6k (95.6%)" },
-        { name: "原双纤维 (无 Gauge-RoPE)", val: 41.2, pct: 94.7, color: "#7c3aed", label: "41.2k (94.7%)" },
-        { name: "V6.1 旧版 Gauge-RoPE (PyTorch)", val: 32.3, pct: 74.3, color: "#dc2626", label: "32.3k (74.3%)" }
+        { name: "DeltaNet (8卡单卡均值)", pct: 100, color: "#2563eb", label: "43.5k (100%)" },
+        { name: "V6.2 全栈双纤维 (新 Triton 核)", pct: 97.7, color: "#059669", label: "42.5k (97.7%) ★" },
+        { name: "Abelian SO(2)", pct: 95.6, color: "#0ea5e9", label: "41.6k (95.6%)" },
+        { name: "原双纤维 (无 Gauge-RoPE)", pct: 94.7, color: "#7c3aed", label: "41.2k (94.7%)" },
+        { name: "V6.1 旧版 Gauge-RoPE (PyTorch)", pct: 74.3, color: "#dc2626", label: "32.3k (74.3%)" }
       ]
     }
   };
@@ -1644,50 +1831,31 @@ function setupHiDPI(canvas, logicalW, logicalH) {
     chart.innerHTML = d.rows.map(r => `
       <div class="chart-bar-row">
         <div style="font-weight:600;color:#1e293b;">${r.name}</div>
-        <div class="chart-track">
-          <div class="chart-fill" style="width:${r.pct}%;background:${r.color};">${r.pct > 28 ? r.label : ""}</div>
-        </div>
-        <div style="font-family:var(--font-mono);font-weight:700;font-size:13px;color:#0f172a;text-align:right;">${r.label}</div>
+        <div class="chart-track"><div class="chart-fill" style="width:${r.pct}%;background:${r.color};">${r.pct > 28 ? r.label : ""}</div></div>
+        <div style="font-family:var(--font-mono);font-weight:700;font-size:12.5px;color:#0f172a;text-align:right;">${r.label}</div>
       </div>
     `).join("");
     note.innerHTML = d.note;
   }
-
   tabs.forEach(b => b.addEventListener("click", () => render(b.dataset.bench)));
   render("wiki");
 })();
 
 // =========================================================================
-// 4. Interactive Demo 4: V7-Continuous Bluebird Simplex & A^T u = 0 Simulator
+// 4. Interactive Lab 4: V7-Continuous Bluebird Simplex & A^T u = 0 Simulator
 // =========================================================================
 (function initV7Demo() {
-  const canvas = document.getElementById("v7Canvas");
-  const ctx = setupHiDPI(canvas, 430, 330);
-
-  let birdPos = 4;          // 4 (true) or 0 (false)
-  let closedLoop = true;    // false = Open-loop V6.2 (gamma=0), true = V7 Closed-loop (gamma=4)
-  let swapCounter = false;  // Counter-condition swap intervention at feedback read-port!
-  let compatBreak = 0.0;    // 0.00 -> 0.40 (||A^T u||_2)
-
-  // Visual state of the 3-cycle positions (1, 2, 3) rotating on a circle
-  let curRotDeg = 0;        // current displayed rotation of cycle (1,2,3)
-  let targetRotDeg = 0;
-  let hasStepped = false;
-  let residualDrift = 0;    // inversion error when compatBreak > 0
-  let animRaf = null;
+  const ctx = setupHiDPI(document.getElementById("v7Canvas"), 430, 330);
+  let birdPos = 4, closedLoop = true, swapCounter = false, compatBreak = 0.0;
+  let curRotDeg = 0, targetRotDeg = 0, hasStepped = false, residualDrift = 0, animRaf = null;
 
   function computeTelemetry() {
     const gamma = closedLoop ? 4.0 : 0.0;
-    // Effective position seen at the feedback read-port (flips if counter-condition swap is ON!)
     const readPos = swapCounter ? (birdPos === 4 ? 0 : 4) : birdPos;
     const z = (readPos === 4) ? 1.0 : -0.25;
-    // Base angle is 24° (= 120° / 5) so A = (1/5) B:
-    //   closedLoop (gamma=4): z=1 -> (1+4)*24° = 120°; z=-0.25 -> (1-1)*24° = 0°!
-    //   openLoop   (gamma=0): z ignored -> ALWAYS 24° (cannot branch!)
     const effAngle = (1 + gamma * z) * 24.0;
-    const normAtU = compatBreak; // ||A^T u||_2
+    const normAtU = compatBreak;
     const chi = Math.abs(gamma) * normAtU;
-    // Worst-case J distortion when A^T u != 0
     const J = 1.0 + (closedLoop ? (gamma * normAtU * (readPos === 4 ? 0.85 : -0.65)) : 0.0);
     return { gamma, readPos, z, effAngle, normAtU, chi, J };
   }
@@ -1715,104 +1883,73 @@ function setupHiDPI(canvas, logicalW, logicalH) {
 
     const box = document.getElementById("v7StatusBox");
     if (customMsg) {
-      box.innerHTML = customMsg.text;
-      box.style.background = customMsg.bg;
-      box.style.color = customMsg.fg;
+      box.innerHTML = customMsg.text; box.style.background = customMsg.bg; box.style.color = customMsg.fg;
     } else if (swapCounter) {
-      box.innerHTML = `🔀 <b>反条件因果干预已开启</b>：保留样本真实状态（青鸟实际在位置 ${birdPos}），仅在反馈读口换入「位置 ${t.readPos}」的标架 → 点击「执行」验证动作是否精准翻转！`;
+      box.innerHTML = `🔀 <b>反条件因果干预</b>：青鸟实际在位置 ${birdPos}，仅在反馈读口换入「位置 ${t.readPos}」的标架 → 点击「执行」看动作是否精准翻转！`;
       box.style.background = "var(--curved-bg)"; box.style.color = "#4c1d95";
     } else if (!closedLoop) {
-      box.innerHTML = `⚠️ <b>开环模式 (γ=0)</b>：不管青鸟在位置 4 还是位置 0，旋转角死板固定为 24°（无法按内部状态区分“执行 120° vs 保持 0°”）。`;
+      box.innerHTML = `⚠️ <b>开环模式 (γ=0)</b>：不管青鸟在位置 4 还是 0，旋转角固定为 24°（无法按状态区分 120° vs 0°）。`;
       box.style.background = "var(--amber-bg)"; box.style.color = "#92400e";
     } else if (t.chi >= 1) {
-      box.innerHTML = `🚨 <b>相容性被破坏 (|γ|‖A<sup>T</sup>û‖ = ${t.chi.toFixed(2)} ≥ 1)</b>：旋转污染了条件方向 û，失去全局单步可逆性，点击「时间倒流」会出现不可恢复漂移！`;
+      box.innerHTML = `🚨 <b>相容性被破坏 (|γ|‖A<sup>T</sup>û‖ = ${t.chi.toFixed(2)} ≥ 1)</b>：旋转污染了条件方向 û，失去全局单步可逆性！`;
       box.style.background = "var(--rose-bg)"; box.style.color = "#991b1b";
     } else {
-      box.innerHTML = `✅ <b>几何相容 (‖A<sup>T</sup>û‖=${t.normAtU.toFixed(2)})</b>：最小投影修正距 √2‖A<sup>T</sup>û‖=${(Math.SQRT2*t.normAtU).toFixed(2)}。虽 |γ|‖A‖=1.676&gt;1，仍严格满足 J≈1 与全局可逆！`;
+      box.innerHTML = `✅ <b>几何相容 (‖A<sup>T</sup>û‖=${t.normAtU.toFixed(2)})</b>：最小修正距 √2‖A<sup>T</sup>û‖=${(Math.SQRT2*t.normAtU).toFixed(2)}。虽 |γ|‖A‖=1.676&gt;1，仍严格保体积可逆！`;
       box.style.background = "var(--green-bg)"; box.style.color = "#065f46";
     }
   }
 
   function draw() {
-    const W = 430, H = 330;
-    ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = "#0f172a"; ctx.fillRect(0, 0, W, H);
-
-    // Draw the 3-cycle orbit (Positions 1, 2, 3) on the right/center and fixed Positions 0 & 4 on the left
+    ctx.clearRect(0, 0, 430, 330);
+    ctx.fillStyle = "#0f172a"; ctx.fillRect(0, 0, 430, 330);
     const cx = 258, cy = 172, R = 92;
     ctx.strokeStyle = "rgba(167,139,250,0.35)"; ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
-    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
-
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = "#94a3b8"; ctx.font = "11.5px sans-serif"; ctx.textAlign = "center";
     ctx.fillText("三循环作用平面 (1 → 2 → 3)", cx, 42);
 
-    // Fixed anchor nodes: Pos 4 (top-left, the condition detector!) and Pos 0 (bottom-left)
-    const p4 = { x: 76, y: 108 };
-    const p0 = { x: 76, y: 242 };
-
-    // Highlight condition detector halo on Pos 4
+    const p4 = { x: 76, y: 108 }, p0 = { x: 76, y: 242 };
     const pulse = (compatBreak > 0.02 && hasStepped) ? compatBreak * 26 : 0;
-    ctx.strokeStyle = compatBreak < 0.02 ? "#34d399" : "#f43f5e";
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(p4.x + pulse * 0.4, p4.y - pulse * 0.3, 30, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = compatBreak < 0.02 ? "#34d399" : "#fca5a5";
-    ctx.font = "bold 11px sans-serif";
+    ctx.strokeStyle = compatBreak < 0.02 ? "#34d399" : "#f43f5e"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(p4.x + pulse*0.4, p4.y - pulse*0.3, 30, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = compatBreak < 0.02 ? "#34d399" : "#fca5a5"; ctx.font = "bold 11px sans-serif";
     ctx.fillText(compatBreak < 0.02 ? "条件检测口 û₄ (不动!)" : "û₄ 被旋转污染!", p4.x + 8, p4.y - 38);
 
     function drawNode(x, y, title, sub, fill, stroke) {
-      ctx.fillStyle = fill;
-      ctx.beginPath(); ctx.arc(x, y, 22, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(x, y, 22, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = stroke; ctx.lineWidth = 2.5; ctx.stroke();
       ctx.fillStyle = "#fff"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center";
       ctx.fillText(title, x, y + 4);
-      if (sub) {
-        ctx.fillStyle = "#cbd5e1"; ctx.font = "11px sans-serif";
-        ctx.fillText(sub, x, y + 36);
-      }
+      if (sub) { ctx.fillStyle = "#cbd5e1"; ctx.font = "11px sans-serif"; ctx.fillText(sub, x, y + 36); }
     }
 
-    // Draw Pos 4 & Pos 0
     const b4 = birdPos === 4;
-    drawNode(p4.x + pulse * 0.4, p4.y - pulse * 0.3, b4 ? "🐦4" : "位置4", b4 ? "青鸟在此!" : "空", b4 ? "#2563eb" : "#1e293b", b4 ? "#93c5fd" : "#64748b");
+    drawNode(p4.x + pulse*0.4, p4.y - pulse*0.3, b4 ? "🐦4" : "位置4", b4 ? "青鸟在此!" : "空", b4 ? "#2563eb" : "#1e293b", b4 ? "#93c5fd" : "#64748b");
     drawNode(p0.x, p0.y, !b4 ? "🐦0" : "位置0", !b4 ? "青鸟在此!" : "空", !b4 ? "#2563eb" : "#1e293b", !b4 ? "#93c5fd" : "#64748b");
 
-    // Draw feedback dashed arrow from detector to center of 3-cycle
     const t = computeTelemetry();
-    ctx.save();
-    ctx.strokeStyle = t.z > 0 ? "#a78bfa" : "#64748b";
-    ctx.lineWidth = t.z > 0 ? 2.6 : 1.6;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath(); ctx.moveTo(p4.x + 28, p4.y + 8); ctx.lineTo(cx - 24, cy - 8); ctx.stroke();
-    ctx.restore();
-    ctx.fillStyle = t.z > 0 ? "#ddd6fe" : "#94a3b8";
-    ctx.font = "bold 11.5px monospace";
+    ctx.save(); ctx.strokeStyle = t.z > 0 ? "#fbbf24" : "#64748b"; ctx.lineWidth = t.z > 0 ? 2.6 : 1.6;
+    ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(p4.x + 28, p4.y + 8); ctx.lineTo(cx - 24, cy - 8); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = t.z > 0 ? "#fde68a" : "#94a3b8"; ctx.font = "bold 11.5px monospace";
     ctx.fillText(`z=${t.z > 0 ? "+1" : "-0.25"}`, 152, 130);
 
-    // Draw the 3 rotating objects A, B, C starting at angles -90°, 30°, 150°
     const objs = [
       { name: "物1", baseDeg: -90, col: "#7c3aed" },
       { name: "物2", baseDeg:  30, col: "#0ea5e9" },
-      { name: "物3", baseDeg: 150, col: "#f59e0b" },
+      { name: "物3", baseDeg: 150, col: "#f59e0b" }
     ];
-    // Draw fixed slot markers 1, 2, 3
     objs.forEach((o, i) => {
       const rad = o.baseDeg * Math.PI / 180;
-      const sx = cx + Math.cos(rad) * R, sy = cy + Math.sin(rad) * R;
+      const sx = cx + Math.cos(rad)*R, sy = cy + Math.sin(rad)*R;
       ctx.strokeStyle = "rgba(148,163,184,0.35)"; ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.arc(sx, sy, 26, 0, Math.PI * 2); ctx.stroke();
       ctx.fillStyle = "#64748b"; ctx.font = "11px sans-serif";
       ctx.fillText(`槽位${i+1}`, sx, sy + (i === 0 ? -31 : 38));
     });
-
-    // Draw moving objects at baseDeg + curRotDeg + residualDrift
     objs.forEach(o => {
       const rad = (o.baseDeg + curRotDeg + residualDrift) * Math.PI / 180;
-      const ox = cx + Math.cos(rad) * R, oy = cy + Math.sin(rad) * R;
-      drawNode(ox, oy, o.name, "", o.col, "#f8fafc");
+      drawNode(cx + Math.cos(rad)*R, cy + Math.sin(rad)*R, o.name, "", o.col, "#f8fafc");
     });
-
-    // Center readout
     ctx.fillStyle = "#f8fafc"; ctx.font = "bold 14px monospace";
     ctx.fillText(`${(curRotDeg + residualDrift).toFixed(1)}°`, cx, cy + 5);
     ctx.textAlign = "left";
@@ -1823,75 +1960,39 @@ function setupHiDPI(canvas, logicalW, logicalH) {
     if (animRaf) cancelAnimationFrame(animRaf);
     function step() {
       const diff = targetRotDeg - curRotDeg;
-      if (Math.abs(diff) < 0.4) {
-        curRotDeg = targetRotDeg;
-        draw();
-        if (onDone) onDone();
-        return;
-      }
-      curRotDeg += diff * 0.14;
-      draw();
-      animRaf = requestAnimationFrame(step);
+      if (Math.abs(diff) < 0.4) { curRotDeg = targetRotDeg; draw(); if (onDone) onDone(); return; }
+      curRotDeg += diff * 0.14; draw(); animRaf = requestAnimationFrame(step);
     }
     step();
   }
 
-  document.getElementById("btnPos4").addEventListener("click", () => {
-    birdPos = 4; curRotDeg = 0; residualDrift = 0; hasStepped = false; updateUI(); draw();
-  });
-  document.getElementById("btnPos0").addEventListener("click", () => {
-    birdPos = 0; curRotDeg = 0; residualDrift = 0; hasStepped = false; updateUI(); draw();
-  });
-  document.getElementById("btnModeOpen").addEventListener("click", () => {
-    closedLoop = false; swapCounter = false; curRotDeg = 0; residualDrift = 0; hasStepped = false; updateUI(); draw();
-  });
-  document.getElementById("btnModeClosed").addEventListener("click", () => {
-    closedLoop = true; swapCounter = false; curRotDeg = 0; residualDrift = 0; hasStepped = false; updateUI(); draw();
-  });
-  document.getElementById("btnModeSwap").addEventListener("click", () => {
-    closedLoop = true; swapCounter = !swapCounter; curRotDeg = 0; residualDrift = 0; hasStepped = false; updateUI(); draw();
-  });
-  document.getElementById("compatSlider").addEventListener("input", (e) => {
-    compatBreak = parseInt(e.target.value, 10) / 250; // 0 .. 0.40 -> chi = 0 .. 1.60
-    residualDrift = 0;
-    updateUI(); draw();
-  });
+  document.getElementById("btnPos4").addEventListener("click", () => { birdPos = 4; curRotDeg = 0; residualDrift = 0; hasStepped = false; updateUI(); draw(); });
+  document.getElementById("btnPos0").addEventListener("click", () => { birdPos = 0; curRotDeg = 0; residualDrift = 0; hasStepped = false; updateUI(); draw(); });
+  document.getElementById("btnModeOpen").addEventListener("click", () => { closedLoop = false; swapCounter = false; curRotDeg = 0; residualDrift = 0; hasStepped = false; updateUI(); draw(); });
+  document.getElementById("btnModeClosed").addEventListener("click", () => { closedLoop = true; swapCounter = false; curRotDeg = 0; residualDrift = 0; hasStepped = false; updateUI(); draw(); });
+  document.getElementById("btnModeSwap").addEventListener("click", () => { closedLoop = true; swapCounter = !swapCounter; curRotDeg = 0; residualDrift = 0; hasStepped = false; updateUI(); draw(); });
+  document.getElementById("compatSlider").addEventListener("input", (e) => { compatBreak = parseInt(e.target.value, 10) / 250; residualDrift = 0; updateUI(); draw(); });
 
   document.getElementById("btnV7Step").addEventListener("click", () => {
-    const t = computeTelemetry();
-    hasStepped = true;
-    residualDrift = 0;
+    const t = computeTelemetry(); hasStepped = true; residualDrift = 0;
     animateTo(t.effAngle, () => {
       if (swapCounter) {
-        updateUI({
-          text: `🔀 <b>反条件因果证据！</b>青鸟实际在位置 ${birdPos}，但换入对方标架后精准执行了 <b>${t.effAngle.toFixed(1)}°</b>——直接证明动作由历史标架 C<sub>t−1</sub> 因果控制！`,
-          bg: "var(--curved-bg)", fg: "#4c1d95"
-        });
-      } else {
-        updateUI();
-      }
+        updateUI({ text: `🔀 <b>反条件因果证据！</b>青鸟实际在位置 ${birdPos}，换入对方标架后精准执行 <b>${t.effAngle.toFixed(1)}°</b>——铁证历史标架 C<sub>t−1</sub> 因果控制动作！`, bg: "var(--curved-bg)", fg: "#4c1d95" });
+      } else { updateUI(); }
     });
   });
 
   document.getElementById("btnV7Invert").addEventListener("click", () => {
     if (!hasStepped) return;
     const t = computeTelemetry();
-    // If A^T u == 0, explicit inverse exp[-(1+gamma*z_after)A] C_t recovers 0.000° bit-exact!
-    // If A^T u != 0, z_after was corrupted by the rotation -> inversion leaves visible drift!
     const drift = closedLoop ? (t.normAtU * t.normAtU * 145) : 0;
     residualDrift = drift;
     animateTo(0, () => {
       hasStepped = false;
       if (drift < 0.05) {
-        updateUI({
-          text: `⏪ <b>精确时间倒流成功（误差 0.000°）！</b>因为 A<sup>T</sup>û = 0，旋转未破坏条件读数，显式逆公式 100% 完美复原初态 C<sub>t−1</sub>！`,
-          bg: "var(--green-bg)", fg: "#065f46"
-        });
+        updateUI({ text: `⏪ <b>精确时间倒流成功（误差 0.000°）！</b>因 A<sup>T</sup>û = 0，旋转未污染条件读数，显式逆公式 100% 复原初态！`, bg: "var(--green-bg)", fg: "#065f46" });
       } else {
-        updateUI({
-          text: `⚠️ <b>显式逆出现 ${drift.toFixed(1)}° 漂移！</b>因为 A<sup>T</sup>û ≠ 0 导致旋转污染了条件读数 z，反向代入无法精确复原初态——这就是几何相容性的威力！`,
-          bg: "var(--rose-bg)", fg: "#991b1b"
-        });
+        updateUI({ text: `⚠️ <b>显式逆出现 ${drift.toFixed(1)}° 漂移！</b>因 A<sup>T</sup>û ≠ 0 导致条件读数被旋转污染，反向代入无法精确复原！`, bg: "var(--rose-bg)", fg: "#991b1b" });
       }
       draw();
     });
@@ -1902,9 +2003,39 @@ function setupHiDPI(canvas, logicalW, logicalH) {
     swapCounter = false; compatBreak = 0; document.getElementById("compatSlider").value = 0;
     updateUI(); draw();
   });
+  updateUI(); draw();
+})();
 
-  updateUI();
-  draw();
+// =========================================================================
+// 5. Chapter 7: English Framework Figure Switcher & Caption Copy
+// =========================================================================
+(function initFrameworkSwitcher() {
+  const img = document.getElementById("fwImg");
+  const cap = document.getElementById("fwCaption");
+  const btnA = document.getElementById("btnFwOverview");
+  const btnB = document.getElementById("btnFwVector");
+
+  btnA.addEventListener("click", () => {
+    btnA.classList.add("active-tab"); btnB.classList.remove("active-tab");
+    img.src = "assets/fig_holonomy_framework_en.jpg";
+    cap.innerHTML = "<b>Figure (Overview Edition — <code>docs/assets/fig_holonomy_framework_en.jpg</code>):</b> Clean publication-ready overview showing Input Lifting, 3/4 Dual-Fiber Gauge Memory layers (Flat Gated Delta-Rule Fiber M<sub>t</sub> ⊕ Curved Non-Abelian Spin(4) Fiber H<sub>t</sub>, C<sub>t</sub> with V7 Closed-Loop Feedback &amp; Geometric Compatibility A<sup>T</sup>u = 0), every 4th-layer Dual-Fiber Gauge-RoPE SWA, SwiGLU FFN, and Next-Token LM Head. Click image to zoom!";
+  });
+
+  btnB.addEventListener("click", () => {
+    btnB.classList.add("active-tab"); btnA.classList.remove("active-tab");
+    img.src = "assets/holonomy_framework_en.svg";
+    cap.innerHTML = "<b>Figure (Full Mathematical &amp; Systems Vector Blueprint — <code>docs/assets/holonomy_framework_en.svg</code>):</b> Infinite-resolution SVG including every exact state-evolution equation, V5/V6.2 Triton kernel stack (21.0× prefix scan speedup), three-tier theoretical progression, and verified 57M single-factor benchmarks. Ideal for LaTeX / Beamer / high-DPI print!";
+  });
+
+  document.getElementById("btnCopyCaption").addEventListener("click", () => {
+    const txt = document.getElementById("enCaptionText").textContent;
+    const st = document.getElementById("copyStatus");
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => { st.textContent = "✅ 已复制到剪贴板！"; setTimeout(() => st.textContent = "", 2500); });
+    } else {
+      st.textContent = "请直接选中上方代码块复制";
+    }
+  });
 })();
 </script>
 </body>
