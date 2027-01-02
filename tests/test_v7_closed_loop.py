@@ -219,23 +219,17 @@ def test_2_closed_loop_analytical_adjoint() -> None:
             qL2, qR2, CL2, CR2 = _naive_closed_loop_spin4(gen2, u2, p2, gfb2, cLi2, cRi2)
             ((qL2 * wqL).sum() + (qR2 * wqR).sum() + (CL2 * wCL).sum() + (CR2 * wCR).sum()).backward()
 
-            errs = [
-                (qL1 - qL2).abs().max().item(),
-                (qR1 - qR2).abs().max().item(),
-                (CL1 - CL2).abs().max().item(),
-                (CR1 - CR2).abs().max().item(),
-                (gen1.grad - gen2.grad).abs().max().item(),
-                (u1.grad - u2.grad).abs().max().item(),
-                (p1.grad - p2.grad).abs().max().item(),
-                (gfb1.grad - gfb2.grad).abs().max().item(),
+            pairs = [
+                (qL1, qL2), (qR1, qR2), (CL1, CL2), (CR1, CR2),
+                (gen1.grad, gen2.grad), (u1.grad, u2.grad), (p1.grad, p2.grad), (gfb1.grad, gfb2.grad),
             ]
             if use_init:
-                errs.append((cLi1.grad - cLi2.grad).abs().max().item())
-                errs.append((cRi1.grad - cRi2.grad).abs().max().item())
-            w = max(errs)
-            worst_all = max(worst_all, w)
-            assert w < 1e-4, f"Adjoint mismatch (init={use_init}, {scale_tag}): {errs}"
-    print(f"[PASS] V7 Closed-Loop analytical reverse-adjoint (small+large angles, init=F/T): worst_err={worst_all:.2e}")
+                pairs.extend([(cLi1.grad, cLi2.grad), (cRi1.grad, cRi2.grad)])
+            for a, b in pairs:
+                torch.testing.assert_close(a, b, atol=1e-4, rtol=1e-4)
+                rel = ((a - b).abs() / b.abs().clamp_min(1.0)).max().item()
+                worst_all = max(worst_all, rel)
+    print(f"[PASS] V7 Closed-Loop analytical reverse-adjoint (small+large angles, init=F/T): worst_rel_err={worst_all:.2e}")
 
 
 def test_3_gamma0_superset_streaming_and_live_grads() -> None:

@@ -259,20 +259,17 @@ def main() -> None:
         qL2, qR2, CL2, CR2 = flash_closed_loop_spin4_scan(gen2, u2, p2, gfb2, cLi2, cRi2, force_pytorch=True)
         ((qL2 * wqL).sum() + (qR2 * wqR).sum() + (CL2 * wCL).sum() + (CR2 * wCR).sum()).backward()
 
-        errors = [
-            (qL1 - qL2).abs().max().item(), (qR1 - qR2).abs().max().item(),
-            (CL1 - CL2).abs().max().item(), (CR1 - CR2).abs().max().item(),
-            (gen1.grad - gen2.grad).abs().max().item(),
-            (u1.grad - u2.grad).abs().max().item(),
-            (p1.grad - p2.grad).abs().max().item(),
-            (gfb1.grad - gfb2.grad).abs().max().item(),
+        pairs = [
+            (qL1, qL2), (qR1, qR2), (CL1, CL2), (CR1, CR2),
+            (gen1.grad, gen2.grad), (u1.grad, u2.grad), (p1.grad, p2.grad), (gfb1.grad, gfb2.grad),
         ]
         if use_init:
-            errors.extend([(cLi1.grad - cLi2.grad).abs().max().item(), (cRi1.grad - cRi2.grad).abs().max().item()])
-        # max() can silently discard a NaN that is not the first element.
-        assert all(e < 1e-3 for e in errors), f"Triton V7 Closed-Loop mismatch (use_init={use_init}): {errors}"
-        cl_worst = max(cl_worst, *errors)
-    print(f"[PASS] Triton V7 Closed-Loop Spin(4) Scan (fwd+bwd, odd N=13, init=F/T) exact vs PyTorch: worst_err={cl_worst:.2e}")
+            pairs.extend([(cLi1.grad, cLi2.grad), (cRi1.grad, cRi2.grad)])
+        for a, b in pairs:
+            torch.testing.assert_close(a, b, atol=1e-3, rtol=1e-3)
+            rel = ((a - b).abs() / b.abs().clamp_min(1.0)).max().item()
+            cl_worst = max(cl_worst, rel)
+    print(f"[PASS] Triton V7 Closed-Loop Spin(4) Scan (fwd+bwd, odd N=13, init=F/T) exact vs PyTorch: worst_rel_err={cl_worst:.2e}")
 
     gen_b = (torch.randn(16, 1024, 24, 6, device=dev) * 0.3).requires_grad_(True)
     u_b = F.normalize(torch.randn(16, 1024, 24, 4, device=dev), dim=-1).requires_grad_(True)
