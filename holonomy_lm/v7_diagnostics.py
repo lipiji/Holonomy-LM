@@ -6,13 +6,14 @@ import json
 import math
 import random
 import time
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import numpy as np
 import torch
 import torch.distributed as dist
 
-from .distributed import barrier, unwrap_model
+from .distributed import all_reduce_mean, barrier, unwrap_model
 from .lie_ops import v7_stretch_metrics
 from .triton_gauge_kernel import capture_v7_scan
 
@@ -31,6 +32,12 @@ def _snapshot(obj):
 def _save(data, path):
     tmp = path.with_suffix(".pt.tmp")
     torch.save(data, tmp)
+    tmp.replace(path)
+
+
+def _write_json(path, data):
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, indent=2, allow_nan=False), encoding="utf-8")
     tmp.replace(path)
 
 
@@ -124,6 +131,13 @@ class V7Diagnostics:
             raise ValueError("Expected a V7 closed-loop model")
         self.start_step, self.end_step = start_step, end_step
         self.valid_steps, self.seconds, self.tokens = 0, 0.0, tokens_per_step
+        self.phase2 = args.v7_lr_scope != "none"
+        self.block_stats, self.mask = None, []
+        if self.phase2:
+            from .v7_block_intervention import parse_block_spec
+            from .v7_block_stats import V7BlockStats
+            self.block_stats = V7BlockStats(self.raw, self.layers)
+            self.mask = parse_block_spec(args.v7_mask)
         self.replay = None
         if args.diag_replay:
             path = Path(args.diag_replay) / f"rank_{ctx.rank:03d}.pt"
@@ -132,6 +146,49 @@ class V7Diagnostics:
                     or len(self.replay["batches"]) != args.grad_accum):
                 raise ValueError("Mismatched rank or step in diagnostic replay")
         self.shadow = None
+
+    def resume(self, rng, seconds):
+        _restore_rng(rng, self.ctx.device)
+        self.valid_steps, self.seconds = self.start_step, seconds
+
+    def save_progress(self, meta):
+        """Save post-update state for continuation and evaluation. No replay masks here."""
+        from data.pretrain_data import _sha256_file
+        rng = _rng(self.ctx.device)
+        states = [None] * self.ctx.world_size
+        if self.ctx.distributed:
+            dist.all_gather_object(states, rng)
+        else:
+            states[0] = rng
+        if self.ctx.is_master:
+            path = self.root / "base_latest.pt"
+            info = dict(step=self.step, target_steps=self.args.steps, world_size=self.ctx.world_size,
+                        run_id=self.args.run_id, scope=self.args.v7_lr_scope, scale=self.args.v7_lr_scale)
+            tok = dict(name=meta["tokenizer"], vocab_size=meta["vocab_size"],
+                       byte_level=meta.get("byte_level", False), hf_tokenizer=meta.get("hf_tokenizer"))
+            _save(dict(**info, args=vars(self.args), config=self.raw.cfg.to_dict(), tokenizer_meta=tok,
+                       rank_rng=states, train_time_s=self.seconds, model=self.raw.state_dict(),
+                       optimizer=self.opt.state_dict(), scheduler=self.sched.state_dict()), path)
+            _write_json(self.root / "phase2_progress.json", dict(**info, checkpoint_sha256=_sha256_file(path)))
+        barrier(self.ctx)
+
+    def save_bundle(self, folder, stage, bad):
+        """The model precedes the named step, and each rank stores that step's actual inputs."""
+        folder.mkdir(parents=True, exist_ok=True)
+        _save(dict(rank=self.ctx.rank, step=self.step, micro=self.micro, stage=stage,
+                   local_nonfinite=bad, rng=self.rng, batches=self.batches,
+                   consumed_microbatches=(self.step - 1) * self.args.grad_accum),
+              folder / f"rank_{self.ctx.rank:03d}.pt")
+        if self.ctx.is_master:
+            _save(dict(**self.shadow, step=self.step - 1, world_size=self.ctx.world_size,
+                       args=vars(self.args), config=self.raw.cfg.to_dict()), folder / "pre_step.pt")
+        if self.phase2:
+            barrier(self.ctx)
+            if self.ctx.is_master:
+                _write_json(folder / "manifest.json", dict(
+                    step=self.step, stage=stage, scope=self.args.v7_lr_scope, scale=self.args.v7_lr_scale,
+                    mask=self.args.v7_mask, run_id=self.args.run_id, world_size=self.ctx.world_size))
+            barrier(self.ctx)
 
     def state_tensors(self):
         for name, p in self.raw.named_parameters():
@@ -146,6 +203,8 @@ class V7Diagnostics:
         self.micro = 0
         self.scans = []
         self.record = dict(rank=self.ctx.rank, step=step, lr=self.opt.param_groups[0]["lr"], micros=[])
+        if self.phase2:
+            self.record["group_lrs"] = {group["name"]: group["lr"] for group in self.opt.param_groups}
         if self.replay is None:
             self.batches = [next(data_iter) for _ in range(self.args.grad_accum)]
         else:
@@ -157,7 +216,11 @@ class V7Diagnostics:
                                          scheduler=self.sched.state_dict()))
         if step == self.start_step + 1:
             self.check("initial_state", _peaks(self.state_tensors()))
+        if self.phase2 and not self.replay and step in self.args.v7_save_steps:
+            self.save_bundle(self.root / "checkpoints" / f"step_{step:06d}", "scheduled", {})
+            self.started = time.perf_counter()
 
+    @contextmanager
     def capture(self, micro):
         self.micro = micro
         # Each subsequent layer consumes the preceding residual stream. In a
@@ -172,7 +235,13 @@ class V7Diagnostics:
             else:
                 pending.pop()["backward"] = data
 
-        return capture_v7_scan(observe)
+        mask_ctx = nullcontext()
+        if self.mask:
+            from .v7_block_intervention import mask_v7_feedback
+            mask_ctx = mask_v7_feedback(self.raw, self.mask)
+        stats_ctx = self.block_stats.capture(micro) if self.block_stats else nullcontext()
+        with mask_ctx, stats_ctx, capture_v7_scan(observe):
+            yield
 
     def scan_peaks(self, event):
         return _peaks((f"L{s['layer']}.{name}", t)
@@ -213,32 +282,38 @@ class V7Diagnostics:
             return
         self.record.update(stage=stage, micro=self.micro, local_nonfinite=bad)
         folder = self.root / "failure"
-        folder.mkdir(exist_ok=True)
-        _save(dict(rank=self.ctx.rank, step=self.step, micro=self.micro, stage=stage,
-                   local_nonfinite=bad, rng=self.rng, batches=self.batches,
-                   consumed_microbatches=(self.step - 1) * self.args.grad_accum),
-              folder / f"rank_{self.ctx.rank:03d}.pt")
-        if self.ctx.is_master:
-            _save(dict(**self.shadow, step=self.step - 1, world_size=self.ctx.world_size,
-                       args=vars(self.args), config=self.raw.cfg.to_dict()), folder / "pre_step.pt")
+        self.save_bundle(folder, stage, bad)
         self.report("nonfinite")
         barrier(self.ctx)
         raise FloatingPointError(f"V7 nonfinite {stage} at step={self.step} micro={self.micro} "
                                  f"rank={self.ctx.rank} local={list(bad)[:5]} evidence={folder}")
 
     def finish(self, ce):
+        self.record["ce_loss"] = ce
+        if self.phase2 and self.ctx.is_master:
+            from .v7_block_stats import layer_update_stats
+            self.record["layer_updates"] = layer_update_stats(self.raw, self.shadow["model"])
         self.check("update", _peaks(self.state_tensors()))
+        if self.phase2:
+            global_ce = all_reduce_mean(ce, self.ctx)
+            if self.ctx.is_master:
+                # Every step, including the gaps between the expensive FTLE reports.
+                update = dict(self.record, global_ce_loss=global_ce)
+                with (self.root / "updates.jsonl").open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps(_json_safe(update), allow_nan=False) + "\n")
         self.seconds += time.perf_counter() - self.started
         self.valid_steps += 1
         self.shadow = None
-        self.record["ce_loss"] = ce
-        if self.step == self.end_step or self.valid_steps == 1 or self.step % self.args.diag_v7_every == 0:
+        if (self.step == self.end_step or self.valid_steps == 1 or self.step % self.args.diag_v7_every == 0
+                or (self.phase2 and self.step in self.args.v7_save_steps)):
             reason = "running"
             if self.step == self.end_step:
                 reason = "replayed" if self.replay else ("complete" if self.step == self.args.steps else "stop_at_step")
             self.report(reason)
             barrier(self.ctx)
         self.scans.clear()
+        if self.block_stats:
+            self.block_stats.clear()
 
     def report(self, reason):
         layers = []
@@ -257,6 +332,8 @@ class V7Diagnostics:
                                      for k, x in metrics.items()}
             row["bad_forward"] = {name: _location(t) for name, t in scan["forward"].items()
                                   if not torch.isfinite(t).all()}
+            if self.block_stats:
+                row["blocks"] = self.block_stats.blocks(scan, metrics)
             layers.append(row)
         valid_tokens = self.valid_steps * self.tokens
         summary = dict(reason=reason, step=self.step, target_steps=self.args.steps,
@@ -265,13 +342,15 @@ class V7Diagnostics:
                        valid_tok_s=valid_tokens / max(self.seconds, 1e-9))
         if reason == "nonfinite":
             summary.update(stage=self.record["stage"], micro=self.micro)
+        if self.phase2:
+            summary.update(scope=self.args.v7_lr_scope, scale=self.args.v7_lr_scale,
+                           mask=self.args.v7_mask, run_id=self.args.run_id,
+                           diag_replay=str(self.args.diag_replay) if self.replay else None)
         row = _json_safe(dict(**self.record, layers=layers) | summary)
         with (self.root / f"metrics.rank{self.ctx.rank}.jsonl").open("a", encoding="utf-8") as f:
             f.write(json.dumps(row, allow_nan=False) + "\n")
         if self.ctx.is_master:
-            tmp = self.root / "phase1_summary.json.tmp"
-            tmp.write_text(json.dumps(summary, indent=2, allow_nan=False), encoding="utf-8")
-            tmp.replace(self.root / "phase1_summary.json")
+            _write_json(self.root / ("phase2_summary.json" if self.phase2 else "phase1_summary.json"), summary)
             print(f"[V7] {reason} step={self.step} norm32={row.get('grad_norm_fp32')} "
                   f"norm64={row.get('grad_norm_fp64')} valid_tok/s={summary['valid_tok_s']:.0f}", flush=True)
             for item in row["layers"]:

@@ -45,11 +45,28 @@ from holonomy_lm.models import ALL_ARCHS, V7_ARCHS, build_model, get_preset_conf
 from holonomy_lm.triton_gauge_kernel import is_triton_enabled
 
 
-def build_optimizer(model: nn.Module, lr: float, weight_decay: float, device: torch.device) -> torch.optim.Optimizer:
+def build_optimizer(
+    model: nn.Module, lr: float, weight_decay: float, device: torch.device,
+    *, v7_lr_scope: str = "none", v7_lr_scale: float = 0.1,
+) -> torch.optim.Optimizer:
+    """Split the original decay groups by projection while retaining their LR ratios under LambdaLR."""
+    projections = {
+        "none": (),
+        "gamma": ("cl_gamma_proj",),
+        "feedback": ("cl_gamma_proj", "cl_u_proj", "cl_p_proj"),
+    }
+    if v7_lr_scope not in projections:
+        raise ValueError(f"Unknown V7 learning-rate scope: {v7_lr_scope}")
+    if not math.isfinite(v7_lr_scale) or v7_lr_scale <= 0:
+        raise ValueError("V7 learning-rate scale must be positive and finite")
+    selected = projections[v7_lr_scope]
     decay, no_decay = [], []
+    slow_decay, slow_no_decay = [], []
     for name, p in model.named_parameters():
         if not p.requires_grad:
             continue
+        # Match the direct owner, independent of a DDP or compile wrapper prefix.
+        slow = name.rpartition(".")[0].rpartition(".")[2] in selected
         if (
             p.ndim < 2
             or "norm" in name
@@ -64,12 +81,25 @@ def build_optimizer(model: nn.Module, lr: float, weight_decay: float, device: to
             or "mix_state" in name
             or "mix_in" in name
         ):
-            no_decay.append(p)
+            (slow_no_decay if slow else no_decay).append(p)
         else:
-            decay.append(p)
+            (slow_decay if slow else decay).append(p)
+    groups = [{"params": decay, "weight_decay": weight_decay}, {"params": no_decay, "weight_decay": 0.0}]
+    if selected:
+        if not (slow_decay or slow_no_decay):
+            raise ValueError(f"No trainable V7 projections for scope {v7_lr_scope!r}")
+        # Leave the two-group layout untouched for legacy checkpoints.
+        groups[0]["name"] = "base_decay"
+        groups[1]["name"] = "base_no_decay"
+        groups.extend([
+            {"name": f"{v7_lr_scope}_decay", "params": slow_decay,
+             "weight_decay": weight_decay, "lr": lr * v7_lr_scale},
+            {"name": f"{v7_lr_scope}_no_decay", "params": slow_no_decay,
+             "weight_decay": 0.0, "lr": lr * v7_lr_scale},
+        ])
     use_fused = device.type == "cuda"
     return torch.optim.AdamW(
-        [{"params": decay, "weight_decay": weight_decay}, {"params": no_decay, "weight_decay": 0.0}],
+        groups,
         lr=lr,
         betas=(0.9, 0.95),
         eps=1e-8,
@@ -162,7 +192,12 @@ def main() -> None:
     p.add_argument("--steps", type=int, default=5000)
     p.add_argument("--stop-at-step", type=int, help="Absolute cutoff; --steps still controls the LR schedule")
     p.add_argument("--diag-v7-every", type=int, default=0, help="Check every update, report geometry every N steps")
-    p.add_argument("--diag-replay", type=Path, help="Replay one saved V7 failure directory with the original ranks")
+    p.add_argument("--diag-replay", type=Path, help="Replay one saved V7 diagnostic step with the original ranks")
+    p.add_argument("--v7-lr-scope", choices=["none", "gamma", "feedback"], default="none",
+                   help="Phase 2A: reduce only the gamma projection LR or all three feedback projection LRs")
+    p.add_argument("--v7-lr-scale", type=float, default=0.1)
+    p.add_argument("--v7-save-steps", type=int, nargs="+", help="Phase 2C: save pre-update replay bundles")
+    p.add_argument("--v7-mask", default="clean", help="Replay only: disable feedback on layer:block pairs")
     p.add_argument("--eval-every", type=int, default=500)
     p.add_argument("--lr", type=float, default=5e-4)
     p.add_argument("--weight-decay", type=float, default=0.1)
@@ -185,12 +220,32 @@ def main() -> None:
         p.error("stop-at-step must be within the original schedule")
     if args.diag_v7_every < 0 or (args.diag_replay and (not args.diag_v7_every or args.resume)):
         p.error("replay requires positive --diag-v7-every and no --resume")
+    phase2 = args.v7_lr_scope != "none"
+    if phase2 and (not args.diag_v7_every or args.arch != "v7_closed_c"):
+        p.error("Phase 2 requires v7_closed_c and positive --diag-v7-every")
+    if args.v7_mask != "clean" and not (phase2 and args.diag_replay):
+        p.error("--v7-mask can only be used in a separate Phase 2 replay")
+    if args.v7_save_steps and (not phase2 or any(s < 1 or s > args.steps for s in args.v7_save_steps)):
+        p.error("--v7-save-steps must be within the Phase 2 training schedule")
+    if phase2 and not args.v7_save_steps:
+        args.v7_save_steps = [s for s in (180, 260, 340, 360, 380) if s <= args.steps]
     if args.diag_v7_every:
         if args.arch not in ("v7_closed_c", "v7_closed_c_g0") or args.compile or args.grad_checkpoint:
             p.error("V7 diagnostics require eager closed C/C0 without checkpoint recomputation")
         if args.diag_replay:
             args.resume = str(args.diag_replay / "pre_step.pt")
-        if Path(args.out_dir).exists() and any(Path(args.out_dir).iterdir()):
+        if phase2 and args.resume and not args.diag_replay and Path(args.out_dir).exists() and any(Path(args.out_dir).iterdir()):
+            root = Path(args.out_dir)
+            if (root / "base_latest.pt").resolve() != Path(args.resume).resolve():
+                p.error("Phase 2 may append only to the directory of its own progress checkpoint")
+            summary = json.loads((root / "phase2_summary.json").read_text(encoding="utf-8"))
+            progress = json.loads((root / "phase2_progress.json").read_text(encoding="utf-8"))
+            if summary["reason"] != "stop_at_step" or summary["step"] != progress["step"]:
+                p.error("Cannot mix fresh or incomplete evidence with an existing diagnostic session")
+            with (root / "updates.jsonl").open(encoding="utf-8") as stream:
+                if [json.loads(row)["step"] for row in stream] != list(range(1, progress["step"] + 1)):
+                    p.error("The update trace and the continuation checkpoint disagree")
+        elif Path(args.out_dir).exists() and any(Path(args.out_dir).iterdir()):
             p.error("V7 diagnostics require an empty output directory")
     ctx = init_distributed(args.device)
     try:
@@ -230,20 +285,26 @@ def _train(args, ctx):
     ).to(ctx.device)
 
     start_step, prior_seconds, history = 0, 0.0, []
+    phase2 = args.v7_lr_scope != "none"
+    resume_rng = None
     if args.resume:
         ckpt = torch.load(args.resume, map_location="cpu", weights_only=False)
-        if args.diag_replay:
+        if args.diag_replay or phase2:
             keys = ("arch", "preset", "seq_len", "batch_size", "grad_accum", "steps", "seed", "lr", "bf16",
                     "weight_decay", "wilson_weight", "ponder_weight", "think_steps")
-            if (ckpt["world_size"] != ctx.world_size or ckpt["config"] != model.cfg.to_dict()
+            if (ckpt.get("world_size") != ctx.world_size or ckpt["config"] != model.cfg.to_dict()
+                    or ckpt["args"].get("v7_lr_scope", "none") != args.v7_lr_scope
+                    or (phase2 and ckpt["args"]["v7_lr_scale"] != args.v7_lr_scale)
                     or any(getattr(args, k) != ckpt["args"][k] for k in keys)):
                 raise ValueError("Replay requires matching training arguments and world size")
-        if args.run_id and (ckpt.get("run_id") != args.run_id or ckpt.get("world_size") != ctx.world_size
+            if phase2 and not args.diag_replay:
+                resume_rng = ckpt["rank_rng"][ctx.rank]
+        if args.run_id and not args.diag_replay and (ckpt.get("run_id") != args.run_id or ckpt.get("world_size") != ctx.world_size
                             or ckpt.get("target_steps") != args.steps or "optimizer" not in ckpt):
             raise ValueError("Incompatible V7 training checkpoint")
         model.load_state_dict(ckpt["model"])
         start_step = int(ckpt.get("step", 0))
-        if args.run_id and not 0 < start_step < args.steps:
+        if args.run_id and not args.diag_replay and not 0 < start_step < args.steps:
             raise ValueError("Expected an intermediate checkpoint")
 
     n_params = model.num_parameters()
@@ -258,7 +319,8 @@ def _train(args, ctx):
     if args.compile and hasattr(torch, "compile"):
         model = torch.compile(model)
 
-    opt = build_optimizer(model, lr=args.lr, weight_decay=args.weight_decay, device=ctx.device)
+    opt = build_optimizer(model, lr=args.lr, weight_decay=args.weight_decay, device=ctx.device,
+                          v7_lr_scope=args.v7_lr_scope, v7_lr_scale=args.v7_lr_scale)
     warmup = max(5, args.steps // 20)
 
     def lr_lambda(st: int) -> float:
@@ -303,6 +365,8 @@ def _train(args, ctx):
         if end_step <= start_step or end_step > args.steps:
             raise ValueError("No diagnostic steps left to run")
         diag = V7Diagnostics(args, ctx, model, opt, sched, start_step, end_step, eff_tokens_per_step)
+        if resume_rng is not None:
+            diag.resume(resume_rng, prior_seconds)
     t0 = time.perf_counter()
     model.train()
 
@@ -342,6 +406,8 @@ def _train(args, ctx):
         sched.step()
         if diag:
             diag.finish(ce_accum)
+            if phase2 and not args.diag_replay and step == end_step:
+                diag.save_progress(meta)
 
         if step in (1, args.steps) or step % max(1, min(100, args.eval_every)) == 0:
             g_ce = all_reduce_mean(ce_accum, ctx)
