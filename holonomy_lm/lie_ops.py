@@ -226,3 +226,130 @@ def dyadic_gauge_scan(U_steps: torch.Tensor) -> torch.Tensor:
         cur = torch.cat([cur[:, :offset], composed], dim=1)
         offset <<= 1
     return cur
+
+
+# ---------------------------------------------------------------------------
+# 3. V7-Continuous Exact so(4) Generator & Geometric Compatibility Primitives
+# ---------------------------------------------------------------------------
+
+def so4_gen_to_matrix(vL: torch.Tensor, vR: torch.Tensor) -> torch.Tensor:
+    """Map dual su(2) generators (vL, vR) of shape (..., 3) to exact 4x4 skew-symmetric A in so(4).
+
+    Satisfies the exact Lie exponential identity:
+        torch.matrix_exp(s * so4_gen_to_matrix(vL, vR)) == spin4_to_matrix(qexp(s * vL), qexp(s * vR))
+    for every scalar s in R.
+    """
+    a, b, c = vL.unbind(-1)
+    p, q, r = vR.unbind(-1)
+    z = torch.zeros_like(a)
+    d1, d2, d3 = a - p, b - q, c - r
+    s1, s2, s3 = a + p, b + q, c + r
+    return torch.stack(
+        [
+            torch.stack([z,  -d1, -d2, -d3], dim=-1),
+            torch.stack([d1,   z, -s3,  s2], dim=-1),
+            torch.stack([d2,  s3,   z, -s1], dim=-1),
+            torch.stack([d3, -s2,  s1,   z], dim=-1),
+        ],
+        dim=-2,
+    )
+
+
+def so4_gen_act(vL: torch.Tensor, vR: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
+    """Matrix-free action A(vL, vR) @ x = (0, vL) * x - x * (0, vR) in R^4."""
+    z = torch.zeros_like(vL[..., :1])
+    qL_pure = torch.cat([z, vL], dim=-1)
+    qR_pure = torch.cat([z, vR], dim=-1)
+    return qmul(qL_pure, x) - qmul(x, qR_pure)
+
+
+def so4_project_compatible(vL: torch.Tensor, vR: torch.Tensor, u_hat: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Exact projection A_perp = P A P onto the stabilizer so(3)_{u_hat} (A_perp^T u_hat == 0).
+
+    Useful for theoretical verification of the unified distance identity:
+        ||A - P A P||_F^2 == 2 ||A^T u_hat||_2^2.
+    """
+    A = so4_gen_to_matrix(vL, vR)
+    eye = torch.eye(4, device=A.device, dtype=A.dtype)
+    P = eye - u_hat.unsqueeze(-1) * u_hat.unsqueeze(-2)
+    A_perp = P @ A @ P
+    # Recover exact (vL_perp, vR_perp) from skew-symmetric entries:
+    # A[1,0]=vL1-vR1, A[2,0]=vL2-vR2, A[3,0]=vL3-vR3
+    # A[3,2]=vL1+vR1, A[1,3]=vL2+vR2, A[2,1]=vL3+vR3
+    d1, d2, d3 = A_perp[..., 1, 0], A_perp[..., 2, 0], A_perp[..., 3, 0]
+    s1, s2, s3 = A_perp[..., 3, 2], A_perp[..., 1, 3], A_perp[..., 2, 1]
+    vL_p = 0.5 * torch.stack([s1 + d1, s2 + d2, s3 + d3], dim=-1)
+    vR_p = 0.5 * torch.stack([s1 - d1, s2 - d2, s3 - d3], dim=-1)
+    return vL_p, vR_p
+
+
+@torch.no_grad()
+def so4_geometric_compatibility_stats(
+    vL: torch.Tensor,
+    vR: torch.Tensor,
+    u_hat: torch.Tensor,
+    p_hat: torch.Tensor,
+    CL_prev: torch.Tensor,
+    CR_prev: torch.Tensor,
+    gamma_fb: torch.Tensor,
+) -> dict[str, float]:
+    """Compute exact V7-Continuous geometric compatibility, diffeomorphism & Jacobian diagnostics.
+
+    Measures:
+      - compat_ratio      : E[ ||A^T u_hat||_2 / ||A||_2 ] (0 = perfect QND-like compatibility A^T u = 0)
+      - compat_ratio_rand : matched baseline using random unit probes on the SAME learned generators A
+      - compat_alignment  : compat_ratio_rand - compat_ratio (>0 => emergent geometric alignment!)
+      - diffeo_exact_frac : frac( |gamma| * ||A^T u_hat||_2 < 1 )  (true necessary & sufficient condition)
+      - diffeo_cons_frac  : frac( |gamma| * ||A||_2 < 1 )          (conservative sufficient condition)
+      - goldilocks_frac   : frac( |gamma| * ||A||_2 >= 1  AND  |gamma| * ||A^T u_hat||_2 < 1 )
+      - jacobian_mean/std : tangent volume multiplier J = 1 + gamma * u_hat^T A C_{t-1} p_hat
+    """
+    vLf, vRf = vL.float(), vR.float()
+    uf, pf = u_hat.float(), p_hat.float()
+    gfb = gamma_fb.float()
+
+    # Exact spectral 2-norm of A in so(4) is ||vL||_2 + ||vR||_2
+    A_op = (vLf.norm(dim=-1) + vRf.norm(dim=-1)).clamp_min(1e-8)
+    # A^T u = -A u => ||A^T u||_2 = ||A u||_2
+    Au = so4_gen_act(vLf, vRf, uf)
+    ATu_norm = Au.norm(dim=-1)
+
+    # Matched isotropic random-probe baseline on the exact same generators A
+    u_rand = F.normalize(torch.randn_like(uf), dim=-1, eps=1e-8)
+    ATu_rand_norm = so4_gen_act(vLf, vRf, u_rand).norm(dim=-1)
+
+    active = A_op > 1e-5
+    if active.any():
+        c_ratio = float((ATu_norm[active] / A_op[active]).mean().item())
+        c_rand = float((ATu_rand_norm[active] / A_op[active]).mean().item())
+    else:
+        c_ratio = 0.0
+        c_rand = 0.0
+
+    # Exact tangent volume multiplier J = 1 + gamma * u^T A (C_{t-1} p) = 1 - gamma * (A u)^T (C_{t-1} p)
+    w = spin4_act(CL_prev.float(), CR_prev.float(), pf)
+    uACp = -(Au * w).sum(dim=-1)
+    J = 1.0 + gfb * uACp
+
+    exact_lhs = gfb.abs() * ATu_norm
+    cons_lhs = gfb.abs() * A_op
+    exact_ok = exact_lhs < 1.0
+    cons_ok = cons_lhs < 1.0
+    goldilocks = (~cons_ok) & exact_ok
+
+    return {
+        "compat_ratio": round(c_ratio, 5),
+        "compat_ratio_rand": round(c_rand, 5),
+        "compat_alignment": round(c_rand - c_ratio, 5),
+        "diffeo_exact_lhs_mean": round(float(exact_lhs.mean().item()), 5),
+        "diffeo_cons_lhs_mean": round(float(cons_lhs.mean().item()), 5),
+        "diffeo_exact_frac": round(float(exact_ok.float().mean().item()), 5),
+        "diffeo_cons_frac": round(float(cons_ok.float().mean().item()), 5),
+        "goldilocks_frac": round(float(goldilocks.float().mean().item()), 5),
+        "jacobian_mean": round(float(J.mean().item()), 5),
+        "jacobian_std": round(float(J.std(unbiased=False).item()), 5),
+        "jacobian_min": round(float(J.min().item()), 5),
+        "gamma_abs_mean": round(float(gfb.abs().mean().item()), 5),
+        "gamma_abs_max": round(float(gfb.abs().max().item()), 5),
+        "z_std": round(float((uf * w).sum(dim=-1).std(unbiased=False).item()), 5),
+    }

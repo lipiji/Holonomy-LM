@@ -26,9 +26,11 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.checkpoint import checkpoint
 
-from .lie_ops import qconj, qexp, quaternion_chunk_product, spin4_act
+from .lie_ops import qconj, qexp, quaternion_chunk_product, so4_geometric_compatibility_stats, spin4_act
 from .triton_gauge_kernel import (
     _quat_apply_rows_torch,
+    closed_loop_spin4_intervene,
+    flash_closed_loop_spin4_scan,
     flash_dual_key_scan,
     flash_holonomy_quat_scan,
     flash_holonomy_scan,
@@ -36,6 +38,7 @@ from .triton_gauge_kernel import (
 )
 
 MixerMode = Literal["holonomy_o4", "holonomy_so4", "abelian_so2", "dual_key_deltanet", "deltanet", "mamba_ssm"]
+ClosedLoopMode = Literal["none", "frame_free_b", "closed_loop_c"]
 
 
 # ---------------------------------------------------------------------------
@@ -98,6 +101,8 @@ class NonAbelianGaugeMixer(nn.Module):
         macro_rank_override: int = 0,
         wide_rot_spectrum: bool = False,
         gauge_rank: int = 0,
+        closed_loop_mode: ClosedLoopMode = "none",
+        closed_loop_gamma_init: float = 0.05,
     ) -> None:
         super().__init__()
         assert d_k % 4 == 0 and d_k >= 4, f"d_k must be a positive multiple of 4, got {d_k}"
@@ -128,6 +133,12 @@ class NonAbelianGaugeMixer(nn.Module):
 
         self.use_wilson_curvature = use_wilson_curvature and self.m_hol > 0 and mode in ("holonomy_o4", "holonomy_so4")
         self.use_state_feedback = use_state_feedback
+        self.closed_loop_mode: ClosedLoopMode = (
+            closed_loop_mode
+            if (self.m_hol > 0 and mode in ("holonomy_o4", "holonomy_so4"))
+            else "none"
+        )
+        self.closed_loop_gamma_init = float(closed_loop_gamma_init)
 
         self.short_conv = nn.Conv1d(
             d_model, d_model, kernel_size=conv_kernel, groups=d_model, padding=conv_kernel - 1
@@ -175,6 +186,20 @@ class NonAbelianGaugeMixer(nn.Module):
             self.gauge_proj = None
             self.rot_gate_proj = None
 
+        # V7-Continuous Closed-Loop Feedback Projections (only on targeted pre-SWA gauge layers!)
+        # Identical parameter layout for Arch B (frame_free_b) and Arch C (closed_loop_c):
+        #   z_t = u_hat_t^T C_{t-1} p_hat_t (Arch C)  vs  z_t = u_hat_t^T p_hat_t (Arch B)
+        if self.closed_loop_mode in ("frame_free_b", "closed_loop_c"):
+            n_cl = self.m_hol * self.n_blocks
+            self.cl_u_proj = nn.Linear(d_model, n_cl * 4, bias=False)
+            self.cl_p_proj = nn.Linear(d_model, n_cl * 4, bias=False)
+            self.cl_gamma_proj = nn.Linear(d_model, n_cl, bias=True)
+            self._init_closed_loop_weights()
+        else:
+            self.cl_u_proj = None
+            self.cl_p_proj = None
+            self.cl_gamma_proj = None
+
         # Active Factorized Low-Rank Cross-Scale Macro-Holonomy (+ optional causal gate injection in V3-V5)
         if self.use_wilson_curvature:
             self.macro_rank = (
@@ -214,6 +239,14 @@ class NonAbelianGaugeMixer(nn.Module):
         if self.fiber_router is not None:
             nn.init.zeros_(self.fiber_router.weight)
             nn.init.zeros_(self.fiber_router.bias)  # 2*sigmoid(0) = 1.0 exact identity at step 0!
+
+    def _init_closed_loop_weights(self) -> None:
+        if self.cl_u_proj is not None and self.cl_p_proj is not None and self.cl_gamma_proj is not None:
+            std = 1.0 / math.sqrt(max(self.d_model, 1))
+            nn.init.normal_(self.cl_u_proj.weight, std=std)
+            nn.init.normal_(self.cl_p_proj.weight, std=std)
+            nn.init.zeros_(self.cl_gamma_proj.weight)
+            nn.init.constant_(self.cl_gamma_proj.bias, self.closed_loop_gamma_init)
 
     def _init_alpha_bias(self) -> None:
         """Strictly fair multi-scale decay spectrum (bias 1.5 -> 7.5, half-life ~3.5 -> ~1254 toks) across ALL mixers!"""
@@ -354,16 +387,20 @@ class NonAbelianGaugeMixer(nn.Module):
     def forward(
         self,
         x: torch.Tensor,
-        cache: tuple[torch.Tensor, torch.Tensor] | None = None,
+        cache: tuple | None = None,
         return_aux: bool = False,
         valid_mask: torch.Tensor | None = None,
-    ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor], dict]:
+        cl_intervention: dict | None = None,
+    ) -> tuple[torch.Tensor, tuple, dict]:
         Batch, T, D = x.shape
         m, dk, r, dv = self.n_heads, self.d_k, self.n_blocks, self.d_v
         x_t = x.transpose(1, 2)
 
+        CL_init = CR_init = None
         if cache is not None:
-            conv_state, H_init = cache
+            conv_state, H_init = cache[0], cache[1]
+            if len(cache) >= 4:
+                CL_init, CR_init = cache[2], cache[3]
             x_cat = torch.cat([conv_state, x_t], dim=-1)
             new_conv_state = x_cat[:, :, -(self.conv_kernel - 1):]
             h_conv = F.conv1d(x_cat, self.short_conv.weight, self.short_conv.bias, groups=D)
@@ -393,6 +430,9 @@ class NonAbelianGaugeMixer(nn.Module):
         beta = (2.0 * torch.sigmoid(self.beta_proj(h).float())).to(x.dtype) if self.beta_proj is not None else None
 
         qL = qR = qL_5d = qR_5d = None
+        CL_cum = CR_cum = CL_last = CR_last = None
+        cl_prev_frames = None
+        v7_geom_stats = None
         mean_rot_gate = 0.0
         if self.gauge_proj is not None and self.rot_gate_proj is not None:
             eta = torch.sigmoid(self.rot_gate_proj(h).float())  # (B, T, m_hol) sparse operator gate!
@@ -412,14 +452,83 @@ class NonAbelianGaugeMixer(nn.Module):
             else:
                 raw_gen = self.gauge_proj(g_in).float().view(Batch, T, self.m_hol, r, 6)
                 gen = (raw_gen * eta.unsqueeze(-1).unsqueeze(-1)).reshape(Batch, T, self.m_hol * r, 6)
-                qL = qexp(gen[..., :3])  # (B, T, m_hol * r, 4)
-                qR = qexp(gen[..., 3:])
+                if self.closed_loop_mode == "frame_free_b" and self.cl_u_proj is not None:
+                    n_cl = self.m_hol * r
+                    u_hat = F.normalize(self.cl_u_proj(h).float().view(Batch, T, n_cl, 4), dim=-1, eps=1e-6)
+                    p_hat = F.normalize(self.cl_p_proj(h).float().view(Batch, T, n_cl, 4), dim=-1, eps=1e-6)
+                    gamma_fb = self.cl_gamma_proj(h).float()
+                    if cl_intervention is not None and cl_intervention.get("mode") == "zero_gamma":
+                        tmask = cl_intervention.get("token_mask")
+                        gamma_fb = (
+                            torch.where(tmask.unsqueeze(-1), torch.zeros_like(gamma_fb), gamma_fb)
+                            if tmask is not None
+                            else torch.zeros_like(gamma_fb)
+                        )
+                    z_b = (u_hat * p_hat).sum(dim=-1)
+                    s_b = 1.0 + gamma_fb * z_b
+                    gen_mod = gen * s_b.unsqueeze(-1)
+                    qL = qexp(gen_mod[..., :3])
+                    qR = qexp(gen_mod[..., 3:])
+                elif self.closed_loop_mode == "closed_loop_c" and self.cl_u_proj is not None:
+                    n_cl = self.m_hol * r
+                    u_hat = F.normalize(self.cl_u_proj(h).float().view(Batch, T, n_cl, 4), dim=-1, eps=1e-6)
+                    p_hat = F.normalize(self.cl_p_proj(h).float().view(Batch, T, n_cl, 4), dim=-1, eps=1e-6)
+                    gamma_fb = self.cl_gamma_proj(h).float()
+                    if cl_intervention is not None:
+                        qL, qR, CL_cum, CR_cum, CL_prev, CR_prev = closed_loop_spin4_intervene(
+                            gen,
+                            u_hat,
+                            p_hat,
+                            gamma_fb,
+                            CL_init=CL_init,
+                            CR_init=CR_init,
+                            mode=cl_intervention.get("mode", "none"),
+                            donor_CL_prev=cl_intervention.get("donor_CL_prev"),
+                            donor_CR_prev=cl_intervention.get("donor_CR_prev"),
+                            token_mask=cl_intervention.get("token_mask"),
+                        )
+                        if return_aux:
+                            cl_prev_frames = (CL_prev.detach(), CR_prev.detach())
+                            v7_geom_stats = so4_geometric_compatibility_stats(
+                                gen[..., :3], gen[..., 3:], u_hat, p_hat, CL_prev, CR_prev, gamma_fb
+                            )
+                    else:
+                        qL, qR, CL_cum, CR_cum = flash_closed_loop_spin4_scan(
+                            gen, u_hat, p_hat, gamma_fb, CL_init=CL_init, CR_init=CR_init
+                        )
+                        if return_aux:
+                            # Exact C_{t-1} trace reconstructed cleanly by 1-step right shift!
+                            if CL_init is not None and CR_init is not None:
+                                cL0 = F.normalize(CL_init.float(), dim=-1, eps=1e-8).unsqueeze(1)
+                                cR0 = F.normalize(CR_init.float(), dim=-1, eps=1e-8).unsqueeze(1)
+                            else:
+                                cL0 = CL_cum.new_zeros(Batch, 1, n_cl, 4)
+                                cL0[..., 0] = 1.0
+                                cR0 = CR_cum.new_zeros(Batch, 1, n_cl, 4)
+                                cR0[..., 0] = 1.0
+                            CL_prev = torch.cat([cL0, CL_cum[:, :-1]], dim=1) if T > 1 else cL0
+                            CR_prev = torch.cat([cR0, CR_cum[:, :-1]], dim=1) if T > 1 else cR0
+                            cl_prev_frames = (CL_prev.detach(), CR_prev.detach())
+                            v7_geom_stats = so4_geometric_compatibility_stats(
+                                gen[..., :3], gen[..., 3:], u_hat, p_hat, CL_prev, CR_prev, gamma_fb
+                            )
+                    CL_last = CL_cum[:, -1].detach()
+                    CR_last = CR_cum[:, -1].detach()
+                else:
+                    qL = qexp(gen[..., :3])  # (B, T, m_hol * r, 4)
+                    qR = qexp(gen[..., 3:])
             qL_5d = qL.view(Batch, T, self.m_hol, r, 4).to(x.dtype)
             qR_5d = qR.view(Batch, T, self.m_hol, r, 4).to(x.dtype)
 
         aux: dict = {"rot_gate_mean": mean_rot_gate}
         if qL is not None and qR is not None:
             aux["gauge_step"] = (qL, qR)
+        if CL_cum is not None and CR_cum is not None:
+            aux["gauge_frame_cum"] = (CL_cum, CR_cum)
+        if cl_prev_frames is not None:
+            aux["cl_prev_frames"] = cl_prev_frames
+        if v7_geom_stats is not None:
+            aux["v7_geom_stats"] = v7_geom_stats
         if self.use_wilson_curvature and qL is not None and qR is not None and T >= 2:
             w_loss, kappa_chunks, kappa_tok, macro_feat_tok = self._compute_cross_scale_wilson(
                 h, qL, qR, valid_mask=valid_mask
@@ -508,6 +617,8 @@ class NonAbelianGaugeMixer(nn.Module):
             y_hol = y[:, :, self.m_stat :, :] * fw[:, :, 1:2].unsqueeze(-1)
             y = torch.cat([y_stat, y_hol], dim=2)
         out = self.out_proj(y.reshape(Batch, T, m * dv))
+        if CL_last is not None and CR_last is not None:
+            return out, (new_conv_state, H_final, CL_last, CR_last), aux
         return out, (new_conv_state, H_final), aux
 
 
@@ -1567,6 +1678,7 @@ class CausalAttentionMixer(nn.Module):
         x: torch.Tensor,
         cache: tuple | None = None,
         gauge_frame_step: tuple[torch.Tensor, torch.Tensor] | None = None,
+        gauge_frame_cum: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> tuple[torch.Tensor, tuple]:
         B, T, D = x.shape
         q, k, v = self.qkv(x).view(B, T, 3, self.n_heads, self.d_head).unbind(dim=2)
@@ -1575,17 +1687,23 @@ class CausalAttentionMixer(nn.Module):
         v = v.transpose(1, 2)
 
         pos_offset = 0 if cache is None else cache[2]
-        use_gr = bool(self.use_gauge_rope and self.gauge_rot_dim >= 4 and gauge_frame_step is not None)
+        use_gr_cum = bool(self.use_gauge_rope and self.gauge_rot_dim >= 4 and gauge_frame_cum is not None)
+        use_gr_step = bool((not use_gr_cum) and self.use_gauge_rope and self.gauge_rot_dim >= 4 and gauge_frame_step is not None)
+        use_gr = use_gr_cum or use_gr_step
         Q_last_L = Q_last_R = None
 
         if use_gr:
-            qL_step, qR_step = gauge_frame_step  # type: ignore[misc]
-            Q_init_L = cache[3] if (cache is not None and len(cache) >= 5) else None
-            Q_init_R = cache[4] if (cache is not None and len(cache) >= 5) else None
-            # V6.2: Single-launch fused Triton quaternion prefix scan (O(1) autograd HBM, exact S^3 adjoint!)
-            Q_L, Q_R = flash_quaternion_prefix_product_pair(qL_step, qR_step, Q_init_L, Q_init_R)
-            Q_last_L = Q_L[:, -1].detach()
-            Q_last_R = Q_R[:, -1].detach()
+            if use_gr_cum:
+                # V7-Continuous: Reuse already-computed cumulative Spin(4) frame C_t directly (zero duplicate scan!)
+                Q_L, Q_R = gauge_frame_cum  # type: ignore[misc]
+            else:
+                qL_step, qR_step = gauge_frame_step  # type: ignore[misc]
+                Q_init_L = cache[3] if (cache is not None and len(cache) >= 5) else None
+                Q_init_R = cache[4] if (cache is not None and len(cache) >= 5) else None
+                # V6.2: Single-launch fused Triton quaternion prefix scan (O(1) autograd HBM, exact S^3 adjoint!)
+                Q_L, Q_R = flash_quaternion_prefix_product_pair(qL_step, qR_step, Q_init_L, Q_init_R)
+                Q_last_L = Q_L[:, -1].detach()
+                Q_last_R = Q_R[:, -1].detach()
 
             d_rope = self.d_head - self.gauge_rot_dim
             if self.h_flat > 0:
@@ -1634,7 +1752,7 @@ class CausalAttentionMixer(nn.Module):
             k_keep = k_all
             v_keep = v_all
 
-        if use_gr:
+        if use_gr_step:
             new_cache: tuple = (k_keep, v_keep, pos_offset + T, Q_last_L, Q_last_R)
         else:
             new_cache = (k_keep, v_keep, pos_offset + T)

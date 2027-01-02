@@ -26,7 +26,11 @@
 5. **V6.2 算子与算力突破（`c41468e`）**：
    - 单次 Launch 融合 Triton 四元数前缀积（`flash_quaternion_prefix_product_pair`）实测 **`29.52 ms → 1.40 ms`（21.0× 加速，精度 `2.48e-05`）**，将真实端到端单卡吞吐拉回 **`42.5k tok/s`（DeltaNet 的 97.7%）**；
    - 全栈双纤维 V6.2 在 `s5_lm` 刷新历史最高纪录（`L=12: 98.5% → L=32: 59.6% → L=256: 8.5%`，领先 DeltaNet `+21.9%`、领先 `SO(2)` `+11.4%`），`dyck_scope L=512 = 99.0%`，`mqar_overwrite L=96 = 99.9%`。
-6. **工程与统计铁律**：
+6. **136M Base 严格零重叠 Scaling Law 实证（`fc14481`，588M tokens，`exact_doc_overlap = 0`，9000 steps，4 GPU）**：
+   - **全面碾压同参全注意力 `llama_rope`**：`135.96M` vs `135.97M`（`0.01%` 等参）下，`holonomy_v62` 在训练长度内即领先 `-1.05 PPL`（`ID L=1024: 30.521` vs `31.574`，训练内 Val `22.46` vs `23.34`），`Wiki L=1024` 领先 `-1.31 PPL`（`45.99` vs `47.30`），8× 外推 `L=8192` 更是 **`31.664` vs `325.156`**（差距 >10×），`Wiki L=4096` `54.51` vs `278.31`。
+   - **对比更宽 FFN 的 `deltanet_hybrid`（`136.34M`, `d_ff=2560` vs `2496`）**：`holonomy_v62` 稳定赢下 **9 / 11** 项验证指标（训练内 Val 4/4 全胜 `-0.16 ~ -0.27 PPL`，`eval_suite` 5/7 胜含 `OOD L=8192: 31.664 vs 31.787` 与 `Wiki L=1024: 45.99 vs 46.11`），但在通用 PPL 上优势很窄（约 `0.4%–0.9%`），`Wiki L=4096` 基本打平（`54.51` vs `54.32`）；且在共享卡 `micro_bs=4, accum=4` 下因 kernel launch 密度上升，吞吐从 DeltaNet 的 `97.7%` 降至 `82.5%`（`34.0k` vs `41.2k tok/s`）。
+   - **评测与战略洞察**：(a) 查明 `eval_suite.py` 默认 `--eval-batches 8` 仅抽测验证集开头 `16K–131K` tokens，已在新脚本中拉高至 `64 / 128` batches 消除小样本起伏；(b) **开环旋转 $R_t(x_t)$ 在通用 LM PPL 上对 DeltaNet 已逼近边际收益上限，必须转向 P2：`V7-Continuous` 闭环状态条件演化**。
+7. **工程与统计铁律**：
    - 必须保证文档级 `blake2b` 哈希零重叠切分（`exact_doc_overlap = 0`）+ `.tmp` 原子落盘 + `[ ! -s ]` 非空校验；
    - 所有对比架构衰减偏置 `alpha_bias` 必须完全拉齐，跨轮实验必须程序化读取历史 `world_size` 对齐总 token 预算；
    - 训练态 EMA 必须先读取快照再更新（0 后缀→前缀泄漏）；Meta-TTT 训练与在线必须 bit-exact 同算子。
@@ -142,8 +146,8 @@ $$z_t = \hat{u}_t^\top C_{t-1} \hat{p}_t \in [-1, 1], \qquad R_t = \exp\!\big[(1
 | 优先级 | 里程碑 | 核心验证目标 | 状态 |
 | :---: | :--- | :--- | :---: |
 | **P0（已完成）** | **V6.2 验证（`run_v62_verify.sh`，`c41468e`）** | Triton 前缀积 21× 加速（97.7% DeltaNet 速度）、WikiText OOD 逆转拿 #1（`-1.4~-2.65 PPL`）、`s5_lm` 刷新纪录 `59.6%`（`+21.9%`）、排雷 `Core K=3` | ✅ 已通过并归档 |
-| **P1（当前）** | **V6.2 多卡 Scaling Law（136M → 343M）** | 在严格文档零重叠大语料（600M / 1.5B tokens）上拿到 `holonomy_v62` vs `deltanet_hybrid` vs `llama_rope` 的清晰 Scaling 斜率与 L=8192 外推 + WikiText OOD | 🚀 立即开跑 |
-| **P2** | **Phase B：V7-Continuous 闭环和乐（A/B/C 黄金对照）** | 直接复用 V6.2 已有无衰减标架 $C_t$ 做连续扩展 $R_t=\exp[(1+\gamma_t \hat{u}_t^\top C_{t-1}\hat{p}_t)A_t]$，同步跑 A(开环)/B(等参无标架)/C(真闭环) + 因果干预（5M 四任务 + 57M 真实 LM） | 共识已锁定 |
+| **P1（已完成）** | **V6.2 136M Base Scaling Law（`fc14481`）** | 在 600M 严格零重叠大语料上实证：碾压 `llama_rope`（ID `-1.05 PPL`、8K OOD `31.66` vs `325.16`），以更窄 FFN 稳定 9/11 胜 `deltanet_hybrid`（~0.5–0.9%），明确开环上限 | ✅ 已完成并归档 |
+| **P2（当前）** | **Phase B：V7-Continuous 闭环和乐（A/B/C 黄金对照）** | 实现单次 Launch 融合 Triton 闭环核 + `v7_open_a`/`v7_framefree_b`/`v7_closed_c`/`v7_closed_c_g0` + `cond_a5`/`dyn_alias_quad` + 4 组 $SO(4)$ 反条件因果干预 + $\|A^\top\hat{u}\|_2$ 涌现监测（`scripts/run_v7_abc.sh`） | 🚀 代码就绪，立即开跑 |
 | **P3** | **发明 #1/#2/#3 首选单因子突破** | 优先选工程杠杆最高的 **#2 规范轨道权重共享（极省显存+提速推理）** 或 **#3 曲率重整化事件时钟（长上下文省 4–8× 算力）** 或 **#1 辛几何可逆双纤维（省训练显存）** 做独立原型验证 | 灵感池就绪 |
 | **P4** | **Phase C：`Holonomy-JEPA` 世界模型跃迁** | 从纯离散词元 CE 扩展至隐流形未来状态预测 + 隐空间多分支 Rollout 规划，向代码执行流/物理轨迹/3D $\mathrm{SE}(3)$ 世界模型跨越 | 远景核心 |
 

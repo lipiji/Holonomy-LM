@@ -361,7 +361,340 @@ class VarExecBlindShortTask(VarExecBlindTask):
         return 8, [8, 16, 24, 48]
 
 
+class CondA5Task:
+    """V7-Continuous Flagship Mechanism Task: Bluebird 5-Position Conditional A_5 World!
+
+    5 objects (0..4) occupy 5 positions (0..4) as an S_5 permutation.
+    Unconditional S_5 actions (SWAP, 3-cycle ROT3) interleave with balanced 50/50 state-conditioned
+    A_5 3-cycles that preserve the checked position (exact A^T u_check == 0 solution exists in 4D simplex!):
+      - OP_COND_ROT3   (mode=0): if obj == state[check_pos], 3-cycle first 3 other positions; else no-op
+      - OP_COND_IFELSE (mode=1): if obj == state[check_pos], 3-cycle clockwise; else 3-cycle counter-clockwise
+    Gold-free terminal queries for ALL 5 positions + built-in 4-way SO(4) counterfactual swap benchmark!
+    """
+
+    name = "cond_a5"
+    vocab_size = 24
+    OBJ_BASE = 0       # 0..4
+    POS_BASE = 5       # 5..9
+    OP_SWAP = 10
+    OP_ROT3 = 11
+    OP_COND_ROT3 = 12
+    OP_COND_IFELSE = 13
+    OP_QRY = 14
+    BOS = 15
+    PAD_ARG = 16
+
+    def default_lengths(self):
+        return 8, [8, 16, 32, 64]
+
+    @staticmethod
+    def _other_three(check_pos: int) -> tuple[int, int, int]:
+        others = [p for p in range(5) if p != check_pos]
+        return others[0], others[1], others[2]
+
+    @classmethod
+    def _apply_op(cls, state: list[int], op: tuple[int, int, int, int]) -> bool | None:
+        code, a, b, c = op
+        if code == cls.OP_SWAP:
+            state[a], state[b] = state[b], state[a]
+            return None
+        if code == cls.OP_ROT3:
+            state[a], state[b], state[c] = state[b], state[c], state[a]
+            return None
+        if code == cls.OP_COND_ROT3:
+            # a = target_obj, b = check_pos
+            cond = (state[b] == a)
+            if cond:
+                p1, p2, p3 = cls._other_three(b)
+                state[p1], state[p2], state[p3] = state[p2], state[p3], state[p1]
+            return cond
+        if code == cls.OP_COND_IFELSE:
+            cond = (state[b] == a)
+            p1, p2, p3 = cls._other_three(b)
+            if cond:
+                state[p1], state[p2], state[p3] = state[p2], state[p3], state[p1]
+            else:
+                state[p1], state[p2], state[p3] = state[p3], state[p1], state[p2]
+            return cond
+        return None
+
+    @classmethod
+    def _op_to_tokens(cls, op: tuple[int, int, int, int]) -> list[int]:
+        code, a, b, c = op
+        if code == cls.OP_SWAP:
+            return [code, cls.POS_BASE + a, cls.POS_BASE + b, cls.PAD_ARG]
+        if code == cls.OP_ROT3:
+            return [code, cls.POS_BASE + a, cls.POS_BASE + b, cls.POS_BASE + c]
+        return [code, cls.OBJ_BASE + a, cls.POS_BASE + b, cls.PAD_ARG]
+
+    def _encode_episode(
+        self,
+        init_state: list[int],
+        ops: list[tuple[int, int, int, int]],
+        qry_order: list[int],
+        override_final_branch: bool | None = None,
+    ):
+        state = list(init_state)
+        toks = [self.BOS] + [self.OBJ_BASE + o for o in state]
+        for idx, op in enumerate(ops):
+            if override_final_branch is not None and idx == len(ops) - 1 and op[0] in (self.OP_COND_ROT3, self.OP_COND_IFELSE):
+                code, _, check_pos, _ = op
+                p1, p2, p3 = self._other_three(check_pos)
+                if override_final_branch:
+                    state[p1], state[p2], state[p3] = state[p2], state[p3], state[p1]
+                elif code == self.OP_COND_IFELSE:
+                    state[p1], state[p2], state[p3] = state[p3], state[p1], state[p2]
+            else:
+                self._apply_op(state, op)
+            toks.extend(self._op_to_tokens(op))
+        tgts = [-100] * len(toks)
+        for p in qry_order:
+            toks.extend([self.OP_QRY, self.POS_BASE + p])
+            tgts.extend([-100, self.OBJ_BASE + state[p]])
+        return toks, tgts, state
+
+    def _sample_episode_spec(self, n_ops: int, rng: random.Random, force_final_cond: bool | None = None):
+        init_state = list(range(5))
+        rng.shuffle(init_state)
+        state = list(init_state)
+        ops: list[tuple[int, int, int, int]] = []
+        for step in range(n_ops):
+            is_last = (step == n_ops - 1)
+            r = rng.random()
+            if is_last or r < 0.45:
+                check_pos = rng.randrange(5)
+                want_true = (rng.random() < 0.5) if (not is_last or force_final_cond is None) else bool(force_final_cond)
+                if want_true:
+                    target_obj = state[check_pos]
+                else:
+                    others = [o for o in range(5) if o != state[check_pos]]
+                    target_obj = rng.choice(others)
+                code = self.OP_COND_IFELSE if rng.random() < 0.5 else self.OP_COND_ROT3
+                op = (code, target_obj, check_pos, 0)
+            elif r < 0.72:
+                p1, p2 = rng.sample(range(5), 2)
+                op = (self.OP_SWAP, p1, p2, 0)
+            else:
+                p1, p2, p3 = rng.sample(range(5), 3)
+                op = (self.OP_ROT3, p1, p2, p3)
+            self._apply_op(state, op)
+            ops.append(op)
+        return init_state, ops
+
+    def sample_batch(self, batch_size: int, n_ops: int, rng: random.Random, device: torch.device):
+        seq_len = 6 + 4 * n_ops + 10  # BOS+5 + n_ops*4 + 5*QRY(2)
+        inp = torch.empty((batch_size, seq_len), dtype=torch.long)
+        tgt = torch.empty((batch_size, seq_len), dtype=torch.long)
+        for b in range(batch_size):
+            init_state, ops = self._sample_episode_spec(n_ops, rng)
+            q_ord = list(range(5))
+            rng.shuffle(q_ord)
+            toks, tgts, _ = self._encode_episode(init_state, ops, q_ord)
+            inp[b] = torch.tensor(toks, dtype=torch.long)
+            tgt[b] = torch.tensor(tgts, dtype=torch.long)
+        return inp.to(device), tgt.to(device)
+
+    def sample_causal_swap_benchmark(self, n_samples: int, n_ops: int, rng: random.Random, device: torch.device):
+        """Construct aligned (A, A_same, B_opp) triplets sharing the EXACT final conditional instruction!
+
+        At the 4 token positions of the final conditional op (`cond_mask`), swapping ONLY the feedback
+        read-port frame C_{t-1}^{read} from B_opp into A tests whether A executes B_opp's opposite branch
+        on A's OWN pre-branch state (`tgt_counterfactual`)!
+        """
+        inps_a, tgts_a, tgts_cf = [], [], []
+        inps_same, inps_opp = [], []
+        q_ord = [0, 1, 2, 3, 4]
+        for i in range(n_samples):
+            cond_a = (i % 2 == 0)
+            check_pos = rng.randrange(5)
+            target_obj = rng.randrange(5)
+            code = self.OP_COND_IFELSE if (i % 4 < 2) else self.OP_COND_ROT3
+            final_op = (code, target_obj, check_pos, 0)
+
+            def _make_prefix_for(want_match: bool):
+                while True:
+                    init_s = list(range(5))
+                    rng.shuffle(init_s)
+                    st = list(init_s)
+                    prefix_ops = []
+                    for _ in range(max(1, n_ops - 1)):
+                        rr = rng.random()
+                        if rr < 0.45:
+                            p1, p2 = rng.sample(range(5), 2)
+                            op = (self.OP_SWAP, p1, p2, 0)
+                        elif rr < 0.80:
+                            p1, p2, p3 = rng.sample(range(5), 3)
+                            op = (self.OP_ROT3, p1, p2, p3)
+                        else:
+                            cp = rng.randrange(5)
+                            to = st[cp] if rng.random() < 0.5 else rng.choice([o for o in range(5) if o != st[cp]])
+                            op = (self.OP_COND_ROT3, to, cp, 0)
+                        self._apply_op(st, op)
+                        prefix_ops.append(op)
+                    # Adjust init permutation if needed so exact final condition holds without bias!
+                    if (st[check_pos] == target_obj) == want_match:
+                        return init_s, prefix_ops + [final_op]
+
+            init_a, ops_a = _make_prefix_for(cond_a)
+            init_s, ops_s = _make_prefix_for(cond_a)
+            init_b, ops_b = _make_prefix_for(not cond_a)
+
+            ta, ya, _ = self._encode_episode(init_a, ops_a, q_ord)
+            _, ycf, _ = self._encode_episode(init_a, ops_a, q_ord, override_final_branch=(not cond_a))
+            ts, _, _ = self._encode_episode(init_s, ops_s, q_ord)
+            tb, _, _ = self._encode_episode(init_b, ops_b, q_ord)
+
+            inps_a.append(ta)
+            tgts_a.append(ya)
+            tgts_cf.append(ycf)
+            inps_same.append(ts)
+            inps_opp.append(tb)
+
+        seq_len = len(inps_a[0])
+        cond_start = 6 + 4 * (n_ops - 1)
+        cond_mask = torch.zeros((n_samples, seq_len), dtype=torch.bool, device=device)
+        cond_mask[:, cond_start : cond_start + 4] = True
+        return (
+            torch.tensor(inps_a, dtype=torch.long, device=device),
+            torch.tensor(tgts_a, dtype=torch.long, device=device),
+            torch.tensor(tgts_cf, dtype=torch.long, device=device),
+            torch.tensor(inps_same, dtype=torch.long, device=device),
+            torch.tensor(inps_opp, dtype=torch.long, device=device),
+            cond_mask,
+        )
+
+
+class DynAliasQuadTask:
+    """V7-Continuous Mechanism Task #2: Dynamic Alias Binding + 4-Way Counterfactual Quadruplet Probe!
+
+    4 aliases (A0..A3) dynamically bind to 4 underlying registers (R0..R3) holding values in 0..7.
+    Operations mix alias rebinding (BIND_SWAP), physical register swap (REG_SWAP), indirect addition
+    (ALIAS_ADD), and state-threshold conditional step (COND_STEP: val[bind[flag]] >= 4 ? +1 : -1 mod 8).
+    Evaluates strict All-4 EM AND 4-Way Counterfactual Quadruplet EM (all 4 perturbations exact!).
+    """
+
+    name = "dyn_alias_quad"
+    vocab_size = 24
+    VAL_BASE = 0     # 0..7
+    ALIAS_BASE = 8   # 8..11
+    REG_BASE = 12    # 12..15
+    OP_BIND_SWAP = 16
+    OP_REG_SWAP = 17
+    OP_ALIAS_ADD = 18
+    OP_COND_STEP = 19
+    OP_QRY = 20
+    BOS = 21
+
+    def default_lengths(self):
+        return 8, [8, 16, 24, 48]
+
+    @classmethod
+    def _apply_op(cls, bind: list[int], regs: list[int], op: tuple[int, int, int]) -> None:
+        code, a, b = op
+        if code == cls.OP_BIND_SWAP:
+            bind[a], bind[b] = bind[b], bind[a]
+        elif code == cls.OP_REG_SWAP:
+            regs[a], regs[b] = regs[b], regs[a]
+        elif code == cls.OP_ALIAS_ADD:
+            regs[bind[a]] = (regs[bind[a]] + regs[bind[b]]) % 8
+        elif code == cls.OP_COND_STEP:
+            delta = 1 if regs[bind[a]] >= 4 else -1
+            regs[bind[b]] = (regs[bind[b]] + delta) % 8
+
+    @classmethod
+    def _op_to_tokens(cls, op: tuple[int, int, int]) -> list[int]:
+        code, a, b = op
+        if code == cls.OP_REG_SWAP:
+            return [code, cls.REG_BASE + a, cls.REG_BASE + b]
+        return [code, cls.ALIAS_BASE + a, cls.ALIAS_BASE + b]
+
+    def _encode_episode(
+        self,
+        init_regs: list[int],
+        ops: list[tuple[int, int, int]],
+        qry_order: list[int],
+        init_bind: list[int] | None = None,
+    ):
+        bind = [0, 1, 2, 3] if init_bind is None else list(init_bind)
+        regs = list(init_regs)
+        toks = [self.BOS] + [self.VAL_BASE + v for v in regs]
+        for op in ops:
+            self._apply_op(bind, regs, op)
+            toks.extend(self._op_to_tokens(op))
+        tgts = [-100] * len(toks)
+        for a in qry_order:
+            toks.extend([self.OP_QRY, self.ALIAS_BASE + a])
+            tgts.extend([-100, self.VAL_BASE + regs[bind[a]]])
+        return toks, tgts, [regs[bind[a]] for a in range(4)]
+
+    def _sample_ops(self, n_ops: int, rng: random.Random) -> list[tuple[int, int, int]]:
+        ops: list[tuple[int, int, int]] = []
+        for step in range(n_ops):
+            is_last = (step == n_ops - 1)
+            r = rng.random()
+            a, b = rng.sample(range(4), 2)
+            if is_last or r < 0.30:
+                ops.append((self.OP_COND_STEP, a, b))
+            elif r < 0.55:
+                ops.append((self.OP_BIND_SWAP, a, b))
+            elif r < 0.78:
+                ops.append((self.OP_REG_SWAP, a, b))
+            else:
+                ops.append((self.OP_ALIAS_ADD, a, b))
+        return ops
+
+    def sample_batch(self, batch_size: int, n_ops: int, rng: random.Random, device: torch.device):
+        seq_len = 5 + 3 * n_ops + 8  # BOS+4 + n_ops*3 + 4*QRY(2)
+        inp = torch.empty((batch_size, seq_len), dtype=torch.long)
+        tgt = torch.empty((batch_size, seq_len), dtype=torch.long)
+        for b in range(batch_size):
+            init_regs = [rng.randrange(8) for _ in range(4)]
+            ops = self._sample_ops(n_ops, rng)
+            q_ord = list(range(4))
+            rng.shuffle(q_ord)
+            toks, tgts, _ = self._encode_episode(init_regs, ops, q_ord)
+            inp[b] = torch.tensor(toks, dtype=torch.long)
+            tgt[b] = torch.tensor(tgts, dtype=torch.long)
+        return inp.to(device), tgt.to(device)
+
+    def sample_quadruplet_batches(self, n_quads: int, n_ops: int, rng: random.Random, device: torch.device):
+        """Generate 4 minimally perturbed counterfactual variants per episode (alias-swap x threshold-flip)."""
+        qs_inp: list[list[list[int]]] = [[], [], [], []]
+        qs_tgt: list[list[list[int]]] = [[], [], [], []]
+        q_ord = [0, 1, 2, 3]
+        for _ in range(n_quads):
+            init_regs = [rng.randrange(8) for _ in range(4)]
+            ops = self._sample_ops(n_ops, rng)
+            # Ensure first op is a BIND_SWAP and last op is COND_STEP so all 4 variants have clean semantics!
+            a_f, a_t = ops[-1][1], ops[-1][2]
+            other_a = next(x for x in range(4) if x not in (a_f, a_t))
+            ops_base = [(self.OP_BIND_SWAP, a_f, other_a)] + ops[1:]
+            ops_alt = [(self.OP_BIND_SWAP, a_t, other_a)] + ops[1:]
+            regs_flip = list(init_regs)
+            regs_flip[0] = (regs_flip[0] + 4) % 8
+            regs_flip[1] = (regs_flip[1] + 4) % 8
+            variants = [
+                (init_regs, ops_base),
+                (init_regs, ops_alt),
+                (regs_flip, ops_base),
+                (regs_flip, ops_alt),
+            ]
+            for vi, (ir, op_seq) in enumerate(variants):
+                tk, tg, _ = self._encode_episode(ir, op_seq, q_ord)
+                qs_inp[vi].append(tk)
+                qs_tgt[vi].append(tg)
+        return [
+            (
+                torch.tensor(qs_inp[vi], dtype=torch.long, device=device),
+                torch.tensor(qs_tgt[vi], dtype=torch.long, device=device),
+            )
+            for vi in range(4)
+        ]
+
+
 TASKS = {
+    "cond_a5": CondA5Task,
+    "dyn_alias_quad": DynAliasQuadTask,
     "var_exec_blind_short": VarExecBlindShortTask,
     "var_exec_blind": VarExecBlindTask,
     "var_exec": VarExecTask,
@@ -464,28 +797,66 @@ def main() -> None:
 
             model.eval()
             eval_accs = {}
-            exact_all4 = {}
+            tail_q4_accs = {}
+            end_accs = {}
+            exact_all = {}
             order_swap_em = {}
+            quadruplet_em = {}
+            causal_interventions = {}
+            v7_geom_report = {}
+
+            def _exact_em_rate(logits_t: torch.Tensor, tgt_t: torch.Tensor) -> float:
+                preds_t = logits_t.argmax(-1)
+                mask_t = tgt_t != -100
+                hits = 0
+                for bi in range(tgt_t.shape[0]):
+                    mb = mask_t[bi]
+                    hits += int((preds_t[bi][mb] == tgt_t[bi][mb]).all().item())
+                return round(100.0 * hits / max(tgt_t.shape[0], 1), 2)
+
             with torch.no_grad():
                 for L in eval_lengths:
                     erng = random.Random(args.seed + 10000 + L)
                     corr = tot = em_hits = em_tot = 0
-                    for _ in range(args.eval_batches):
+                    tail_corr = tail_tot = end_corr = end_tot = 0
+                    for b_idx in range(args.eval_batches):
                         inp, tgt = task.sample_batch(args.batch_size, L, erng, device)
+                        need_v7_aux = (
+                            b_idx == 0
+                            and L == train_len
+                            and getattr(model.cfg, "closed_loop_mode", "none") == "closed_loop_c"
+                        )
                         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
-                            logits = model(inp)["logits"]
+                            out_e = model(inp, return_aux=need_v7_aux)
+                            logits = out_e["logits"]
+                        if need_v7_aux and "v7_geom_stats" in out_e:
+                            v7_geom_report = out_e["v7_geom_stats"]
                         preds = logits.argmax(-1)
                         m = tgt != -100
                         corr += int((preds[m] == tgt[m]).sum().item())
                         tot += int(m.sum().item())
-                        if tname in ("var_exec_blind", "var_exec_blind_short"):
-                            for b_i in range(inp.shape[0]):
-                                mb = m[b_i]
-                                em_hits += int((preds[b_i][mb] == tgt[b_i][mb]).all().item())
+
+                        # Honest End-State & Last-Quarter Tail Metrics (ZERO prefix-dilution!)
+                        for bi in range(inp.shape[0]):
+                            pos_idx = torch.nonzero(m[bi], as_tuple=False).squeeze(-1)
+                            if pos_idx.numel() > 0:
+                                eq_vec = preds[bi, pos_idx] == tgt[bi, pos_idx]
+                                end_corr += int(eq_vec[-1].item())
+                                end_tot += 1
+                                q4_start = (3 * pos_idx.numel()) // 4
+                                tail_eq = eq_vec[q4_start:]
+                                tail_corr += int(tail_eq.sum().item())
+                                tail_tot += int(tail_eq.numel())
+                                em_hits += int(eq_vec.all().item())
                                 em_tot += 1
+
                     eval_accs[L] = round(100.0 * corr / max(tot, 1), 2)
+                    tail_q4_accs[L] = round(100.0 * tail_corr / max(tail_tot, 1), 2)
+                    end_accs[L] = round(100.0 * end_corr / max(end_tot, 1), 2)
+                    if tname in ("var_exec_blind", "var_exec_blind_short", "cond_a5", "dyn_alias_quad"):
+                        exact_all[L] = round(100.0 * em_hits / max(em_tot, 1), 2)
+
                     if tname in ("var_exec_blind", "var_exec_blind_short"):
-                        exact_all4[L] = round(100.0 * em_hits / max(em_tot, 1), 2)
                         srng = random.Random(args.seed + 30000 + L)
                         ia, ya, ib, yb = task.sample_order_swap_pairs(min(128, args.batch_size * 2), L, srng, device)
                         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
@@ -498,10 +869,85 @@ def main() -> None:
                             ok_b = bool((pb[bi][mb[bi]] == yb[bi][mb[bi]]).all().item())
                             both_ok += int(ok_a and ok_b)
                         order_swap_em[L] = round(100.0 * both_ok / max(ia.shape[0], 1), 2)
+
+                    if tname == "dyn_alias_quad":
+                        qrng = random.Random(args.seed + 40000 + L)
+                        q_batches = task.sample_quadruplet_batches(min(64, args.batch_size), L, qrng, device)
+                        all_ok = None
+                        for qi, qt in q_batches:
+                            with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+                                qp = model(qi)["logits"].argmax(-1)
+                            qm = qt != -100
+                            ok_v = torch.tensor(
+                                [bool((qp[bi][qm[bi]] == qt[bi][qm[bi]]).all().item()) for bi in range(qi.shape[0])],
+                                dtype=torch.bool,
+                            )
+                            all_ok = ok_v if all_ok is None else (all_ok & ok_v)
+                        quadruplet_em[L] = round(100.0 * float(all_ok.float().mean().item()), 2) if all_ok is not None else 0.0
+
+                    if tname == "cond_a5" and L in (train_len, eval_lengths[min(1, len(eval_lengths) - 1)]):
+                        crng = random.Random(args.seed + 50000 + L)
+                        ia, ya, ycf, isame, iopp, cmask = task.sample_causal_swap_benchmark(
+                            min(128, args.batch_size * 2), L, crng, device
+                        )
+                        cl_mode_m = getattr(model.cfg, "closed_loop_mode", "none")
+                        with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+                            out_clean = model(ia, return_aux=(cl_mode_m == "closed_loop_c"))
+                        ci_res: dict[str, float] = {
+                            "clean_em_pct": _exact_em_rate(out_clean["logits"], ya),
+                        }
+                        if cl_mode_m in ("frame_free_b", "closed_loop_c"):
+                            with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+                                out_zg = model(ia, cl_intervention={"mode": "zero_gamma", "token_mask": cmask})
+                            ci_res["zero_gamma_em_pct"] = _exact_em_rate(out_zg["logits"], ya)
+                        if cl_mode_m == "closed_loop_c":
+                            with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+                                out_id = model(ia, cl_intervention={"mode": "identity_frame", "token_mask": cmask})
+                                out_same_d = model(isame, return_aux=True)
+                                out_opp_d = model(iopp, return_aux=True)
+                                out_swap_same = model(
+                                    ia,
+                                    cl_intervention={
+                                        "mode": "swap_frame",
+                                        "donor_frames": out_same_d["cl_prev_frames"],
+                                        "token_mask": cmask,
+                                    },
+                                )
+                                out_swap_opp = model(
+                                    ia,
+                                    cl_intervention={
+                                        "mode": "swap_frame",
+                                        "donor_frames": out_opp_d["cl_prev_frames"],
+                                        "token_mask": cmask,
+                                    },
+                                )
+                            ci_res["identity_frame_em_pct"] = _exact_em_rate(out_id["logits"], ya)
+                            ci_res["same_cond_swap_em_pct"] = _exact_em_rate(out_swap_same["logits"], ya)
+                            ci_res["counter_cond_orig_em_pct"] = _exact_em_rate(out_swap_opp["logits"], ya)
+                            ci_res["counter_cond_flip_em_pct"] = _exact_em_rate(out_swap_opp["logits"], ycf)
+                        causal_interventions[str(L)] = ci_res
+
             print("    [OOD EVAL] " + " | ".join(f"L={L}: {eval_accs[L]:5.1f}%" for L in eval_lengths))
-            if tname in ("var_exec_blind", "var_exec_blind_short"):
-                print("    [ALL-4 EM] " + " | ".join(f"L={L}: {exact_all4[L]:5.1f}%" for L in eval_lengths))
+            print("    [TAIL  Q4] " + " | ".join(f"L={L}: {tail_q4_accs[L]:5.1f}%" for L in eval_lengths))
+            print("    [END  ACC] " + " | ".join(f"L={L}: {end_accs[L]:5.1f}%" for L in eval_lengths))
+            if exact_all:
+                print("    [ALL   EM] " + " | ".join(f"L={L}: {exact_all[L]:5.1f}%" for L in eval_lengths))
+            if order_swap_em:
                 print("    [SWAP  EM] " + " | ".join(f"L={L}: {order_swap_em[L]:5.1f}%" for L in eval_lengths))
+            if quadruplet_em:
+                print("    [QUAD  EM] " + " | ".join(f"L={L}: {quadruplet_em[L]:5.1f}%" for L in eval_lengths))
+            if causal_interventions:
+                for lk, cv in causal_interventions.items():
+                    print(f"    [CAUSAL SO(4) L={lk}] " + " | ".join(f"{k}={v:5.1f}%" for k, v in cv.items()))
+            if v7_geom_report:
+                print(
+                    f"    [V7 GEOM ] compat={v7_geom_report.get('compat_ratio', 0):.4f} "
+                    f"(rand={v7_geom_report.get('compat_ratio_rand', 0):.4f}, align={v7_geom_report.get('compat_alignment', 0):+.4f}) | "
+                    f"diffeo={100*v7_geom_report.get('diffeo_exact_frac', 0):.1f}% "
+                    f"(goldilocks={100*v7_geom_report.get('goldilocks_frac', 0):.1f}%) | "
+                    f"J={v7_geom_report.get('jacobian_mean', 1):.4f}+/-{v7_geom_report.get('jacobian_std', 0):.4f} | "
+                    f"|gamma|={v7_geom_report.get('gamma_abs_mean', 0):.4f}"
+                )
             tt_scaling = {}
             if model.eq_block is not None:
                 # Evaluate Zero-CoT Test-Time Compute Scaling K = 1, 2, 3, 4, 6, 8 at train_len & max OOD length!
@@ -529,8 +975,13 @@ def main() -> None:
                 "params": model.num_parameters(),
                 "train_time_s": round(time.perf_counter() - t0, 2),
                 "eval_acc_pct": eval_accs,
-                "exact_all4_pct": exact_all4,
+                "tail_q4_acc_pct": tail_q4_accs,
+                "end_acc_pct": end_accs,
+                "exact_all4_pct": exact_all,
                 "order_swap_em_pct": order_swap_em,
+                "quadruplet_em_pct": quadruplet_em,
+                "causal_interventions": causal_interventions,
+                "v7_geom_stats": v7_geom_report,
                 "tt_scaling_acc_pct": tt_scaling,
             }
         summary["tasks"][tname] = t_res

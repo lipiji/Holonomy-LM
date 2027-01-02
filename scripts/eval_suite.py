@@ -122,6 +122,16 @@ def run_base_eval(args, device: torch.device) -> dict:
                         "avg_steps": round(sum(k_steps) / len(k_steps), 3),
                     }
 
+    # Optional V7-Continuous geometric compatibility diagnostics (zero cost on non-V7 models!)
+    v7_geom_report = {}
+    if getattr(model.cfg, "closed_loop_mode", "none") == "closed_loop_c":
+        L_g = min(1024, max(args.eval_lengths))
+        ds_g = MemmapLMDataset(val_bin, seq_len=L_g, stride=L_g)
+        if len(ds_g) >= 1:
+            x_g = torch.stack([ds_g[i][0] for i in range(min(4, len(ds_g)))], dim=0).to(device)
+            with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+                v7_geom_report = model.diagnose_v7_geometry(x_g)
+
     avg_m = sum(think_means) / max(len(think_means), 1)
     avg_hi = sum(think_hi) / max(len(think_hi), 1)
     avg_lo = sum(think_lo) / max(len(think_lo), 1)
@@ -137,6 +147,7 @@ def run_base_eval(args, device: torch.device) -> dict:
         "curv_driven_think_gap": round(avg_hi - avg_lo, 4),
         "wilson_curvature_anomaly": curv_report,
         "test_time_scaling_ppl": tt_scaling,
+        "v7_geom_stats": v7_geom_report,
     }
     print(json.dumps(res, indent=2))
     return res

@@ -38,6 +38,7 @@ from torch.utils.checkpoint import checkpoint
 
 from .gauge_layers import (
     CausalAttentionMixer,
+    ClosedLoopMode,
     CurvatureGuidedEquilibriumBlock,
     MixerMode,
     NonAbelianGaugeMixer,
@@ -46,6 +47,13 @@ from .gauge_layers import (
     RecurrentGaugeCoreBlock,
     SwiGLUFFN,
     VariationalGaugeCoreBlock,
+)
+
+V7_ARCHS = (
+    "v7_open_a",
+    "v7_framefree_b",
+    "v7_closed_c",
+    "v7_closed_c_g0",
 )
 
 ABLATION_ARCHS = (
@@ -58,7 +66,7 @@ ABLATION_ARCHS = (
     "ablate_spin4_dual_gauge_rope",
 )
 
-ALL_ARCHS = (
+ALL_ARCHS = V7_ARCHS + (
     "holonomy_v62",
     "holonomy_v62_core",
     "holonomy_v6",
@@ -108,6 +116,9 @@ class ModelConfig:
     macro_rank_override: int = 0                # >0 in V6: lean Wilson curvature radar rank
     wide_rot_spectrum: bool = False             # True in V6: unified full-head flat->agile Spin(4) spectrum
     gauge_rank: int = 0                         # >0 in V6: low-rank Lie-algebra connection factorization (reclaims FFN!)
+    # V7-Continuous Closed-Loop State-Dependent Holonomy (default 'none' for 100% V3-V6.2 strict=True compat!)
+    closed_loop_mode: str = "none"              # 'none' (Arch A) | 'frame_free_b' (Arch B) | 'closed_loop_c' (Arch C)
+    closed_loop_gamma_init: float = 0.05        # Initial bias of gamma_t (0.0 => exact V6.2 equivalence at init!)
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -213,6 +224,28 @@ def get_preset_config(
                 use_macro_gate=False, use_fiber_router=False, n_think_steps=0,
                 use_gauge_rope=True, dual_fiber_swa=True, hybrid_attn_every=4, hybrid_window_size=512, **d,
             )
+        if a in ("v7_open_a", "v7_framefree_b", "v7_closed_c", "v7_closed_c_g0"):
+            # V7-Continuous Golden A / B / C Protocol (Strict Continuous Superset of V6.2!):
+            #   - v7_open_a      : Arch A (Open-loop V6.2 baseline, gamma == 0)
+            #   - v7_framefree_b : Arch B (Param-matched frame-free negative control z_t = u^T p)
+            #   - v7_closed_c    : Arch C (True closed-loop z_t = u^T C_{t-1} p, gamma_0 = 0.05)
+            #   - v7_closed_c_g0 : Arch C0 (True closed-loop with exact gamma_0 = 0.0 init ablation)
+            cl_map = {
+                "v7_open_a": ("none", 0.0),
+                "v7_framefree_b": ("frame_free_b", 0.05),
+                "v7_closed_c": ("closed_loop_c", 0.05),
+                "v7_closed_c_g0": ("closed_loop_c", 0.0),
+            }
+            cl_mode, cl_g0 = cl_map[a]
+            return ModelConfig(
+                arch=a, vocab_size=vocab_size, use_checkpoint=use_checkpoint,
+                dual_fiber=True, wide_rot_spectrum=False, gauge_rank=0,
+                use_wilson_curvature=False, use_state_feedback=False,
+                use_macro_gate=False, use_fiber_router=False, n_think_steps=0,
+                use_gauge_rope=True, dual_fiber_swa=True,
+                hybrid_attn_every=4, hybrid_window_size=512,
+                closed_loop_mode=cl_mode, closed_loop_gamma_init=cl_g0, **d,
+            )
         if a == "holonomy_v62":
             # V6.2 Minimalist Unified Dual-Fiber Flagship (Zero auxiliary losses, ~94% DeltaNet speed!):
             #   - Linear Memory: 50% Flat Euclidean (R_t = I) + 50% Curved Non-Abelian Spin(4)^4
@@ -310,6 +343,18 @@ def get_preset_config(
 
     cfg = _make(arch, dims["d_ff"])
     if match_params and arch not in ("holonomy_full", "holonomy_pure", "ablate_spin4_dual_fiber"):
+        if arch in V7_ARCHS:
+            # Keep Arch A / B / C at the EXACT same d_ff (Arch B and Arch C are 100% bit-identical param count!)
+            ref_arch = "holonomy_full"
+            with torch.device("meta"):
+                target_p = HolonomyLM(_make(ref_arch, dims["d_ff"])).num_parameters()
+                cur_p = HolonomyLM(_make("v7_closed_c", dims["d_ff"])).num_parameters()
+            diff = target_p - cur_p
+            if abs(diff) > 0:
+                delta_dff = diff / (3.0 * dims["n_layers"] * dims["d_model"])
+                matched_dff = _round64(dims["d_ff"] + delta_dff)
+                cfg = _make(arch, matched_dff)
+            return cfg
         ref_arch = "ablate_spin4_dual_fiber" if arch in ABLATION_ARCHS else "holonomy_full"
         with torch.device("meta"):
             target_p = HolonomyLM(_make(ref_arch, dims["d_ff"])).num_parameters()
@@ -346,6 +391,8 @@ class _UnifiedLayer(nn.Module):
         use_gauge_rope: bool = False,
         dual_fiber_swa: bool = False,
         window_size: int | None = None,
+        closed_loop_mode: ClosedLoopMode = "none",
+        closed_loop_gamma_init: float = 0.05,
     ) -> None:
         super().__init__()
         self.layer_type = layer_type
@@ -378,6 +425,8 @@ class _UnifiedLayer(nn.Module):
                 macro_rank_override=macro_rank_override,
                 wide_rot_spectrum=wide_rot_spectrum,
                 gauge_rank=gauge_rank,
+                closed_loop_mode=closed_loop_mode,
+                closed_loop_gamma_init=closed_loop_gamma_init,
             )
         self.norm2 = RMSNorm(d_model)
         self.ffn = SwiGLUFFN(d_model, d_ff)
@@ -388,10 +437,17 @@ class _UnifiedLayer(nn.Module):
         cache=None,
         return_aux: bool = False,
         gauge_frame_step: tuple[torch.Tensor, torch.Tensor] | None = None,
+        gauge_frame_cum: tuple[torch.Tensor, torch.Tensor] | None = None,
         valid_mask: torch.Tensor | None = None,
+        cl_intervention: dict | None = None,
     ):
         if self.layer_type == "attn":
-            m_out, new_cache = self.mixer(self.norm1(x), cache=cache, gauge_frame_step=gauge_frame_step)
+            m_out, new_cache = self.mixer(
+                self.norm1(x),
+                cache=cache,
+                gauge_frame_step=gauge_frame_step,
+                gauge_frame_cum=gauge_frame_cum,
+            )
             aux = {
                 "wilson_loss": x.new_tensor(0.0, dtype=torch.float32),
                 "kappa_tokens": x.new_zeros(x.shape[0], x.shape[1], dtype=torch.float32),
@@ -399,7 +455,11 @@ class _UnifiedLayer(nn.Module):
             }
         else:
             m_out, new_cache, aux = self.mixer(
-                self.norm1(x), cache=cache, return_aux=return_aux, valid_mask=valid_mask
+                self.norm1(x),
+                cache=cache,
+                return_aux=return_aux,
+                valid_mask=valid_mask,
+                cl_intervention=cl_intervention,
             )
         x = x + m_out
         x = x + self.ffn(self.norm2(x))
@@ -415,6 +475,10 @@ class HolonomyLM(nn.Module):
         self.tok_emb = nn.Embedding(cfg.vocab_size, cfg.d_model)
 
         mixer_mode_map: dict[str, MixerMode] = {
+            "v7_open_a": "holonomy_o4",
+            "v7_framefree_b": "holonomy_o4",
+            "v7_closed_c": "holonomy_o4",
+            "v7_closed_c_g0": "holonomy_o4",
             "holonomy_v62": "holonomy_o4",
             "holonomy_v62_core": "holonomy_o4",
             "holonomy_v6": "holonomy_o4",
@@ -454,6 +518,13 @@ class HolonomyLM(nn.Module):
                 gauge_rank += 1
             self.layer_mera_stratum.append(stratum)
             layer_wc = int(cfg.mera_scales[stratum]) if (cfg.use_mera_pyramid and cfg.use_wilson_curvature) else cfg.wilson_chunk
+            next_is_gr_attn = (
+                (not is_attn)
+                and cfg.use_gauge_rope
+                and (idx + 1 < cfg.n_layers)
+                and is_attn_flags[idx + 1]
+            )
+            layer_cl_mode: ClosedLoopMode = cfg.closed_loop_mode if next_is_gr_attn else "none"  # type: ignore[assignment]
             layers.append(
                 _UnifiedLayer(
                     layer_type="attn" if is_attn else "gauge",
@@ -476,6 +547,8 @@ class HolonomyLM(nn.Module):
                     use_gauge_rope=cfg.use_gauge_rope,
                     dual_fiber_swa=cfg.dual_fiber_swa,
                     window_size=None if cfg.arch == "llama_rope" else cfg.hybrid_window_size,
+                    closed_loop_mode=layer_cl_mode,
+                    closed_loop_gamma_init=cfg.closed_loop_gamma_init,
                 )
             )
         self.layers = nn.ModuleList(layers)
@@ -570,6 +643,7 @@ class HolonomyLM(nn.Module):
                 nn.init.normal_(lyr.mixer.out_proj.weight, mean=0.0, std=res_std)
                 lyr.mixer._init_alpha_bias()
                 lyr.mixer._init_gauge_weights()
+                lyr.mixer._init_closed_loop_weights()
                 lyr.mixer._init_macro_weights()
                 lyr.mixer._init_fiber_router()
                 if lyr.mixer.fb_weight is not None:
@@ -608,6 +682,7 @@ class HolonomyLM(nn.Module):
         return_aux: bool = False,
         think_steps_override: int | None = None,
         pad_token_id: int | None = None,
+        cl_intervention: dict | None = None,
     ) -> dict:
         valid_mask = (input_ids != pad_token_id) if pad_token_id is not None else None
         x = self.tok_emb(input_ids)
@@ -620,6 +695,8 @@ class HolonomyLM(nn.Module):
         mera_stratum_maps: list[list[torch.Tensor]] = [[] for _ in range(n_scales)]
         mera_stratum_tokens: list[list[torch.Tensor]] = [[] for _ in range(n_scales)]
         rot_gates = []
+        cl_prev_frames_by_layer: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
+        v7_geom_stats_by_layer: dict[int, dict[str, float]] = {}
         ponder_loss = x.new_tensor(0.0, dtype=torch.float32)
         think_stats = {"think_depth_mean": 0.0, "think_depth_high_curv": 0.0, "think_depth_low_curv": 0.0}
         is_v6_core = isinstance(self.eq_block, VariationalGaugeCoreBlock)
@@ -628,6 +705,7 @@ class HolonomyLM(nn.Module):
         is_v4_core = isinstance(self.eq_block, RecurrentGaugeCoreBlock)
         core_skip_set = set(self.core_indices[1:]) if is_multi_core else set()
         last_gauge_step: tuple[torch.Tensor, torch.Tensor] | None = None
+        last_gauge_frame_cum: tuple[torch.Tensor, torch.Tensor] | None = None
 
         for idx, lyr in enumerate(self.layers):
             if idx in core_skip_set:
@@ -724,13 +802,20 @@ class HolonomyLM(nn.Module):
                         mera_stratum_maps[stratum].append(km)
                 continue
 
-            if self.cfg.use_checkpoint and self.training and layer_cache is None and not return_aux:
+            if self.cfg.use_checkpoint and self.training and layer_cache is None and not return_aux and cl_intervention is None:
                 next_is_attn = bool(
                     self.cfg.use_gauge_rope
                     and (idx + 1 < len(self.layers))
                     and (self.layers[idx + 1].layer_type == "attn")
                 )
-                if lyr.layer_type == "attn" and self.cfg.use_gauge_rope and last_gauge_step is not None:
+                if lyr.layer_type == "attn" and self.cfg.use_gauge_rope and last_gauge_frame_cum is not None:
+                    cL_in, cR_in = last_gauge_frame_cum
+                    def _run_attn_cum(inp, cL_s, cR_s, _l=lyr):
+                        out, _, _ = _l(inp, cache=None, return_aux=False, gauge_frame_cum=(cL_s, cR_s))
+                        return out
+                    x = checkpoint(_run_attn_cum, x, cL_in, cR_in, use_reentrant=False)
+                    new_caches.append(None)
+                elif lyr.layer_type == "attn" and self.cfg.use_gauge_rope and last_gauge_step is not None:
                     qL_in, qR_in = last_gauge_step
                     def _run_attn(inp, qL_s, qR_s, _l=lyr):
                         out, _, _ = _l(inp, cache=None, return_aux=False, gauge_frame_step=(qL_s, qR_s))
@@ -738,12 +823,22 @@ class HolonomyLM(nn.Module):
                     x = checkpoint(_run_attn, x, qL_in, qR_in, use_reentrant=False)
                     new_caches.append(None)
                 elif lyr.layer_type == "gauge" and next_is_attn:
-                    def _run_lyr_gs(inp, _l=lyr):
-                        out, _, aux_d = _l(inp, cache=None, return_aux=False, valid_mask=valid_mask)
-                        qL_s, qR_s = aux_d["gauge_step"]
-                        return out, aux_d["wilson_loss"], aux_d["kappa_tokens"], qL_s, qR_s
-                    x, w_l, k_tok, qL_out, qR_out = checkpoint(_run_lyr_gs, x, use_reentrant=False)
-                    last_gauge_step = (qL_out, qR_out)
+                    if getattr(lyr.mixer, "closed_loop_mode", "none") == "closed_loop_c":
+                        def _run_lyr_cl(inp, _l=lyr):
+                            out, _, aux_d = _l(inp, cache=None, return_aux=False, valid_mask=valid_mask)
+                            cL_s, cR_s = aux_d["gauge_frame_cum"]
+                            return out, aux_d["wilson_loss"], aux_d["kappa_tokens"], cL_s, cR_s
+                        x, w_l, k_tok, cL_out, cR_out = checkpoint(_run_lyr_cl, x, use_reentrant=False)
+                        last_gauge_frame_cum = (cL_out, cR_out)
+                        last_gauge_step = None
+                    else:
+                        def _run_lyr_gs(inp, _l=lyr):
+                            out, _, aux_d = _l(inp, cache=None, return_aux=False, valid_mask=valid_mask)
+                            qL_s, qR_s = aux_d["gauge_step"]
+                            return out, aux_d["wilson_loss"], aux_d["kappa_tokens"], qL_s, qR_s
+                        x, w_l, k_tok, qL_out, qR_out = checkpoint(_run_lyr_gs, x, use_reentrant=False)
+                        last_gauge_step = (qL_out, qR_out)
+                        last_gauge_frame_cum = None
                     new_caches.append(None)
                     if self.cfg.use_wilson_curvature:
                         wilson_losses.append(w_l)
@@ -762,14 +857,38 @@ class HolonomyLM(nn.Module):
                         if idx <= self.think_idx:
                             upstream_curv_fields.append(k_tok)
             else:
-                gf_step = last_gauge_step if (lyr.layer_type == "attn" and self.cfg.use_gauge_rope) else None
+                gf_cum = last_gauge_frame_cum if (lyr.layer_type == "attn" and self.cfg.use_gauge_rope) else None
+                gf_step = last_gauge_step if (lyr.layer_type == "attn" and self.cfg.use_gauge_rope and gf_cum is None) else None
+                layer_interv = None
+                if cl_intervention is not None and lyr.layer_type == "gauge":
+                    layer_interv = {
+                        "mode": cl_intervention.get("mode", "none"),
+                        "token_mask": cl_intervention.get("token_mask"),
+                    }
+                    donors = cl_intervention.get("donor_frames")
+                    if donors is not None and idx in donors:
+                        layer_interv["donor_CL_prev"], layer_interv["donor_CR_prev"] = donors[idx]
                 x, nc, aux = lyr(
-                    x, cache=layer_cache, return_aux=return_aux, gauge_frame_step=gf_step, valid_mask=valid_mask
+                    x,
+                    cache=layer_cache,
+                    return_aux=return_aux,
+                    gauge_frame_step=gf_step,
+                    gauge_frame_cum=gf_cum,
+                    valid_mask=valid_mask,
+                    cl_intervention=layer_interv,
                 )
                 new_caches.append(nc)
                 if lyr.layer_type == "gauge":
-                    if "gauge_step" in aux:
+                    if "gauge_frame_cum" in aux:
+                        last_gauge_frame_cum = aux["gauge_frame_cum"]
+                        last_gauge_step = aux.get("gauge_step")
+                    elif "gauge_step" in aux:
                         last_gauge_step = aux["gauge_step"]
+                        last_gauge_frame_cum = None
+                    if "cl_prev_frames" in aux:
+                        cl_prev_frames_by_layer[idx] = aux["cl_prev_frames"]
+                    if "v7_geom_stats" in aux:
+                        v7_geom_stats_by_layer[idx] = aux["v7_geom_stats"]
                     if aux.get("rot_gate_mean", 0.0) > 0.0:
                         rot_gates.append(aux["rot_gate_mean"])
                     if self.cfg.use_wilson_curvature:
@@ -844,6 +963,15 @@ class HolonomyLM(nn.Module):
         }
         if caches is not None or return_aux:
             out["caches"] = new_caches
+        if cl_prev_frames_by_layer:
+            out["cl_prev_frames"] = cl_prev_frames_by_layer
+        if v7_geom_stats_by_layer:
+            out["v7_geom_stats_by_layer"] = v7_geom_stats_by_layer
+            keys = list(next(iter(v7_geom_stats_by_layer.values())).keys())
+            out["v7_geom_stats"] = {
+                k: round(sum(d[k] for d in v7_geom_stats_by_layer.values()) / len(v7_geom_stats_by_layer), 5)
+                for k in keys
+            }
 
         def _align_and_mean(maps: list[torch.Tensor]) -> torch.Tensor:
             max_c = max(m.shape[1] for m in maps)
@@ -889,6 +1017,16 @@ class HolonomyLM(nn.Module):
             out["loss"] = total_loss
 
         return out
+
+    @torch.no_grad()
+    def diagnose_v7_geometry(self, input_ids: torch.Tensor) -> dict:
+        """Measure V7-Continuous geometric compatibility (||A^T u||_2 / ||A||_2), diffeo margin, & Jacobian."""
+        self.eval()
+        out = self.forward(input_ids, return_aux=True)
+        return {
+            "mean": out.get("v7_geom_stats", {}),
+            "by_layer": out.get("v7_geom_stats_by_layer", {}),
+        }
 
     @torch.no_grad()
     def diagnose_curvature(self, input_ids: torch.Tensor) -> dict:

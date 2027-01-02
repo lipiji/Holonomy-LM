@@ -3583,3 +3583,1014 @@ def flash_quaternion_prefix_product_pair(
     qi_cat = torch.cat([qL_init, qR_init], dim=0) if (qL_init is not None and qR_init is not None) else None
     Q_cat = flash_quaternion_prefix_product(q_cat, qi_cat, force_pytorch=force_pytorch)
     return Q_cat[:B], Q_cat[B:]
+
+
+# ---------------------------------------------------------------------------
+# 7. V7-Continuous Fused Closed-Loop Spin(4) State-Dependent Holonomy Scan
+#
+#    Recurrence per 4D Spin(4) block (zero redundant tanh; exact S^3 adjoint):
+#      w_t = C_{L,t-1} * p_hat_t * conj(C_{R,t-1})
+#      z_t = <u_hat_t, w_t>  in [-1, 1]
+#      s_t = 1 + gamma_t * z_t
+#      q_{L,t} = qexp(s_t * v_{L,t}),   q_{R,t} = qexp(s_t * v_{R,t})
+#      C_{L,t} = norm(q_{L,t} * C_{L,t-1}),  C_{R,t} = norm(q_{R,t} * C_{R,t-1})
+#
+#    Returns (qL, qR, CL, CR):
+#      - (qL, qR) drives downstream associative memory H_t rotation
+#      - (CL, CR) is reused directly by Gauge-RoPE SWA (zero duplicate prefix scan!)
+#      - gamma_t == 0 strictly recovers open-loop V6.2 forward, streaming, & gradients!
+# ---------------------------------------------------------------------------
+
+def _qexp_f32_stable(vx: torch.Tensor, vy: torch.Tensor, vz: torch.Tensor):
+    th2 = vx * vx + vy * vy + vz * vz
+    th = torch.sqrt(th2.clamp_min(0.0))
+    sinc = torch.where(
+        th > 0.05,
+        torch.sin(th) / th.clamp_min(0.05),
+        1.0 - th2 / 6.0 + (th2 * th2) / 120.0,
+    )
+    return torch.cos(th), sinc * vx, sinc * vy, sinc * vz
+
+
+def _qexp_bwd_f32_stable(
+    vx: torch.Tensor, vy: torch.Tensor, vz: torch.Tensor,
+    dqw: torch.Tensor, dqx: torch.Tensor, dqy: torch.Tensor, dqz: torch.Tensor,
+):
+    th2 = vx * vx + vy * vy + vz * vz
+    th = torch.sqrt(th2.clamp_min(0.0))
+    sinc = torch.where(
+        th > 0.05,
+        torch.sin(th) / th.clamp_min(0.05),
+        1.0 - th2 / 6.0 + (th2 * th2) / 120.0,
+    )
+    psi = torch.where(
+        th > 0.05,
+        (th * torch.cos(th) - torch.sin(th)) / (th2 * th).clamp_min(1.25e-4),
+        -1.0 / 3.0 + th2 / 30.0 - (th2 * th2) / 840.0,
+    )
+    dot_v = dqx * vx + dqy * vy + dqz * vz
+    c_rad = psi * dot_v - sinc * dqw
+    return sinc * dqx + c_rad * vx, sinc * dqy + c_rad * vy, sinc * dqz + c_rad * vz
+
+
+class _ClosedLoopSpin4TorchFn(torch.autograd.Function):
+    """Exact analytical PyTorch reference matching `_triton_closed_loop_spin4_{fwd,bwd}_kernel` bit-for-bit."""
+
+    @staticmethod
+    def forward(
+        ctx,
+        gen: torch.Tensor,       # (B, T, N, 6)
+        u_hat: torch.Tensor,     # (B, T, N, 4) unitized
+        p_hat: torch.Tensor,     # (B, T, N, 4) unitized
+        gamma_fb: torch.Tensor,  # (B, T, N)
+        CL_init: torch.Tensor | None,
+        CR_init: torch.Tensor | None,
+    ):
+        gf = gen.float()
+        uf = u_hat.float()
+        pf = p_hat.float()
+        gfb = gamma_fb.float()
+        B, T, N, _ = gf.shape
+        has_init = (CL_init is not None) and (CR_init is not None)
+
+        if has_init:
+            cLi = CL_init.float()
+            cRi = CR_init.float()
+            cLi_n = cLi / cLi.norm(dim=-1, keepdim=True).clamp_min(1e-8)
+            cRi_n = cRi / cRi.norm(dim=-1, keepdim=True).clamp_min(1e-8)
+            pLw, pLx, pLy, pLz = cLi_n.unbind(-1)
+            pRw, pRx, pRy, pRz = cRi_n.unbind(-1)
+        else:
+            cLi = gf.new_empty(0)
+            cRi = gf.new_empty(0)
+            pLw = gf.new_ones(B, N)
+            pLx = gf.new_zeros(B, N)
+            pLy = gf.new_zeros(B, N)
+            pLz = gf.new_zeros(B, N)
+            pRw = gf.new_ones(B, N)
+            pRx = gf.new_zeros(B, N)
+            pRy = gf.new_zeros(B, N)
+            pRz = gf.new_zeros(B, N)
+
+        qL_out = gf.new_empty(B, T, N, 4)
+        qR_out = gf.new_empty(B, T, N, 4)
+        CL_out = gf.new_empty(B, T, N, 4)
+        CR_out = gf.new_empty(B, T, N, 4)
+
+        for t in range(T):
+            uw, ux, uy, uz = uf[:, t].unbind(-1)
+            pw, px, py, pz = pf[:, t].unbind(-1)
+            # h = C_{L,t-1} * p_hat
+            hw = pLw * pw - pLx * px - pLy * py - pLz * pz
+            hx = pLw * px + pLx * pw + pLy * pz - pLz * py
+            hy = pLw * py - pLx * pz + pLy * pw + pLz * px
+            hz = pLw * pz + pLx * py - pLy * px + pLz * pw
+            # w = h * conj(C_{R,t-1})
+            ww = hw * pRw + hx * pRx + hy * pRy + hz * pRz
+            wx = -hw * pRx + hx * pRw - hy * pRz + hz * pRy
+            wy = -hw * pRy + hx * pRz + hy * pRw - hz * pRx
+            wz = -hw * pRz - hx * pRy + hy * pRx + hz * pRw
+
+            z_t = uw * ww + ux * wx + uy * wy + uz * wz
+            s_t = 1.0 + gfb[:, t] * z_t
+
+            vLx, vLy, vLz, vRx, vRy, vRz = gf[:, t].unbind(-1)
+            qLw, qLx, qLy, qLz = _qexp_f32_stable(s_t * vLx, s_t * vLy, s_t * vLz)
+            qRw, qRx, qRy, qRz = _qexp_f32_stable(s_t * vRx, s_t * vRy, s_t * vRz)
+
+            qL_out[:, t, :, 0] = qLw
+            qL_out[:, t, :, 1] = qLx
+            qL_out[:, t, :, 2] = qLy
+            qL_out[:, t, :, 3] = qLz
+            qR_out[:, t, :, 0] = qRw
+            qR_out[:, t, :, 1] = qRx
+            qR_out[:, t, :, 2] = qRy
+            qR_out[:, t, :, 3] = qRz
+
+            # C_t = norm(q_t * C_{t-1})
+            rLw = qLw * pLw - qLx * pLx - qLy * pLy - qLz * pLz
+            rLx = qLw * pLx + qLx * pLw + qLy * pLz - qLz * pLy
+            rLy = qLw * pLy - qLx * pLz + qLy * pLw + qLz * pLx
+            rLz = qLw * pLz + qLx * pLy - qLy * pLx + qLz * pLw
+            nL = torch.sqrt(rLw * rLw + rLx * rLx + rLy * rLy + rLz * rLz).clamp_min(1e-8)
+            pLw, pLx, pLy, pLz = rLw / nL, rLx / nL, rLy / nL, rLz / nL
+
+            rRw = qRw * pRw - qRx * pRx - qRy * pRy - qRz * pRz
+            rRx = qRw * pRx + qRx * pRw + qRy * pRz - qRz * pRy
+            rRy = qRw * pRy - qRx * pRz + qRy * pRw + qRz * pRx
+            rRz = qRw * pRz + qRx * pRy - qRy * pRx + qRz * pRw
+            nR = torch.sqrt(rRw * rRw + rRx * rRx + rRy * rRy + rRz * rRz).clamp_min(1e-8)
+            pRw, pRx, pRy, pRz = rRw / nR, rRx / nR, rRy / nR, rRz / nR
+
+            CL_out[:, t, :, 0] = pLw
+            CL_out[:, t, :, 1] = pLx
+            CL_out[:, t, :, 2] = pLy
+            CL_out[:, t, :, 3] = pLz
+            CR_out[:, t, :, 0] = pRw
+            CR_out[:, t, :, 1] = pRx
+            CR_out[:, t, :, 2] = pRy
+            CR_out[:, t, :, 3] = pRz
+
+        ctx.save_for_backward(gf, uf, pf, gfb, cLi, cRi, CL_out, CR_out)
+        ctx.has_init = has_init
+        return qL_out, qR_out, CL_out, CR_out
+
+    @staticmethod
+    def backward(ctx, dqL: torch.Tensor, dqR: torch.Tensor, dCL: torch.Tensor, dCR: torch.Tensor):
+        gf, uf, pf, gfb, cLi, cRi, CL_out, CR_out = ctx.saved_tensors
+        has_init = ctx.has_init
+        B, T, N, _ = gf.shape
+
+        dqLf = dqL.float() if dqL is not None else gf.new_zeros(B, T, N, 4)
+        dqRf = dqR.float() if dqR is not None else gf.new_zeros(B, T, N, 4)
+        dCLf = dCL.float() if dCL is not None else gf.new_zeros(B, T, N, 4)
+        dCRf = dCR.float() if dCR is not None else gf.new_zeros(B, T, N, 4)
+
+        dgen = gf.new_empty(B, T, N, 6)
+        du = gf.new_empty(B, T, N, 4)
+        dp = gf.new_empty(B, T, N, 4)
+        dgfb = gf.new_empty(B, T, N)
+
+        if has_init:
+            nLi = cLi.norm(dim=-1).clamp_min(1e-8)
+            nRi = cRi.norm(dim=-1).clamp_min(1e-8)
+            iLw, iLx, iLy, iLz = (cLi / nLi.unsqueeze(-1)).unbind(-1)
+            iRw, iRx, iRy, iRz = (cRi / nRi.unsqueeze(-1)).unbind(-1)
+        else:
+            nLi = nRi = None
+            iLw = gf.new_ones(B, N)
+            iLx = gf.new_zeros(B, N)
+            iLy = gf.new_zeros(B, N)
+            iLz = gf.new_zeros(B, N)
+            iRw = gf.new_ones(B, N)
+            iRx = gf.new_zeros(B, N)
+            iRy = gf.new_zeros(B, N)
+            iRz = gf.new_zeros(B, N)
+
+        gLw = gf.new_zeros(B, N)
+        gLx = gf.new_zeros(B, N)
+        gLy = gf.new_zeros(B, N)
+        gLz = gf.new_zeros(B, N)
+        gRw = gf.new_zeros(B, N)
+        gRx = gf.new_zeros(B, N)
+        gRy = gf.new_zeros(B, N)
+        gRz = gf.new_zeros(B, N)
+
+        for t in range(T - 1, -1, -1):
+            cLw, cLx, cLy, cLz = CL_out[:, t].unbind(-1)
+            cRw, cRx, cRy, cRz = CR_out[:, t].unbind(-1)
+
+            gLw = gLw + dCLf[:, t, :, 0]
+            gLx = gLx + dCLf[:, t, :, 1]
+            gLy = gLy + dCLf[:, t, :, 2]
+            gLz = gLz + dCLf[:, t, :, 3]
+            dot_cL = gLw * cLw + gLx * cLx + gLy * cLy + gLz * cLz
+            gLw = gLw - dot_cL * cLw
+            gLx = gLx - dot_cL * cLx
+            gLy = gLy - dot_cL * cLy
+            gLz = gLz - dot_cL * cLz
+
+            gRw = gRw + dCRf[:, t, :, 0]
+            gRx = gRx + dCRf[:, t, :, 1]
+            gRy = gRy + dCRf[:, t, :, 2]
+            gRz = gRz + dCRf[:, t, :, 3]
+            dot_cR = gRw * cRw + gRx * cRx + gRy * cRy + gRz * cRz
+            gRw = gRw - dot_cR * cRw
+            gRx = gRx - dot_cR * cRx
+            gRy = gRy - dot_cR * cRy
+            gRz = gRz - dot_cR * cRz
+
+            if t > 0:
+                pLw, pLx, pLy, pLz = CL_out[:, t - 1].unbind(-1)
+                pRw, pRx, pRy, pRz = CR_out[:, t - 1].unbind(-1)
+            else:
+                pLw, pLx, pLy, pLz = iLw, iLx, iLy, iLz
+                pRw, pRx, pRy, pRz = iRw, iRx, iRy, iRz
+
+            uw, ux, uy, uz = uf[:, t].unbind(-1)
+            pw, px, py, pz = pf[:, t].unbind(-1)
+            gam = gfb[:, t]
+            vLx, vLy, vLz, vRx, vRy, vRz = gf[:, t].unbind(-1)
+
+            # Recompute step forward intermediates (zero extra HBM!)
+            hw = pLw * pw - pLx * px - pLy * py - pLz * pz
+            hx = pLw * px + pLx * pw + pLy * pz - pLz * py
+            hy = pLw * py - pLx * pz + pLy * pw + pLz * px
+            hz = pLw * pz + pLx * py - pLy * px + pLz * pw
+
+            ww = hw * pRw + hx * pRx + hy * pRy + hz * pRz
+            wx = -hw * pRx + hx * pRw - hy * pRz + hz * pRy
+            wy = -hw * pRy + hx * pRz + hy * pRw - hz * pRx
+            wz = -hw * pRz - hx * pRy + hy * pRx + hz * pRw
+
+            z_t = uw * ww + ux * wx + uy * wy + uz * wz
+            s_t = 1.0 + gam * z_t
+
+            aLx, aLy, aLz = s_t * vLx, s_t * vLy, s_t * vLz
+            aRx, aRy, aRz = s_t * vRx, s_t * vRy, s_t * vRz
+            qLw, qLx, qLy, qLz = _qexp_f32_stable(aLx, aLy, aLz)
+            qRw, qRx, qRy, qRz = _qexp_f32_stable(aRx, aRy, aRz)
+
+            # Gradient wrt qL, qR: external dq + g * conj(C_{t-1})
+            bar_qLw = dqLf[:, t, :, 0] + (gLw * pLw + gLx * pLx + gLy * pLy + gLz * pLz)
+            bar_qLx = dqLf[:, t, :, 1] + (-gLw * pLx + gLx * pLw - gLy * pLz + gLz * pLy)
+            bar_qLy = dqLf[:, t, :, 2] + (-gLw * pLy + gLx * pLz + gLy * pLw - gLz * pLx)
+            bar_qLz = dqLf[:, t, :, 3] + (-gLw * pLz - gLx * pLy + gLy * pLx + gLz * pLw)
+
+            bar_qRw = dqRf[:, t, :, 0] + (gRw * pRw + gRx * pRx + gRy * pRy + gRz * pRz)
+            bar_qRx = dqRf[:, t, :, 1] + (-gRw * pRx + gRx * pRw - gRy * pRz + gRz * pRy)
+            bar_qRy = dqRf[:, t, :, 2] + (-gRw * pRy + gRx * pRz + gRy * pRw - gRz * pRx)
+            bar_qRz = dqRf[:, t, :, 3] + (-gRw * pRz - gRx * pRy + gRy * pRx + gRz * pRw)
+
+            daLx, daLy, daLz = _qexp_bwd_f32_stable(aLx, aLy, aLz, bar_qLw, bar_qLx, bar_qLy, bar_qLz)
+            daRx, daRy, daRz = _qexp_bwd_f32_stable(aRx, aRy, aRz, bar_qRw, bar_qRx, bar_qRy, bar_qRz)
+
+            dgen[:, t, :, 0] = s_t * daLx
+            dgen[:, t, :, 1] = s_t * daLy
+            dgen[:, t, :, 2] = s_t * daLz
+            dgen[:, t, :, 3] = s_t * daRx
+            dgen[:, t, :, 4] = s_t * daRy
+            dgen[:, t, :, 5] = s_t * daRz
+
+            ds_t = daLx * vLx + daLy * vLy + daLz * vLz + daRx * vRx + daRy * vRy + daRz * vRz
+            dgfb[:, t] = ds_t * z_t
+            dz_t = ds_t * gam
+
+            du[:, t, :, 0] = dz_t * ww
+            du[:, t, :, 1] = dz_t * wx
+            du[:, t, :, 2] = dz_t * wy
+            du[:, t, :, 3] = dz_t * wz
+
+            gww, gwx, gwy, gwz = dz_t * uw, dz_t * ux, dz_t * uy, dz_t * uz
+
+            # g_h = g_w * P_R
+            ghw = gww * pRw - gwx * pRx - gwy * pRy - gwz * pRz
+            ghx = gww * pRx + gwx * pRw + gwy * pRz - gwz * pRy
+            ghy = gww * pRy - gwx * pRz + gwy * pRw + gwz * pRx
+            ghz = gww * pRz + gwx * pRy - gwy * pRx + gwz * pRw
+
+            # dp = conj(P_L) * g_h
+            dp[:, t, :, 0] = pLw * ghw + pLx * ghx + pLy * ghy + pLz * ghz
+            dp[:, t, :, 1] = pLw * ghx - pLx * ghw - pLy * ghz + pLz * ghy
+            dp[:, t, :, 2] = pLw * ghy + pLx * ghz - pLy * ghw - pLz * ghx
+            dp[:, t, :, 3] = pLw * ghz - pLx * ghy + pLy * ghx - pLz * ghw
+
+            # Feedback path into P_L: g_h * conj(p_hat)
+            fbLw = ghw * pw + ghx * px + ghy * py + ghz * pz
+            fbLx = -ghw * px + ghx * pw - ghy * pz + ghz * py
+            fbLy = -ghw * py + ghx * pz + ghy * pw - ghz * px
+            fbLz = -ghw * pz - ghx * py + ghy * px + ghz * pw
+
+            # Feedback path into P_R: conj(g_w) * h
+            fbRw = gww * hw + gwx * hx + gwy * hy + gwz * hz
+            fbRx = gww * hx - gwx * hw - gwy * hz + gwz * hy
+            fbRy = gww * hy + gwx * hz - gwy * hw - gwz * hx
+            fbRz = gww * hz - gwx * hy + gwy * hx - gwz * hw
+
+            # Product path into P_L, P_R: conj(q_t) * g + fb
+            ngLw = (qLw * gLw + qLx * gLx + qLy * gLy + qLz * gLz) + fbLw
+            ngLx = (qLw * gLx - qLx * gLw - qLy * gLz + qLz * gLy) + fbLx
+            ngLy = (qLw * gLy + qLx * gLz - qLy * gLw - qLz * gLx) + fbLy
+            ngLz = (qLw * gLz - qLx * gLy + qLy * gLx - qLz * gLw) + fbLz
+
+            ngRw = (qRw * gRw + qRx * gRx + qRy * gRy + qRz * gRz) + fbRw
+            ngRx = (qRw * gRx - qRx * gRw - qRy * gRz + qRz * gRy) + fbRx
+            ngRy = (qRw * gRy + qRx * gRz - qRy * gRw - qRz * gRx) + fbRy
+            ngRz = (qRw * gRz - qRx * gRy + qRy * gRx - qRz * gRw) + fbRz
+
+            gLw, gLx, gLy, gLz = ngLw, ngLx, ngLy, ngLz
+            gRw, gRx, gRy, gRz = ngRw, ngRx, ngRy, ngRz
+
+        if has_init:
+            dot_iL = gLw * iLw + gLx * iLx + gLy * iLy + gLz * iLz
+            dcLi = torch.stack(
+                [
+                    (gLw - dot_iL * iLw) / nLi,
+                    (gLx - dot_iL * iLx) / nLi,
+                    (gLy - dot_iL * iLy) / nLi,
+                    (gLz - dot_iL * iLz) / nLi,
+                ],
+                dim=-1,
+            )
+            dot_iR = gRw * iRw + gRx * iRx + gRy * iRy + gRz * iRz
+            dcRi = torch.stack(
+                [
+                    (gRw - dot_iR * iRw) / nRi,
+                    (gRx - dot_iR * iRx) / nRi,
+                    (gRy - dot_iR * iRy) / nRi,
+                    (gRz - dot_iR * iRz) / nRi,
+                ],
+                dim=-1,
+            )
+        else:
+            dcLi = dcRi = None
+
+        return dgen, du, dp, dgfb, dcLi, dcRi
+
+
+if _HAS_TRITON:
+
+    @triton.jit
+    def _triton_closed_loop_spin4_fwd_kernel(
+        gen_ptr,    # (B, T, N, 6) f32
+        u_ptr,      # (B, T, N, 4) f32 (unitized)
+        p_ptr,      # (B, T, N, 4) f32 (unitized)
+        gfb_ptr,    # (B, T, N)    f32
+        cLi_ptr,    # (B, N, 4)    f32
+        cRi_ptr,    # (B, N, 4)    f32
+        qL_ptr,     # (B, T, N, 4) f32 out
+        qR_ptr,     # (B, T, N, 4) f32 out
+        CL_ptr,     # (B, T, N, 4) f32 out
+        CR_ptr,     # (B, T, N, 4) f32 out
+        T,
+        N: tl.constexpr,
+        BLOCK_N: tl.constexpr,
+        HAS_INIT: tl.constexpr,
+    ):
+        """V7-Continuous Single-Launch Register-Resident Closed-Loop Spin(4) Forward Kernel."""
+        pid_b = tl.program_id(0)
+        pid_n = tl.program_id(1)
+        n_offs = pid_n * BLOCK_N + tl.arange(0, BLOCK_N)
+        m_n = n_offs < N
+
+        st4 = N * 4
+        st6 = N * 6
+        base4 = pid_b * T * st4 + n_offs * 4
+        base6 = pid_b * T * st6 + n_offs * 6
+        base1 = pid_b * T * N + n_offs
+
+        if HAS_INIT:
+            bi4 = pid_b * st4 + n_offs * 4
+            pLw = tl.load(cLi_ptr + bi4 + 0, mask=m_n, other=1.0).to(tl.float32)
+            pLx = tl.load(cLi_ptr + bi4 + 1, mask=m_n, other=0.0).to(tl.float32)
+            pLy = tl.load(cLi_ptr + bi4 + 2, mask=m_n, other=0.0).to(tl.float32)
+            pLz = tl.load(cLi_ptr + bi4 + 3, mask=m_n, other=0.0).to(tl.float32)
+            nLi = tl.maximum(tl.sqrt(pLw * pLw + pLx * pLx + pLy * pLy + pLz * pLz), 1e-8)
+            pLw = pLw / nLi
+            pLx = pLx / nLi
+            pLy = pLy / nLi
+            pLz = pLz / nLi
+
+            pRw = tl.load(cRi_ptr + bi4 + 0, mask=m_n, other=1.0).to(tl.float32)
+            pRx = tl.load(cRi_ptr + bi4 + 1, mask=m_n, other=0.0).to(tl.float32)
+            pRy = tl.load(cRi_ptr + bi4 + 2, mask=m_n, other=0.0).to(tl.float32)
+            pRz = tl.load(cRi_ptr + bi4 + 3, mask=m_n, other=0.0).to(tl.float32)
+            nRi = tl.maximum(tl.sqrt(pRw * pRw + pRx * pRx + pRy * pRy + pRz * pRz), 1e-8)
+            pRw = pRw / nRi
+            pRx = pRx / nRi
+            pRy = pRy / nRi
+            pRz = pRz / nRi
+        else:
+            pLw = tl.full([BLOCK_N], 1.0, dtype=tl.float32)
+            pLx = tl.zeros([BLOCK_N], dtype=tl.float32)
+            pLy = tl.zeros([BLOCK_N], dtype=tl.float32)
+            pLz = tl.zeros([BLOCK_N], dtype=tl.float32)
+            pRw = tl.full([BLOCK_N], 1.0, dtype=tl.float32)
+            pRx = tl.zeros([BLOCK_N], dtype=tl.float32)
+            pRy = tl.zeros([BLOCK_N], dtype=tl.float32)
+            pRz = tl.zeros([BLOCK_N], dtype=tl.float32)
+
+        for t in range(T):
+            o4 = base4 + t * st4
+            o6 = base6 + t * st6
+            o1 = base1 + t * N
+
+            uw = tl.load(u_ptr + o4 + 0, mask=m_n, other=1.0).to(tl.float32)
+            ux = tl.load(u_ptr + o4 + 1, mask=m_n, other=0.0).to(tl.float32)
+            uy = tl.load(u_ptr + o4 + 2, mask=m_n, other=0.0).to(tl.float32)
+            uz = tl.load(u_ptr + o4 + 3, mask=m_n, other=0.0).to(tl.float32)
+
+            pw = tl.load(p_ptr + o4 + 0, mask=m_n, other=1.0).to(tl.float32)
+            px = tl.load(p_ptr + o4 + 1, mask=m_n, other=0.0).to(tl.float32)
+            py = tl.load(p_ptr + o4 + 2, mask=m_n, other=0.0).to(tl.float32)
+            pz = tl.load(p_ptr + o4 + 3, mask=m_n, other=0.0).to(tl.float32)
+
+            gam = tl.load(gfb_ptr + o1, mask=m_n, other=0.0).to(tl.float32)
+
+            hw = pLw * pw - pLx * px - pLy * py - pLz * pz
+            hx = pLw * px + pLx * pw + pLy * pz - pLz * py
+            hy = pLw * py - pLx * pz + pLy * pw + pLz * px
+            hz = pLw * pz + pLx * py - pLy * px + pLz * pw
+
+            ww = hw * pRw + hx * pRx + hy * pRy + hz * pRz
+            wx = -hw * pRx + hx * pRw - hy * pRz + hz * pRy
+            wy = -hw * pRy + hx * pRz + hy * pRw - hz * pRx
+            wz = -hw * pRz - hx * pRy + hy * pRx + hz * pRw
+
+            z_t = uw * ww + ux * wx + uy * wy + uz * wz
+            s_t = 1.0 + gam * z_t
+
+            vLx = tl.load(gen_ptr + o6 + 0, mask=m_n, other=0.0).to(tl.float32)
+            vLy = tl.load(gen_ptr + o6 + 1, mask=m_n, other=0.0).to(tl.float32)
+            vLz = tl.load(gen_ptr + o6 + 2, mask=m_n, other=0.0).to(tl.float32)
+            vRx = tl.load(gen_ptr + o6 + 3, mask=m_n, other=0.0).to(tl.float32)
+            vRy = tl.load(gen_ptr + o6 + 4, mask=m_n, other=0.0).to(tl.float32)
+            vRz = tl.load(gen_ptr + o6 + 5, mask=m_n, other=0.0).to(tl.float32)
+
+            aLx = s_t * vLx
+            aLy = s_t * vLy
+            aLz = s_t * vLz
+            thL2 = aLx * aLx + aLy * aLy + aLz * aLz
+            thL = tl.sqrt(thL2)
+            sincL = tl.where(thL > 0.05, tl.sin(thL) / tl.maximum(thL, 0.05), 1.0 - thL2 / 6.0 + (thL2 * thL2) / 120.0)
+            qLw = tl.cos(thL)
+            qLx = sincL * aLx
+            qLy = sincL * aLy
+            qLz = sincL * aLz
+
+            aRx = s_t * vRx
+            aRy = s_t * vRy
+            aRz = s_t * vRz
+            thR2 = aRx * aRx + aRy * aRy + aRz * aRz
+            thR = tl.sqrt(thR2)
+            sincR = tl.where(thR > 0.05, tl.sin(thR) / tl.maximum(thR, 0.05), 1.0 - thR2 / 6.0 + (thR2 * thR2) / 120.0)
+            qRw = tl.cos(thR)
+            qRx = sincR * aRx
+            qRy = sincR * aRy
+            qRz = sincR * aRz
+
+            tl.store(qL_ptr + o4 + 0, qLw, mask=m_n)
+            tl.store(qL_ptr + o4 + 1, qLx, mask=m_n)
+            tl.store(qL_ptr + o4 + 2, qLy, mask=m_n)
+            tl.store(qL_ptr + o4 + 3, qLz, mask=m_n)
+            tl.store(qR_ptr + o4 + 0, qRw, mask=m_n)
+            tl.store(qR_ptr + o4 + 1, qRx, mask=m_n)
+            tl.store(qR_ptr + o4 + 2, qRy, mask=m_n)
+            tl.store(qR_ptr + o4 + 3, qRz, mask=m_n)
+
+            rLw = qLw * pLw - qLx * pLx - qLy * pLy - qLz * pLz
+            rLx = qLw * pLx + qLx * pLw + qLy * pLz - qLz * pLy
+            rLy = qLw * pLy - qLx * pLz + qLy * pLw + qLz * pLx
+            rLz = qLw * pLz + qLx * pLy - qLy * pLx + qLz * pLw
+            nL = tl.maximum(tl.sqrt(rLw * rLw + rLx * rLx + rLy * rLy + rLz * rLz), 1e-8)
+            pLw = rLw / nL
+            pLx = rLx / nL
+            pLy = rLy / nL
+            pLz = rLz / nL
+
+            rRw = qRw * pRw - qRx * pRx - qRy * pRy - qRz * pRz
+            rRx = qRw * pRx + qRx * pRw + qRy * pRz - qRz * pRy
+            rRy = qRw * pRy - qRx * pRz + qRy * pRw + qRz * pRx
+            rRz = qRw * pRz + qRx * pRy - qRy * pRx + qRz * pRw
+            nR = tl.maximum(tl.sqrt(rRw * rRw + rRx * rRx + rRy * rRy + rRz * rRz), 1e-8)
+            pRw = rRw / nR
+            pRx = rRx / nR
+            pRy = rRy / nR
+            pRz = rRz / nR
+
+            tl.store(CL_ptr + o4 + 0, pLw, mask=m_n)
+            tl.store(CL_ptr + o4 + 1, pLx, mask=m_n)
+            tl.store(CL_ptr + o4 + 2, pLy, mask=m_n)
+            tl.store(CL_ptr + o4 + 3, pLz, mask=m_n)
+            tl.store(CR_ptr + o4 + 0, pRw, mask=m_n)
+            tl.store(CR_ptr + o4 + 1, pRx, mask=m_n)
+            tl.store(CR_ptr + o4 + 2, pRy, mask=m_n)
+            tl.store(CR_ptr + o4 + 3, pRz, mask=m_n)
+
+    @triton.jit
+    def _triton_closed_loop_spin4_bwd_kernel(
+        gen_ptr,    # (B, T, N, 6) f32
+        u_ptr,      # (B, T, N, 4) f32
+        p_ptr,      # (B, T, N, 4) f32
+        gfb_ptr,    # (B, T, N)    f32
+        cLi_ptr,    # (B, N, 4)    f32
+        cRi_ptr,    # (B, N, 4)    f32
+        CL_ptr,     # (B, T, N, 4) f32 saved forward
+        CR_ptr,     # (B, T, N, 4) f32 saved forward
+        dqL_ptr,    # (B, T, N, 4) f32
+        dqR_ptr,    # (B, T, N, 4) f32
+        dCL_ptr,    # (B, T, N, 4) f32
+        dCR_ptr,    # (B, T, N, 4) f32
+        dgen_ptr,   # (B, T, N, 6) f32 out
+        du_ptr,     # (B, T, N, 4) f32 out
+        dp_ptr,     # (B, T, N, 4) f32 out
+        dgfb_ptr,   # (B, T, N)    f32 out
+        dcLi_ptr,   # (B, N, 4)    f32 out
+        dcRi_ptr,   # (B, N, 4)    f32 out
+        T,
+        N: tl.constexpr,
+        BLOCK_N: tl.constexpr,
+        HAS_INIT: tl.constexpr,
+    ):
+        """V7-Continuous Single-Launch Exact Reverse-Adjoint Backward Kernel (Zero Intermediate HBM!)."""
+        pid_b = tl.program_id(0)
+        pid_n = tl.program_id(1)
+        n_offs = pid_n * BLOCK_N + tl.arange(0, BLOCK_N)
+        m_n = n_offs < N
+
+        st4 = N * 4
+        st6 = N * 6
+        base4 = pid_b * T * st4 + n_offs * 4
+        base6 = pid_b * T * st6 + n_offs * 6
+        base1 = pid_b * T * N + n_offs
+
+        if HAS_INIT:
+            bi4 = pid_b * st4 + n_offs * 4
+            iLw_r = tl.load(cLi_ptr + bi4 + 0, mask=m_n, other=1.0).to(tl.float32)
+            iLx_r = tl.load(cLi_ptr + bi4 + 1, mask=m_n, other=0.0).to(tl.float32)
+            iLy_r = tl.load(cLi_ptr + bi4 + 2, mask=m_n, other=0.0).to(tl.float32)
+            iLz_r = tl.load(cLi_ptr + bi4 + 3, mask=m_n, other=0.0).to(tl.float32)
+            nLi = tl.maximum(tl.sqrt(iLw_r * iLw_r + iLx_r * iLx_r + iLy_r * iLy_r + iLz_r * iLz_r), 1e-8)
+            iLw = iLw_r / nLi
+            iLx = iLx_r / nLi
+            iLy = iLy_r / nLi
+            iLz = iLz_r / nLi
+
+            iRw_r = tl.load(cRi_ptr + bi4 + 0, mask=m_n, other=1.0).to(tl.float32)
+            iRx_r = tl.load(cRi_ptr + bi4 + 1, mask=m_n, other=0.0).to(tl.float32)
+            iRy_r = tl.load(cRi_ptr + bi4 + 2, mask=m_n, other=0.0).to(tl.float32)
+            iRz_r = tl.load(cRi_ptr + bi4 + 3, mask=m_n, other=0.0).to(tl.float32)
+            nRi = tl.maximum(tl.sqrt(iRw_r * iRw_r + iRx_r * iRx_r + iRy_r * iRy_r + iRz_r * iRz_r), 1e-8)
+            iRw = iRw_r / nRi
+            iRx = iRx_r / nRi
+            iRy = iRy_r / nRi
+            iRz = iRz_r / nRi
+        else:
+            nLi = tl.full([BLOCK_N], 1.0, dtype=tl.float32)
+            nRi = tl.full([BLOCK_N], 1.0, dtype=tl.float32)
+            iLw = tl.full([BLOCK_N], 1.0, dtype=tl.float32)
+            iLx = tl.zeros([BLOCK_N], dtype=tl.float32)
+            iLy = tl.zeros([BLOCK_N], dtype=tl.float32)
+            iLz = tl.zeros([BLOCK_N], dtype=tl.float32)
+            iRw = tl.full([BLOCK_N], 1.0, dtype=tl.float32)
+            iRx = tl.zeros([BLOCK_N], dtype=tl.float32)
+            iRy = tl.zeros([BLOCK_N], dtype=tl.float32)
+            iRz = tl.zeros([BLOCK_N], dtype=tl.float32)
+
+        gLw = tl.zeros([BLOCK_N], dtype=tl.float32)
+        gLx = tl.zeros([BLOCK_N], dtype=tl.float32)
+        gLy = tl.zeros([BLOCK_N], dtype=tl.float32)
+        gLz = tl.zeros([BLOCK_N], dtype=tl.float32)
+        gRw = tl.zeros([BLOCK_N], dtype=tl.float32)
+        gRx = tl.zeros([BLOCK_N], dtype=tl.float32)
+        gRy = tl.zeros([BLOCK_N], dtype=tl.float32)
+        gRz = tl.zeros([BLOCK_N], dtype=tl.float32)
+
+        for rev in range(T):
+            t = T - 1 - rev
+            o4 = base4 + t * st4
+            o6 = base6 + t * st6
+            o1 = base1 + t * N
+
+            cLw = tl.load(CL_ptr + o4 + 0, mask=m_n, other=1.0).to(tl.float32)
+            cLx = tl.load(CL_ptr + o4 + 1, mask=m_n, other=0.0).to(tl.float32)
+            cLy = tl.load(CL_ptr + o4 + 2, mask=m_n, other=0.0).to(tl.float32)
+            cLz = tl.load(CL_ptr + o4 + 3, mask=m_n, other=0.0).to(tl.float32)
+
+            cRw = tl.load(CR_ptr + o4 + 0, mask=m_n, other=1.0).to(tl.float32)
+            cRx = tl.load(CR_ptr + o4 + 1, mask=m_n, other=0.0).to(tl.float32)
+            cRy = tl.load(CR_ptr + o4 + 2, mask=m_n, other=0.0).to(tl.float32)
+            cRz = tl.load(CR_ptr + o4 + 3, mask=m_n, other=0.0).to(tl.float32)
+
+            gLw = gLw + tl.load(dCL_ptr + o4 + 0, mask=m_n, other=0.0).to(tl.float32)
+            gLx = gLx + tl.load(dCL_ptr + o4 + 1, mask=m_n, other=0.0).to(tl.float32)
+            gLy = gLy + tl.load(dCL_ptr + o4 + 2, mask=m_n, other=0.0).to(tl.float32)
+            gLz = gLz + tl.load(dCL_ptr + o4 + 3, mask=m_n, other=0.0).to(tl.float32)
+            dot_cL = gLw * cLw + gLx * cLx + gLy * cLy + gLz * cLz
+            gLw = gLw - dot_cL * cLw
+            gLx = gLx - dot_cL * cLx
+            gLy = gLy - dot_cL * cLy
+            gLz = gLz - dot_cL * cLz
+
+            gRw = gRw + tl.load(dCR_ptr + o4 + 0, mask=m_n, other=0.0).to(tl.float32)
+            gRx = gRx + tl.load(dCR_ptr + o4 + 1, mask=m_n, other=0.0).to(tl.float32)
+            gRy = gRy + tl.load(dCR_ptr + o4 + 2, mask=m_n, other=0.0).to(tl.float32)
+            gRz = gRz + tl.load(dCR_ptr + o4 + 3, mask=m_n, other=0.0).to(tl.float32)
+            dot_cR = gRw * cRw + gRx * cRx + gRy * cRy + gRz * cRz
+            gRw = gRw - dot_cR * cRw
+            gRx = gRx - dot_cR * cRx
+            gRy = gRy - dot_cR * cRy
+            gRz = gRz - dot_cR * cRz
+
+            if t > 0:
+                op4 = base4 + (t - 1) * st4
+                pLw = tl.load(CL_ptr + op4 + 0, mask=m_n, other=1.0).to(tl.float32)
+                pLx = tl.load(CL_ptr + op4 + 1, mask=m_n, other=0.0).to(tl.float32)
+                pLy = tl.load(CL_ptr + op4 + 2, mask=m_n, other=0.0).to(tl.float32)
+                pLz = tl.load(CL_ptr + op4 + 3, mask=m_n, other=0.0).to(tl.float32)
+                pRw = tl.load(CR_ptr + op4 + 0, mask=m_n, other=1.0).to(tl.float32)
+                pRx = tl.load(CR_ptr + op4 + 1, mask=m_n, other=0.0).to(tl.float32)
+                pRy = tl.load(CR_ptr + op4 + 2, mask=m_n, other=0.0).to(tl.float32)
+                pRz = tl.load(CR_ptr + op4 + 3, mask=m_n, other=0.0).to(tl.float32)
+            else:
+                pLw = iLw
+                pLx = iLx
+                pLy = iLy
+                pLz = iLz
+                pRw = iRw
+                pRx = iRx
+                pRy = iRy
+                pRz = iRz
+
+            uw = tl.load(u_ptr + o4 + 0, mask=m_n, other=1.0).to(tl.float32)
+            ux = tl.load(u_ptr + o4 + 1, mask=m_n, other=0.0).to(tl.float32)
+            uy = tl.load(u_ptr + o4 + 2, mask=m_n, other=0.0).to(tl.float32)
+            uz = tl.load(u_ptr + o4 + 3, mask=m_n, other=0.0).to(tl.float32)
+
+            pw = tl.load(p_ptr + o4 + 0, mask=m_n, other=1.0).to(tl.float32)
+            px = tl.load(p_ptr + o4 + 1, mask=m_n, other=0.0).to(tl.float32)
+            py = tl.load(p_ptr + o4 + 2, mask=m_n, other=0.0).to(tl.float32)
+            pz = tl.load(p_ptr + o4 + 3, mask=m_n, other=0.0).to(tl.float32)
+
+            gam = tl.load(gfb_ptr + o1, mask=m_n, other=0.0).to(tl.float32)
+
+            vLx = tl.load(gen_ptr + o6 + 0, mask=m_n, other=0.0).to(tl.float32)
+            vLy = tl.load(gen_ptr + o6 + 1, mask=m_n, other=0.0).to(tl.float32)
+            vLz = tl.load(gen_ptr + o6 + 2, mask=m_n, other=0.0).to(tl.float32)
+            vRx = tl.load(gen_ptr + o6 + 3, mask=m_n, other=0.0).to(tl.float32)
+            vRy = tl.load(gen_ptr + o6 + 4, mask=m_n, other=0.0).to(tl.float32)
+            vRz = tl.load(gen_ptr + o6 + 5, mask=m_n, other=0.0).to(tl.float32)
+
+            hw = pLw * pw - pLx * px - pLy * py - pLz * pz
+            hx = pLw * px + pLx * pw + pLy * pz - pLz * py
+            hy = pLw * py - pLx * pz + pLy * pw + pLz * px
+            hz = pLw * pz + pLx * py - pLy * px + pLz * pw
+
+            ww = hw * pRw + hx * pRx + hy * pRy + hz * pRz
+            wx = -hw * pRx + hx * pRw - hy * pRz + hz * pRy
+            wy = -hw * pRy + hx * pRz + hy * pRw - hz * pRx
+            wz = -hw * pRz - hx * pRy + hy * pRx + hz * pRw
+
+            z_t = uw * ww + ux * wx + uy * wy + uz * wz
+            s_t = 1.0 + gam * z_t
+
+            aLx = s_t * vLx
+            aLy = s_t * vLy
+            aLz = s_t * vLz
+            thL2 = aLx * aLx + aLy * aLy + aLz * aLz
+            thL = tl.sqrt(thL2)
+            cosL = tl.cos(thL)
+            sinL = tl.sin(thL)
+            sincL = tl.where(thL > 0.05, sinL / tl.maximum(thL, 0.05), 1.0 - thL2 / 6.0 + (thL2 * thL2) / 120.0)
+            psiL = tl.where(thL > 0.05, (thL * cosL - sinL) / tl.maximum(thL2 * thL, 1.25e-4), -1.0 / 3.0 + thL2 / 30.0 - (thL2 * thL2) / 840.0)
+            qLw = cosL
+            qLx = sincL * aLx
+            qLy = sincL * aLy
+            qLz = sincL * aLz
+
+            aRx = s_t * vRx
+            aRy = s_t * vRy
+            aRz = s_t * vRz
+            thR2 = aRx * aRx + aRy * aRy + aRz * aRz
+            thR = tl.sqrt(thR2)
+            cosR = tl.cos(thR)
+            sinR = tl.sin(thR)
+            sincR = tl.where(thR > 0.05, sinR / tl.maximum(thR, 0.05), 1.0 - thR2 / 6.0 + (thR2 * thR2) / 120.0)
+            psiR = tl.where(thR > 0.05, (thR * cosR - sinR) / tl.maximum(thR2 * thR, 1.25e-4), -1.0 / 3.0 + thR2 / 30.0 - (thR2 * thR2) / 840.0)
+            qRw = cosR
+            qRx = sincR * aRx
+            qRy = sincR * aRy
+            qRz = sincR * aRz
+
+            bar_qLw = tl.load(dqL_ptr + o4 + 0, mask=m_n, other=0.0).to(tl.float32) + (gLw * pLw + gLx * pLx + gLy * pLy + gLz * pLz)
+            bar_qLx = tl.load(dqL_ptr + o4 + 1, mask=m_n, other=0.0).to(tl.float32) + (-gLw * pLx + gLx * pLw - gLy * pLz + gLz * pLy)
+            bar_qLy = tl.load(dqL_ptr + o4 + 2, mask=m_n, other=0.0).to(tl.float32) + (-gLw * pLy + gLx * pLz + gLy * pLw - gLz * pLx)
+            bar_qLz = tl.load(dqL_ptr + o4 + 3, mask=m_n, other=0.0).to(tl.float32) + (-gLw * pLz - gLx * pLy + gLy * pLx + gLz * pLw)
+
+            bar_qRw = tl.load(dqR_ptr + o4 + 0, mask=m_n, other=0.0).to(tl.float32) + (gRw * pRw + gRx * pRx + gRy * pRy + gRz * pRz)
+            bar_qRx = tl.load(dqR_ptr + o4 + 1, mask=m_n, other=0.0).to(tl.float32) + (-gRw * pRx + gRx * pRw - gRy * pRz + gRz * pRy)
+            bar_qRy = tl.load(dqR_ptr + o4 + 2, mask=m_n, other=0.0).to(tl.float32) + (-gRw * pRy + gRx * pRz + gRy * pRw - gRz * pRx)
+            bar_qRz = tl.load(dqR_ptr + o4 + 3, mask=m_n, other=0.0).to(tl.float32) + (-gRw * pRz - gRx * pRy + gRy * pRx + gRz * pRw)
+
+            dotL_v = bar_qLx * aLx + bar_qLy * aLy + bar_qLz * aLz
+            cL_rad = psiL * dotL_v - sincL * bar_qLw
+            daLx = sincL * bar_qLx + cL_rad * aLx
+            daLy = sincL * bar_qLy + cL_rad * aLy
+            daLz = sincL * bar_qLz + cL_rad * aLz
+
+            dotR_v = bar_qRx * aRx + bar_qRy * aRy + bar_qRz * aRz
+            cR_rad = psiR * dotR_v - sincR * bar_qRw
+            daRx = sincR * bar_qRx + cR_rad * aRx
+            daRy = sincR * bar_qRy + cR_rad * aRy
+            daRz = sincR * bar_qRz + cR_rad * aRz
+
+            tl.store(dgen_ptr + o6 + 0, s_t * daLx, mask=m_n)
+            tl.store(dgen_ptr + o6 + 1, s_t * daLy, mask=m_n)
+            tl.store(dgen_ptr + o6 + 2, s_t * daLz, mask=m_n)
+            tl.store(dgen_ptr + o6 + 3, s_t * daRx, mask=m_n)
+            tl.store(dgen_ptr + o6 + 4, s_t * daRy, mask=m_n)
+            tl.store(dgen_ptr + o6 + 5, s_t * daRz, mask=m_n)
+
+            ds_t = daLx * vLx + daLy * vLy + daLz * vLz + daRx * vRx + daRy * vRy + daRz * vRz
+            tl.store(dgfb_ptr + o1, ds_t * z_t, mask=m_n)
+            dz_t = ds_t * gam
+
+            tl.store(du_ptr + o4 + 0, dz_t * ww, mask=m_n)
+            tl.store(du_ptr + o4 + 1, dz_t * wx, mask=m_n)
+            tl.store(du_ptr + o4 + 2, dz_t * wy, mask=m_n)
+            tl.store(du_ptr + o4 + 3, dz_t * wz, mask=m_n)
+
+            gww = dz_t * uw
+            gwx = dz_t * ux
+            gwy = dz_t * uy
+            gwz = dz_t * uz
+
+            ghw = gww * pRw - gwx * pRx - gwy * pRy - gwz * pRz
+            ghx = gww * pRx + gwx * pRw + gwy * pRz - gwz * pRy
+            ghy = gww * pRy - gwx * pRz + gwy * pRw + gwz * pRx
+            ghz = gww * pRz + gwx * pRy - gwy * pRx + gwz * pRw
+
+            tl.store(dp_ptr + o4 + 0, pLw * ghw + pLx * ghx + pLy * ghy + pLz * ghz, mask=m_n)
+            tl.store(dp_ptr + o4 + 1, pLw * ghx - pLx * ghw - pLy * ghz + pLz * ghy, mask=m_n)
+            tl.store(dp_ptr + o4 + 2, pLw * ghy + pLx * ghz - pLy * ghw - pLz * ghx, mask=m_n)
+            tl.store(dp_ptr + o4 + 3, pLw * ghz - pLx * ghy + pLy * ghx - pLz * ghw, mask=m_n)
+
+            fbLw = ghw * pw + ghx * px + ghy * py + ghz * pz
+            fbLx = -ghw * px + ghx * pw - ghy * pz + ghz * py
+            fbLy = -ghw * py + ghx * pz + ghy * pw - ghz * px
+            fbLz = -ghw * pz - ghx * py + ghy * px + ghz * pw
+
+            fbRw = gww * hw + gwx * hx + gwy * hy + gwz * hz
+            fbRx = gww * hx - gwx * hw - gwy * hz + gwz * hy
+            fbRy = gww * hy + gwx * hz - gwy * hw - gwz * hx
+            fbRz = gww * hz - gwx * hy + gwy * hx - gwz * hw
+
+            ngLw = (qLw * gLw + qLx * gLx + qLy * gLy + qLz * gLz) + fbLw
+            ngLx = (qLw * gLx - qLx * gLw - qLy * gLz + qLz * gLy) + fbLx
+            ngLy = (qLw * gLy + qLx * gLz - qLy * gLw - qLz * gLx) + fbLy
+            ngLz = (qLw * gLz - qLx * gLy + qLy * gLx - qLz * gLw) + fbLz
+
+            ngRw = (qRw * gRw + qRx * gRx + qRy * gRy + qRz * gRz) + fbRw
+            ngRx = (qRw * gRx - qRx * gRw - qRy * gRz + qRz * gRy) + fbRx
+            ngRy = (qRw * gRy + qRx * gRz - qRy * gRw - qRz * gRx) + fbRy
+            ngRz = (qRw * gRz - qRx * gRy + qRy * gRx - qRz * gRw) + fbRz
+
+            gLw = ngLw
+            gLx = ngLx
+            gLy = ngLy
+            gLz = ngLz
+            gRw = ngRw
+            gRx = ngRx
+            gRy = ngRy
+            gRz = ngRz
+
+        if HAS_INIT:
+            bi4 = pid_b * st4 + n_offs * 4
+            dot_iL = gLw * iLw + gLx * iLx + gLy * iLy + gLz * iLz
+            tl.store(dcLi_ptr + bi4 + 0, (gLw - dot_iL * iLw) / nLi, mask=m_n)
+            tl.store(dcLi_ptr + bi4 + 1, (gLx - dot_iL * iLx) / nLi, mask=m_n)
+            tl.store(dcLi_ptr + bi4 + 2, (gLy - dot_iL * iLy) / nLi, mask=m_n)
+            tl.store(dcLi_ptr + bi4 + 3, (gLz - dot_iL * iLz) / nLi, mask=m_n)
+
+            dot_iR = gRw * iRw + gRx * iRx + gRy * iRy + gRz * iRz
+            tl.store(dcRi_ptr + bi4 + 0, (gRw - dot_iR * iRw) / nRi, mask=m_n)
+            tl.store(dcRi_ptr + bi4 + 1, (gRx - dot_iR * iRx) / nRi, mask=m_n)
+            tl.store(dcRi_ptr + bi4 + 2, (gRy - dot_iR * iRy) / nRi, mask=m_n)
+            tl.store(dcRi_ptr + bi4 + 3, (gRz - dot_iR * iRz) / nRi, mask=m_n)
+
+    class _TritonClosedLoopSpin4Fn(torch.autograd.Function):
+        @staticmethod
+        def forward(
+            ctx,
+            gen: torch.Tensor,
+            u_hat: torch.Tensor,
+            p_hat: torch.Tensor,
+            gamma_fb: torch.Tensor,
+            CL_init: torch.Tensor | None,
+            CR_init: torch.Tensor | None,
+        ):
+            gf = gen.float().contiguous()
+            uf = u_hat.float().contiguous()
+            pf = p_hat.float().contiguous()
+            gfb = gamma_fb.float().contiguous()
+            B, T, N, _ = gf.shape
+            has_init = (CL_init is not None) and (CR_init is not None)
+            cLi = CL_init.float().contiguous() if has_init else uf
+            cRi = CR_init.float().contiguous() if has_init else pf
+
+            qL = torch.empty(B, T, N, 4, device=gf.device, dtype=torch.float32)
+            qR = torch.empty(B, T, N, 4, device=gf.device, dtype=torch.float32)
+            CL = torch.empty(B, T, N, 4, device=gf.device, dtype=torch.float32)
+            CR = torch.empty(B, T, N, 4, device=gf.device, dtype=torch.float32)
+
+            block_n = 8
+            grid = (B, (N + block_n - 1) // block_n)
+            with torch.cuda.device(gf.device):
+                _triton_closed_loop_spin4_fwd_kernel[grid](
+                    gf, uf, pf, gfb, cLi, cRi, qL, qR, CL, CR,
+                    T, N=N, BLOCK_N=block_n, HAS_INIT=has_init,
+                )
+
+            ctx.save_for_backward(
+                gf, uf, pf, gfb,
+                cLi if has_init else gf.new_empty(0),
+                cRi if has_init else gf.new_empty(0),
+                CL, CR,
+            )
+            ctx.meta = (B, T, N, block_n, has_init)
+            return qL, qR, CL, CR
+
+        @staticmethod
+        def backward(ctx, dqL: torch.Tensor, dqR: torch.Tensor, dCL: torch.Tensor, dCR: torch.Tensor):
+            gf, uf, pf, gfb, cLi, cRi, CL, CR = ctx.saved_tensors
+            B, T, N, block_n, has_init = ctx.meta
+
+            dqLf = dqL.float().contiguous() if dqL is not None else torch.zeros_like(CL)
+            dqRf = dqR.float().contiguous() if dqR is not None else torch.zeros_like(CR)
+            dCLf = dCL.float().contiguous() if dCL is not None else torch.zeros_like(CL)
+            dCRf = dCR.float().contiguous() if dCR is not None else torch.zeros_like(CR)
+
+            dgen = torch.empty_like(gf)
+            du = torch.empty_like(uf)
+            dp = torch.empty_like(pf)
+            dgfb = torch.empty_like(gfb)
+            dcLi = torch.empty(B, N, 4, device=gf.device, dtype=torch.float32) if has_init else du
+            dcRi = torch.empty(B, N, 4, device=gf.device, dtype=torch.float32) if has_init else dp
+
+            grid = (B, (N + block_n - 1) // block_n)
+            with torch.cuda.device(gf.device):
+                _triton_closed_loop_spin4_bwd_kernel[grid](
+                    gf, uf, pf, gfb,
+                    cLi if has_init else uf,
+                    cRi if has_init else pf,
+                    CL, CR, dqLf, dqRf, dCLf, dCRf,
+                    dgen, du, dp, dgfb, dcLi, dcRi,
+                    T, N=N, BLOCK_N=block_n, HAS_INIT=has_init,
+                )
+            return dgen, du, dp, dgfb, (dcLi if has_init else None), (dcRi if has_init else None)
+
+
+def flash_closed_loop_spin4_scan(
+    gen: torch.Tensor,
+    u_hat: torch.Tensor,
+    p_hat: torch.Tensor,
+    gamma_fb: torch.Tensor,
+    CL_init: torch.Tensor | None = None,
+    CR_init: torch.Tensor | None = None,
+    force_pytorch: bool = False,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """V7-Continuous Fused Closed-Loop Spin(4) Scan (Single-Launch Triton GPU + Exact PyTorch Fallback).
+
+    Computes for t = 0..T-1:
+      z_t = u_hat_t^T C_{t-1} p_hat_t  in [-1, 1]
+      (qL_t, qR_t) = qexp((1 + gamma_t * z_t) * gen_t)
+      C_t = (qL_t, qR_t) * C_{t-1}
+    """
+    if (not force_pytorch) and is_triton_prefix_enabled(gen):
+        return _TritonClosedLoopSpin4Fn.apply(gen, u_hat, p_hat, gamma_fb, CL_init, CR_init)
+    return _ClosedLoopSpin4TorchFn.apply(gen, u_hat, p_hat, gamma_fb, CL_init, CR_init)
+
+
+def closed_loop_spin4_intervene(
+    gen: torch.Tensor,
+    u_hat: torch.Tensor,
+    p_hat: torch.Tensor,
+    gamma_fb: torch.Tensor,
+    CL_init: torch.Tensor | None = None,
+    CR_init: torch.Tensor | None = None,
+    mode: str = "none",
+    donor_CL_prev: torch.Tensor | None = None,
+    donor_CR_prev: torch.Tensor | None = None,
+    token_mask: torch.Tensor | None = None,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Strict SO(4)-preserving read-port causal intervention runner (inference/diagnostics).
+
+    Modes (NEVER zeros C_{t-1} since 0 is not in SO(4)!):
+      - 'none'           : true closed-loop execution (returns CL_prev, CR_prev trace too!)
+      - 'zero_gamma'     : sets gamma_t = 0 on masked tokens (or all tokens if mask is None)
+      - 'identity_frame' : replaces ONLY feedback read port C_{t-1}^read <- I on masked tokens
+      - 'swap_frame'     : replaces ONLY feedback read port C_{t-1}^read <- donor (CL_prev, CR_prev) on masked tokens
+    Always evolves the model's OWN frame C_t = R_t C_{t-1} cleanly on Spin(4)!
+    """
+    gf = gen.float()
+    uf = u_hat.float()
+    pf = p_hat.float()
+    gfb = gamma_fb.float()
+    B, T, N, _ = gf.shape
+
+    if CL_init is not None and CR_init is not None:
+        cL = CL_init.float() / CL_init.float().norm(dim=-1, keepdim=True).clamp_min(1e-8)
+        cR = CR_init.float() / CR_init.float().norm(dim=-1, keepdim=True).clamp_min(1e-8)
+    else:
+        cL = gf.new_zeros(B, N, 4)
+        cL[..., 0] = 1.0
+        cR = gf.new_zeros(B, N, 4)
+        cR[..., 0] = 1.0
+
+    id_q = gf.new_zeros(B, N, 4)
+    id_q[..., 0] = 1.0
+
+    qL_out = gf.new_empty(B, T, N, 4)
+    qR_out = gf.new_empty(B, T, N, 4)
+    CL_out = gf.new_empty(B, T, N, 4)
+    CR_out = gf.new_empty(B, T, N, 4)
+    CL_prev_out = gf.new_empty(B, T, N, 4)
+    CR_prev_out = gf.new_empty(B, T, N, 4)
+
+    for t in range(T):
+        CL_prev_out[:, t] = cL
+        CR_prev_out[:, t] = cR
+
+        if token_mask is not None:
+            m_t = token_mask[:, t].view(B, 1, 1)  # (B, 1, 1) bool
+            m_s = token_mask[:, t].view(B, 1)
+        else:
+            m_t = None
+            m_s = None
+
+        # Choose SO(4) read-port frame C_{t-1}^{read}
+        if mode == "identity_frame":
+            rCL = torch.where(m_t, id_q, cL) if m_t is not None else id_q
+            rCR = torch.where(m_t, id_q, cR) if m_t is not None else id_q
+        elif mode == "swap_frame":
+            assert donor_CL_prev is not None and donor_CR_prev is not None
+            dL_t = donor_CL_prev[:, t].float()
+            dR_t = donor_CR_prev[:, t].float()
+            rCL = torch.where(m_t, dL_t, cL) if m_t is not None else dL_t
+            rCR = torch.where(m_t, dR_t, cR) if m_t is not None else dR_t
+        else:
+            rCL, rCR = cL, cR
+
+        gam_t = gfb[:, t]
+        if mode == "zero_gamma":
+            gam_t = torch.where(m_s, torch.zeros_like(gam_t), gam_t) if m_s is not None else torch.zeros_like(gam_t)
+
+        # w = rCL * p_hat * conj(rCR)
+        uw, ux, uy, uz = uf[:, t].unbind(-1)
+        pw, px, py, pz = pf[:, t].unbind(-1)
+        rLw, rLx, rLy, rLz = rCL.unbind(-1)
+        rRw, rRx, rRy, rRz = rCR.unbind(-1)
+
+        hw = rLw * pw - rLx * px - rLy * py - rLz * pz
+        hx = rLw * px + rLx * pw + rLy * pz - rLz * py
+        hy = rLw * py - rLx * pz + rLy * pw + rLz * px
+        hz = rLw * pz + rLx * py - rLy * px + rLz * pw
+
+        ww = hw * rRw + hx * rRx + hy * rRy + hz * rRz
+        wx = -hw * rRx + hx * rRw - hy * rRz + hz * rRy
+        wy = -hw * rRy + hx * rRz + hy * rRw - hz * rRx
+        wz = -hw * rRz - hx * rRy + hy * rRx + hz * rRw
+
+        z_t = uw * ww + ux * wx + uy * wy + uz * wz
+        s_t = 1.0 + gam_t * z_t
+
+        vLx, vLy, vLz, vRx, vRy, vRz = gf[:, t].unbind(-1)
+        qLw, qLx, qLy, qLz = _qexp_f32_stable(s_t * vLx, s_t * vLy, s_t * vLz)
+        qRw, qRx, qRy, qRz = _qexp_f32_stable(s_t * vRx, s_t * vRy, s_t * vRz)
+
+        qL_t = torch.stack([qLw, qLx, qLy, qLz], dim=-1)
+        qR_t = torch.stack([qRw, qRx, qRy, qRz], dim=-1)
+        qL_out[:, t] = qL_t
+        qR_out[:, t] = qR_t
+
+        # Evolve model's OWN cumulative frame C_t = norm(q_t * C_{t-1})
+        pLw, pLx, pLy, pLz = cL.unbind(-1)
+        pRw, pRx, pRy, pRz = cR.unbind(-1)
+        nLw = qLw * pLw - qLx * pLx - qLy * pLy - qLz * pLz
+        nLx = qLw * pLx + qLx * pLw + qLy * pLz - qLz * pLy
+        nLy = qLw * pLy - qLx * pLz + qLy * pLw + qLz * pLx
+        nLz = qLw * pLz + qLx * pLy - qLy * pLx + qLz * pLw
+        cL = torch.stack([nLw, nLx, nLy, nLz], dim=-1)
+        cL = cL / cL.norm(dim=-1, keepdim=True).clamp_min(1e-8)
+
+        nRw = qRw * pRw - qRx * pRx - qRy * pRy - qRz * pRz
+        nRx = qRw * pRx + qRx * pRw + qRy * pRz - qRz * pRy
+        nRy = qRw * pRy - qRx * pRz + qRy * pRw + qRz * pRx
+        nRz = qRw * pRz + qRx * pRy - qRy * pRx + qRz * pRw
+        cR = torch.stack([nRw, nRx, nRy, nRz], dim=-1)
+        cR = cR / cR.norm(dim=-1, keepdim=True).clamp_min(1e-8)
+
+        CL_out[:, t] = cL
+        CR_out[:, t] = cR
+
+    return qL_out, qR_out, CL_out, CR_out, CL_prev_out, CR_prev_out

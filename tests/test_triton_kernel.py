@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 
 from holonomy_lm.lie_ops import qexp, quaternion_prefix_product, spin4_to_matrix
 from holonomy_lm.triton_gauge_kernel import (
+    flash_closed_loop_spin4_scan,
     flash_dual_key_scan,
     flash_holonomy_quat_scan,
     flash_holonomy_scan,
@@ -185,6 +186,66 @@ def main() -> None:
     print(
         f"[BENCH V6.2 QuatPrefix B=16 T=1024 N=24] "
         f"PyTorch Hillis-Steele={ms_hs:.2f}ms | Triton-Fused={ms_trp:.2f}ms ({ms_hs / max(ms_trp, 1e-6):.1f}x speedup!)"
+    )
+
+    # Verify V7-Continuous Fused Triton Closed-Loop Spin(4) Scan (Forward + Exact Reverse-Adjoint Backward!)
+    cl_worst = 0.0
+    for use_init in (False, True):
+        B_c, T_c, N_c = 3, 47, 13
+        gen0 = torch.randn(B_c, T_c, N_c, 6, device=dev) * 0.45
+        u0 = F.normalize(torch.randn(B_c, T_c, N_c, 4, device=dev), dim=-1)
+        p0 = F.normalize(torch.randn(B_c, T_c, N_c, 4, device=dev), dim=-1)
+        gfb0 = torch.randn(B_c, T_c, N_c, device=dev) * 0.4
+        cLi0 = (torch.randn(B_c, N_c, 4, device=dev) * 0.9 + 0.2) if use_init else None
+        cRi0 = (torch.randn(B_c, N_c, 4, device=dev) * 0.9 + 0.2) if use_init else None
+        wqL, wqR = torch.randn(B_c, T_c, N_c, 4, device=dev), torch.randn(B_c, T_c, N_c, 4, device=dev)
+        wCL, wCR = torch.randn(B_c, T_c, N_c, 4, device=dev), torch.randn(B_c, T_c, N_c, 4, device=dev)
+
+        gen1 = gen0.clone().requires_grad_(True)
+        u1 = u0.clone().requires_grad_(True)
+        p1 = p0.clone().requires_grad_(True)
+        gfb1 = gfb0.clone().requires_grad_(True)
+        cLi1 = cLi0.clone().requires_grad_(True) if use_init else None
+        cRi1 = cRi0.clone().requires_grad_(True) if use_init else None
+        qL1, qR1, CL1, CR1 = flash_closed_loop_spin4_scan(gen1, u1, p1, gfb1, cLi1, cRi1, force_pytorch=False)
+        ((qL1 * wqL).sum() + (qR1 * wqR).sum() + (CL1 * wCL).sum() + (CR1 * wCR).sum()).backward()
+
+        gen2 = gen0.clone().requires_grad_(True)
+        u2 = u0.clone().requires_grad_(True)
+        p2 = p0.clone().requires_grad_(True)
+        gfb2 = gfb0.clone().requires_grad_(True)
+        cLi2 = cLi0.clone().requires_grad_(True) if use_init else None
+        cRi2 = cRi0.clone().requires_grad_(True) if use_init else None
+        qL2, qR2, CL2, CR2 = flash_closed_loop_spin4_scan(gen2, u2, p2, gfb2, cLi2, cRi2, force_pytorch=True)
+        ((qL2 * wqL).sum() + (qR2 * wqR).sum() + (CL2 * wCL).sum() + (CR2 * wCR).sum()).backward()
+
+        err_c = max(
+            (qL1 - qL2).abs().max().item(), (qR1 - qR2).abs().max().item(),
+            (CL1 - CL2).abs().max().item(), (CR1 - CR2).abs().max().item(),
+            (gen1.grad - gen2.grad).abs().max().item(),
+            (u1.grad - u2.grad).abs().max().item(),
+            (p1.grad - p2.grad).abs().max().item(),
+            (gfb1.grad - gfb2.grad).abs().max().item(),
+        )
+        if use_init:
+            err_c = max(err_c, (cLi1.grad - cLi2.grad).abs().max().item(), (cRi1.grad - cRi2.grad).abs().max().item())
+        cl_worst = max(cl_worst, err_c)
+        assert err_c < 1e-3, f"Triton V7 Closed-Loop mismatch (use_init={use_init}): {err_c}"
+    print(f"[PASS] Triton V7 Closed-Loop Spin(4) Scan (fwd+bwd, odd N=13, init=F/T) exact vs PyTorch: worst_err={cl_worst:.2e}")
+
+    gen_b = (torch.randn(16, 1024, 24, 6, device=dev) * 0.3).requires_grad_(True)
+    u_b = F.normalize(torch.randn(16, 1024, 24, 4, device=dev), dim=-1).requires_grad_(True)
+    p_b = F.normalize(torch.randn(16, 1024, 24, 4, device=dev), dim=-1).requires_grad_(True)
+    gfb_b = (torch.randn(16, 1024, 24, device=dev) * 0.1).requires_grad_(True)
+
+    def _run_tr_cl():
+        qL_c, qR_c, CL_c, CR_c = flash_closed_loop_spin4_scan(gen_b, u_b, p_b, gfb_b, force_pytorch=False)
+        (qL_c.sum() + qR_c.sum() + CL_c.sum() + CR_c.sum()).backward()
+
+    ms_trcl = _time_p(_run_tr_cl)
+    print(
+        f"[BENCH V7 Closed-Loop B=16 T=1024 N=24] "
+        f"Triton-Fused={ms_trcl:.2f}ms (vs Open-Loop QuatPrefix={ms_trp:.2f}ms)"
     )
 
     # ------------------------------------------------------------------
